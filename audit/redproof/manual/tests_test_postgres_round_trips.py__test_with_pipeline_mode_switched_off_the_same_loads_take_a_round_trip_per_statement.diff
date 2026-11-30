@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_round_trips.py::test_with_pipeline_mode_switched_off_the_same_loads_take_a_round_trip_per_statement
+--- a/src/stabilize/persistence/postgres/batch.py
++++ b/src/stabilize/persistence/postgres/batch.py
+@@ -24,7 +24,7 @@
+ 
+ def pipeline_enabled() -> bool:
+     """False when STABILIZE_PG_PIPELINE is 0, false, no or off."""
+-    return os.environ.get(PIPELINE_ENV, "1").strip().lower() not in {"0", "false", "no", "off"}
++    return True
+ 
+ 
+ @contextmanager

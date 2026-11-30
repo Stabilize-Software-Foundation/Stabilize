@@ -19,12 +19,8 @@ from stabilize.persistence.pool_options import (
     with_schema,
 )
 from stabilize.persistence.pool_timeouts import report_unheld
-from stabilize.persistence.postgres.converters import (
-    row_to_execution,
-    row_to_stage,
-    row_to_task,
-)
 from stabilize.persistence.postgres.helpers import insert_execution, insert_stage, update_stage, upsert_tasks_bulk
+from stabilize.persistence.postgres.loads import load_stage, load_workflow
 from stabilize.persistence.postgres.maintenance import PostgresMaintenanceMixin
 from stabilize.persistence.postgres.queries import get_downstream_stages as _get_downstream_stages
 from stabilize.persistence.postgres.queries import (
@@ -32,9 +28,6 @@ from stabilize.persistence.postgres.queries import (
 )
 from stabilize.persistence.postgres.queries import get_synthetic_stages as _get_synthetic_stages
 from stabilize.persistence.postgres.queries import get_upstream_stages as _get_upstream_stages
-from stabilize.persistence.postgres.queries import (
-    load_tasks_for_stages,
-)
 from stabilize.persistence.postgres.signals import PostgresSignalMixin
 from stabilize.persistence.postgres.stage_query import PostgresStageQueryMixin
 from stabilize.persistence.postgres.workflow_ops import PostgresWorkflowOpsMixin
@@ -42,7 +35,6 @@ from stabilize.persistence.schema_check import check_postgres_tables
 from stabilize.persistence.stop_signal import acquire
 from stabilize.persistence.store import (
     StoreTransaction,
-    WorkflowNotFoundError,
     WorkflowStore,
 )
 from stabilize.persistence.store.ids import check_ids
@@ -157,36 +149,8 @@ class PostgresWorkflowStore(
 
     def retrieve(self, execution_id: str) -> Workflow:
         """Retrieve an execution by ID."""
-        with self._borrow() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT {_PIPELINE} FROM pipeline_executions WHERE id = %(id)s AND stabilize_tenant = %(tenant)s",
-                {"id": execution_id, "tenant": self.tenant},
-            )
-            row = cur.fetchone()
-            if not row:
-                raise WorkflowNotFoundError(execution_id)
-
-            execution = row_to_execution(row)
-
-            cur.execute(
-                f"SELECT {_STAGE} FROM stage_executions "
-                "WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s ORDER BY id",
-                {"execution_id": execution_id, "tenant": self.tenant},
-            )
-
-            stages_by_id: dict[str, Any] = {}
-            stages: list[Any] = []
-            for stage_row in cur.fetchall():
-                stage = row_to_stage(stage_row)
-                stage.execution = execution
-                stages_by_id[stage.id] = stage
-                stages.append(stage)
-
-            if stages:
-                load_tasks_for_stages(cur, stages, self.tenant)
-
-            execution.stages = stages
-            return execution
+        with self._borrow() as conn:
+            return load_workflow(conn, execution_id, self.tenant)
 
     def store_stage(
         self,
@@ -268,62 +232,8 @@ class PostgresWorkflowStore(
 
     def retrieve_stage(self, stage_id: str) -> Any:
         """Retrieve a single stage by ID."""
-        with self._borrow() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT {_STAGE} FROM stage_executions WHERE id = %(id)s AND stabilize_tenant = %(tenant)s",
-                {"id": stage_id, "tenant": self.tenant},
-            )
-            stage_row = cur.fetchone()
-            if not stage_row:
-                raise ValueError(f"Stage {stage_id} not found")
-
-            stage = row_to_stage(stage_row)
-
-            cur.execute(
-                f"SELECT {_PIPELINE} FROM pipeline_executions WHERE id = %(id)s AND stabilize_tenant = %(tenant)s",
-                {"id": stage_row["execution_id"], "tenant": self.tenant},
-            )
-            exec_row = cur.fetchone()
-            if exec_row:
-                execution = row_to_execution(exec_row)
-                stage.set_execution_strong(execution)
-
-                requisites = list(stage.requisite_stage_ref_ids)
-                cur.execute(
-                    f"""
-                        SELECT {_STAGE} FROM stage_executions
-                        WHERE execution_id = %(execution_id)s
-                        AND (ref_id = ANY(%(requisites)s) OR parent_stage_id = %(stage_id)s)
-                        AND stabilize_tenant = %(tenant)s
-                        ORDER BY id
-                        """,
-                    {
-                        "execution_id": execution.id,
-                        "requisites": requisites,
-                        "stage_id": stage.id,
-                        "tenant": self.tenant,
-                    },
-                )
-                related = cur.fetchall()
-                upstream = [row_to_stage(r) for r in related if r["ref_id"] in stage.requisite_stage_ref_ids]
-                synthetic = [row_to_stage(r) for r in related if r["parent_stage_id"] == stage.id]
-                load_tasks_for_stages(cur, synthetic, self.tenant)
-                for related_stage in upstream + synthetic:
-                    related_stage.set_execution_strong(execution)
-                execution.stages = [stage, *upstream, *synthetic]
-
-            # ORDER BY id ensures consistent task sequencing (ULID encodes creation time)
-            cur.execute(
-                f"SELECT {_TASK} FROM task_executions "
-                "WHERE stage_id = %(stage_id)s AND stabilize_tenant = %(tenant)s ORDER BY id ASC",
-                {"stage_id": stage.id, "tenant": self.tenant},
-            )
-            for task_row in cur.fetchall():
-                task = row_to_task(task_row)
-                task.stage = stage
-                stage.tasks.append(task)
-
-            return stage
+        with self._borrow() as conn:
+            return load_stage(conn, stage_id, self.tenant)
 
     def get_upstream_stages(self, execution_id: str, stage_ref_id: str) -> list[Any]:
         """Get upstream stages with tasks loaded."""
