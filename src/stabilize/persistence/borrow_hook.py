@@ -45,25 +45,13 @@ def engine_connection_class() -> type[Any]:
     ``armed()`` marks the connection pending; the cursor's ``execute`` arms it before the first
     statement, and ``commit``/``rollback`` mark it pending again so the next statement re-arms.
     A commit that ends a borrow therefore costs nothing.
-
-    The statement that opens a transaction is sent in pipeline mode, which puts psycopg's BEGIN in the
-    same round trip. With a tenant arm pending that statement is the arm, and it is checked before
-    anything else is sent.
     """
     import psycopg
-
-    from stabilize.persistence.postgres.batch import pipeline_enabled, pipeline_supported
-
-    idle = psycopg.pq.TransactionStatus.IDLE
-    off = psycopg.pq.PipelineStatus.OFF
 
     class EngineCursor(psycopg.Cursor):
         def execute(self, query: Any, params: Any = None, **kwargs: Any) -> Any:
             connection: Any = self.connection
             connection._stabilize_arm_if_pending()
-            if connection._stabilize_opens_transaction():
-                with connection.pipeline():
-                    return super().execute(query, params, **kwargs)
             return super().execute(query, params, **kwargs)
 
         def executemany(self, query: Any, params_seq: Any, **kwargs: Any) -> Any:
@@ -88,11 +76,6 @@ def engine_connection_class() -> type[Any]:
             super().rollback()
             if self._stabilize_arm is not None:
                 self._stabilize_pending = True
-
-        def _stabilize_opens_transaction(self) -> bool:
-            if self.autocommit or self.pgconn.transaction_status != idle or self.pgconn.pipeline_status != off:
-                return False
-            return pipeline_enabled() and pipeline_supported()
 
         def _stabilize_arm_if_pending(self) -> None:
             arm = self._stabilize_arm
