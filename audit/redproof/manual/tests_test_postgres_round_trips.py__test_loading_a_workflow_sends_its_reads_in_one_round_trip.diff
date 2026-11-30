@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_round_trips.py::test_loading_a_workflow_sends_its_reads_in_one_round_trip
+--- a/src/stabilize/persistence/postgres/batch.py
++++ b/src/stabilize/persistence/postgres/batch.py
+@@ -38,7 +38,7 @@
+     arm = getattr(conn, "_stabilize_arm_if_pending", None)
+     if arm is not None:
+         arm()
+-    if not (pipeline_enabled() and pipeline_supported()):
++    if True:
+         yield
+         return
+     with conn.pipeline():
