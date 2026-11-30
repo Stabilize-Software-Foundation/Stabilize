@@ -11,7 +11,6 @@ from stabilize.persistence.pool_options import PoolOptions
 from stabilize.persistence.postgres import PostgresWorkflowStore
 from tests.wire import Wire
 
-
 BATCHED = 3
 ONE_BY_ONE = 6
 
