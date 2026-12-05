@@ -291,3 +291,17 @@ def test_the_fallback_leaves_export_list_strings_alone(tmp_path: Path) -> None:
     module = tmp_path / "m.py"
     module.write_text('NAME = "kept"\n__all__ = [\n    "A",\n    "B",\n]\nOTHER: str = "kept"\n')
     assert export_list_lines(module) == {2, 3, 4, 5}
+
+
+def test_the_search_and_fallback_fit_in_what_is_left_before_the_finish_line() -> None:
+    from run import FALLBACK_SHARE, fallback_budget, search_budget
+
+    hour = 3600.0
+    assert search_budget(0.9 * hour, float("inf")) == 0.9 * hour
+    assert fallback_budget(0.9 * hour, float("inf")) == 0.9 * hour * FALLBACK_SHARE
+    left = 39 * 60.0
+    search = search_budget(0.9 * hour, left)
+    fallback = fallback_budget(0.9 * hour, left - search)
+    assert search + fallback <= left, f"{search / 60:.1f} + {fallback / 60:.1f} min do not fit in 39 min"
+    assert search == pytest.approx(26 * 60.0)
+    assert search_budget(0.9 * hour, 0.0) == 0.0 and fallback_budget(0.9 * hour, 0.0) == 0.0
