@@ -26,6 +26,8 @@ from tests.mg_support import require_gate_cluster  # noqa: E402
 
 BROAD_EVERY = 4
 FALLBACK_SHARE = 1 / 3
+TAIL_S = 600.0
+FINISH: dict[str, float] = {}
 PG = os.environ.get("REDPROOF_PG", "postgresql://postgres:gate@127.0.0.1:55432")
 PYTHON = os.environ.get("REDPROOF_PYTHON", sys.executable)
 NO_VENV = os.environ.get("REDPROOF_NO_VENV") == "1"
@@ -217,12 +219,28 @@ def try_mutant(ws: Path, worker: int, m: Mutant, ids: list[str]) -> tuple[dict[s
     return confirmed, False
 
 
+def left_s() -> float:
+    if "at" not in FINISH:
+        return float("inf")
+    return max(0.0, FINISH["at"] - time.monotonic() - TAIL_S)
+
+
+def search_budget(budget_s: float, left: float) -> float:
+    return max(0.0, min(budget_s, left * (1 - FALLBACK_SHARE)))
+
+
+def fallback_budget(budget_s: float, left: float) -> float:
+    return max(0.0, min(budget_s * FALLBACK_SHARE, left))
+
+
 def prove(out: Path, workers: int, budget_s: float) -> None:
     state = State(out)
     log(f"mutants {len(state.mutants)}, passing tests {len(state.passing)}, proven so far {len(state.proven)}")
     import replay
 
     replay.run(state, out, workers, try_mutant, wait_host, log)
+    budget_s = search_budget(budget_s, left_s())
+    log(f"search budget {budget_s / 60:.1f} min")
     deadline = time.monotonic() + budget_s
     counter = {"n": 0}
 
@@ -333,9 +351,12 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--sha", default="HEAD")
     ap.add_argument("--budget-hours", type=float, default=3.0)
+    ap.add_argument("--finish-within-minutes", type=float, help="stop searching so that the run ends by then")
     ap.add_argument("--allowlist", type=Path, default=REPO / "audit" / "redproof" / "unproven_allowed.txt")
     ap.add_argument("--collect", action="store_true", help="check the tests collected now instead of the baseline's")
     a = ap.parse_args()
+    if a.finish_within_minutes:
+        FINISH["at"] = time.monotonic() + a.finish_within_minutes * 60
     a.out.mkdir(parents=True, exist_ok=True)
     if a.command in ("prepare", "all"):
         prepare(a.out, a.workers, a.sha)
@@ -347,7 +368,9 @@ def main() -> int:
         import fallback
 
         state = State(a.out)
-        fallback.run(state, a.out, a.workers, a.budget_hours * 3600 * FALLBACK_SHARE, try_mutant, wait_host, log)
+        spend = fallback_budget(a.budget_hours * 3600, left_s())
+        log(f"fallback budget {spend / 60:.1f} min")
+        fallback.run(state, a.out, a.workers, spend, try_mutant, wait_host, log)
         report(a.out, state)
     if a.command == "export-known":
         import replay

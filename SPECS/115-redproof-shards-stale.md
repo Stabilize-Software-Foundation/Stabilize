@@ -77,3 +77,15 @@ Shards 1 and 2 ran that search in effect and added 63 proofs, so the list holds 
 
 Open: the hit rate of a narrow pick (31 of 478 on pipeline 7723) and the 1644 tests with no mutant tried.
 
+
+## Shards ran past their timeout (main pipeline 7828, 2026-12-01)
+
+Shards 1 and 4 hit the 130-minute timeout. In shard 1 the baseline took 31 minutes and the replay 34, then the
+search spent its whole 54 minutes and the fallback started at 124 minutes. The budgets were fixed and did not
+count what the baseline and replay had used.
+
+- E4. The red-proof runner shall end its search and fallback at least 10 minutes before the finish line it is
+  given (`--finish-within-minutes`, 115 in CI against a 130-minute job), whatever the baseline and replay took.
+
+Changed: after the replay the search gets at most two thirds of what is left before the finish line less 10
+minutes, and the fallback at most what is left after that. Without a finish line the budgets are as before.
