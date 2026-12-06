@@ -35,6 +35,14 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
+class CallNotStartedError(BaseException):
+    """Carries a refusal out of the circuit: a call that was not started is neither its failure nor its success."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
 def execute_with_resilience(
     bulkhead_manager: TaskBulkheadManager,
     circuit: CircuitProtectorPolicy,
@@ -91,15 +99,21 @@ def execute_with_resilience(
         # Wrap execution with circuit breaker
         @circuit
         def protected_execute() -> ExecutionResult:
-            return bulkhead_manager.execute_with_timeout(
-                task_type,
-                in_context(func),
-                *func_args,
-                timeout=timeout,
-                **func_kwargs,
-            )
+            try:
+                return bulkhead_manager.execute_with_timeout(
+                    task_type,
+                    in_context(func),
+                    *func_args,
+                    timeout=timeout,
+                    **func_kwargs,
+                )
+            except (BulkheadFullError, BulkheadCapacityError, BulkheadShutdownError) as error:
+                raise CallNotStartedError(error) from None
 
-        result = protected_execute()
+        try:
+            result = protected_execute()
+        except CallNotStartedError as not_started:
+            raise not_started.error from None
 
         # Check if the execution was successful
         if result.success:
