@@ -104,8 +104,8 @@ class QueueProcessorConfig:
     # Seconds the processor polls every poll_frequency_ms after it found a message nobody announced.
     wake_guard_hold_seconds: float = 300.0
 
-    # Leave a RunTask unclaimed while its task type's bulkhead has no free execution slot, so a task waiting
-    # for capacity holds no worker. STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0 restores claiming in queue order.
+    # When set, a RunTask is left unclaimed while its task type's bulkhead has no free execution slot.
+    # STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0 unsets it.
     bulkhead_aware_claim: bool = field(default_factory=bulkhead_aware_claim_from_env)
 
     @classmethod

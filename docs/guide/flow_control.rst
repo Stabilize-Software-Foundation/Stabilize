@@ -339,8 +339,16 @@ with the same ``mutex_key`` cannot run simultaneously:
         ...
     ),
 
-When a mutex-blocked stage tries to start, it is re-queued with a delay until
-the lock holder completes.
+A stage that finds the mutex held is queued again and checked every
+``STABILIZE_HANDLER_RETRY_DELAY_S`` seconds (15 by default). From 0.39.0 it does
+not wait for that check when the holder completes SUCCEEDED, FAILED_CONTINUE or
+SKIPPED: the engine brings its queued start forward in a transaction that follows
+the holder's commit. After a holder that ends TERMINAL, CANCELED or STOPPED the
+blocked stage is looked at on its next check, and it starts only if the workflow is
+still running.
+
+A mutex admits one stage. To admit N stages at a time, give them a
+``concurrency_key`` (see `Stage Concurrency Limits`_).
 
 
 Cancellation Patterns
@@ -667,6 +675,29 @@ Fixed Count (WCP-12, 13)
         sync_on_complete=False,
     )
 
+Limiting how many instances run at once
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Without a limit, all instances start when the parent completes. ``max_concurrency``
+(0.39.0) starts that many and holds the others until a slot frees:
+
+.. code-block:: python
+
+    # 18 pages, 6 fetched at a time
+    instance_stages = MultiInstanceBuilder.create_fixed(
+        parent_stage=parent,
+        count=18,
+        instance_type="fetch",
+        max_concurrency=6,
+    )
+
+``create_fixed``, ``create_from_context``, ``create_from_collection`` and
+``create_dynamic`` all take it, and 0 (the default) means no limit. Each instance
+carries ``concurrency_key="mi:<parent ref_id>"`` and the limit, and so does an
+instance added later with ``add_multi_instance`` or ``AddMultiInstance``. The rules
+are those of `Stage Concurrency Limits`_. The join waits for the instances that
+have not started yet as it does for the running ones.
+
 Runtime Count from Context (WCP-14)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -803,10 +834,11 @@ N-of-M with Multiple Instances (WCP-34)
     )
 
 The two instances past the threshold finish on their own. ``cancel_remaining``
-is accepted for compatibility and refused when set. Every instance is
-dispatched when the parent completes, and by the time the threshold is reached
-the remaining instances are already running. The parameter is deprecated and
-is removed in 2.0.
+is accepted for compatibility and refused when set. Without ``max_concurrency``
+every instance is dispatched when the parent completes, and by the time the
+threshold is reached the remaining instances are already running. With
+``max_concurrency`` some of them may still be waiting for a slot; they start and
+finish after the join as well. The parameter is deprecated and is removed in 2.0.
 
 
 Synthetic Stages
@@ -950,8 +982,83 @@ Execution Order
 
 The ``ContinueParentStageHandler`` manages transitions between synthetic stages and notifies the parent when all children complete.
 
-Concurrency Limits
-------------------
+Stage Concurrency Limits
+------------------------
+
+Stages of one workflow that share a ``concurrency_key`` run at most
+``concurrency_limit`` at a time (0.39.0).
+
+.. code-block:: python
+
+    stages = [
+        StageExecution(
+            ref_id=f"fetch_{i}",
+            type="fetch",
+            name=f"Fetch {i}",
+            concurrency_key="crawler",
+            concurrency_limit=6,
+            tasks=[...],
+        )
+        for i in range(18)
+    ]
+
+A stage holds a slot while it is RUNNING, PAUSED, SUSPENDED or REDIRECT. The
+engine counts the holders from the stage rows inside the transaction that starts a
+stage, under a lock for that workflow and key. When six stages hold a slot, the
+seventh stays NOT_STARTED with ``_concurrency_waiting_since`` (milliseconds since
+the epoch) in its context. It has no ``start_time``, and its ``stageTimeoutMs``
+budget has not begun.
+
+When a holder leaves its slot, the engine starts the stages that have waited
+longest, as many as there are free slots, in a transaction that follows the
+holder's commit. A holder leaves its slot by completing with any status, by being
+reset to NOT_STARTED by a jump, or by being removed. Two cases start nothing:
+
+* a holder that ends TERMINAL fails the workflow, and the stages that waited stay
+  NOT_STARTED;
+* when the workflow is canceled, the stages that waited are CANCELED without
+  starting.
+
+Each waiting stage also keeps one queued ``StartStage`` that looks at the slots
+again. Its delay starts at ``STABILIZE_HANDLER_RETRY_DELAY_S`` (15 s), grows to the
+time the stage has waited, and stops at ``STABILIZE_STAGE_SLOT_RECHECK_MAX_S``
+(300 s). This check starts a stage whose wake was lost, for example when a worker
+is killed between committing a completion and waking the next stage, or when a
+0.38.0 worker handled the completion.
+
+``Workflow`` construction raises ``ValueError`` for a key that is not a non-empty
+string, a limit that is not an integer of 1 or more, a limit without a key, and
+one key declared with two limits.
+
+What the limit covers:
+
+* **One workflow.** Two workflows that use the same key each have their own slots.
+  To limit workflows, use ``limitConcurrent`` below. To limit how many tasks of one
+  type a process executes, use a bulkhead (see :doc:`resilience`).
+* **Synthetic stages are outside it.** A before or after stage does not take the
+  key of its parent. Give it a key of its own if it needs one.
+* **SQLite and PostgreSQL stores.** A store class of your own that does not
+  implement ``count_slot_holders`` logs one warning and starts keyed stages
+  without a limit.
+* **Every processor on 0.39.0.** A 0.38.0 worker on the same queue starts a keyed
+  stage whatever the count. Upgrade every processor before a workflow relies on
+  the limit.
+
+The two fields are stored in the stage context as ``_concurrency_key`` and
+``_concurrency_limit``. No schema change is needed.
+
+Where to draw a stage
+~~~~~~~~~~~~~~~~~~~~~
+
+A stage is the unit the engine shows, retries and cancels. A one-stage workflow
+costs 7 queue messages and up to 73 SQL statements on PostgreSQL, and each further
+stage up to 57 (``tests/test_query_budget.py``). Make a stage of each piece of work
+you want to see, retry or cancel on its own, such as one page fetched or one file
+converted. Calls that take under about 100 ms and belong to one result, for example
+thirty probes made for a single tool call, stay inside one task's ``execute()``.
+
+Workflow Concurrency Limits
+---------------------------
 
 Limit concurrent executions for a specific pipeline configuration.
 
@@ -1091,6 +1198,14 @@ All fields added to ``StageExecution`` for advanced control-flow patterns:
      - ``str``
      - ``None``
      - Named mutex for critical section
+   * - ``concurrency_key``
+     - ``str``
+     - ``None``
+     - Group of stages in this workflow that share ``concurrency_limit`` slots
+   * - ``concurrency_limit``
+     - ``int``
+     - ``0``
+     - How many stages of the key hold a slot at once; 1 or more when a key is set
    * - ``cancel_region``
      - ``str``
      - ``None``

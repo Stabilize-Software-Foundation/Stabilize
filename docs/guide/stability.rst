@@ -72,8 +72,8 @@ stabilize follows Semantic Versioning 2.0.0 from 1.0.0:
 Deprecated in 0.34.0, removed in 2.0.0:
 
 * ``MultiInstanceBuilder.create_fixed(cancel_remaining=True)`` and
-  ``create_from_collection(cancel_remaining=True)``, refused because the
-  instances past the threshold are already running when it is reached;
+  ``create_from_collection(cancel_remaining=True)``, refused because the engine
+  cannot stop an instance that is already running when the threshold is reached;
 * ``WorkflowRecovery(batch_size=...)``, accepted and ignored because recovery
   pages its candidates itself;
 * ``Orchestrator.get_instance()``, refused in tenancy mode;

@@ -248,12 +248,77 @@ Default bulkhead limits per task type:
      - 5
      - 20
 
+A task type that is not in the table, which includes your own ``Task`` classes,
+shares the default bulkhead of 5 concurrent and 20 queued.
+
 Customize via environment variables:
 
 .. code-block:: bash
 
     export STABILIZE_BULKHEAD_HTTP_MAX_CONCURRENT=20
     export STABILIZE_BULKHEAD_SHELL_MAX_CONCURRENT=10
+    export STABILIZE_BULKHEAD_FETCH_PAGE_MAX_CONCURRENT=6   # a task type of your own
+    export STABILIZE_BULKHEAD_DEFAULT_MAX_CONCURRENT=12     # the shared default bulkhead
+
+From 0.39.0 ``STABILIZE_BULKHEAD_<TYPE>_MAX_CONCURRENT`` works for any task type,
+and a type named this way gets a bulkhead of its own. ``<TYPE>`` is the task type
+in upper case with each character outside A-Z and 0-9 replaced by ``_``, and a
+bulkhead name matches a task type the same way: ``fetch-page`` and ``fetch_page``
+both use ``STABILIZE_BULKHEAD_FETCH_PAGE_MAX_CONCURRENT``. A value that is not an
+integer of 1 or more makes ``ResilienceConfig.from_env()`` raise ``ValueError``
+naming the variable.
+
+In code, name the bulkheads and the default:
+
+.. code-block:: python
+
+    from stabilize.resilience.config import BulkheadConfig, ResilienceConfig
+
+    config = ResilienceConfig(
+        bulkheads=(("fetch_page", BulkheadConfig(max_concurrent=6, max_queue_size=20)),),
+        default_bulkhead=BulkheadConfig(max_concurrent=12, max_queue_size=40),
+    )
+
+A bulkhead belongs to one process. Three processors with a limit of 6 execute up
+to 18 tasks of that type between them. To cap a group of stages across processors,
+use ``concurrency_limit`` (see :doc:`flow_control`).
+
+When a bulkhead is full
+~~~~~~~~~~~~~~~~~~~~~~~
+
+From 0.39.0 a task that waits for a slot loses neither time, attempts nor a worker:
+
+* **The task timeout counts from the moment the task function starts.** A task
+  that waits 40 s for a slot and then runs 2 s of a 3 s timeout succeeds. In 0.38.0
+  the timeout ran from submission.
+* **The processor leaves the work in the queue.** While a bulkhead has no free
+  slot, a ``QueueProcessor`` claims no ``RunTask`` of its task types and keeps
+  claiming other messages. A ``RunTask`` that reaches a worker when no slot is free
+  is released with its delivery attempt restored. A freed slot wakes the poll loop.
+* **A refusal spends no attempt.** When a task still cannot get a slot, its
+  ``RunTask`` is queued again 5 s later with ``retry_count`` unchanged and no retry
+  event. This covers a bulkhead whose queue is full, a wait longer than
+  ``STABILIZE_BULKHEAD_WAIT_S`` (30 s) in a worker, and a call cancelled by shutdown
+  before it started. The circuit breaker counts none of these as a failure or a
+  success.
+
+``stageTimeoutMs`` is still the stage's budget from the moment the stage starts,
+and it is checked when the ``RunTask`` is delivered. The time a RUNNING stage waits
+for a bulkhead slot counts toward it. A stage held back by ``concurrency_limit`` is
+NOT_STARTED and its budget has not begun.
+
+A task that raises ``BulkheadCapacityError`` itself is treated like any
+``TransientError`` and spends an attempt.
+
+The engine records ``task_bulkhead_wait_seconds`` for each execution, tagged with
+``task_type`` and ``bulkhead``, and logs a wait above 1 s at INFO with the
+bulkhead's name and limit.
+
+``STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0`` (or
+``QueueProcessorConfig(bulkhead_aware_claim=False)``) restores 0.38.0 claiming: a
+task then waits for its slot inside a worker thread. A queue class of your own
+keeps 0.38.0 claiming until it sets ``skips_task_types = True`` and accepts
+``poll_many(limit, skip=...)``.
 
 Monitor bulkhead health:
 
