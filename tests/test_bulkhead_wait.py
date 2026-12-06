@@ -45,7 +45,16 @@ class Quick(Task):
         return TaskResult.success()
 
 
-TASKS: dict[str, Any] = {"slow": Slow, "blocked": Blocked, "quick": Quick, "job": Quick}
+class OutOfRoom(Task):
+    def execute(self, stage: StageExecution) -> TaskResult:
+        import stabilize.errors
+
+        with LOCK:
+            RUNS.append((stage.execution.id, stage.ref_id))
+        raise stabilize.errors.BulkheadCapacityError("no room downstream", retry_after=0.05)
+
+
+TASKS: dict[str, Any] = {"slow": Slow, "blocked": Blocked, "quick": Quick, "job": Quick, "out_of_room": OutOfRoom}
 
 
 @pytest.fixture(autouse=True)
@@ -140,9 +149,11 @@ def _run_until_complete(
     return False
 
 
-def _slow_pair(repository: WorkflowStore, queue: Queue, limit: int) -> dict[str, str]:
+def _slow_pair(repository: WorkflowStore, queue: Queue, limit: int, aware: bool = True) -> dict[str, str]:
     processor, _ = _processor(repository, queue, _config("slow", limit))
     processor.config.max_workers = 4
+    if not aware:
+        processor.config.bulkhead_aware_claim = False
     stages = [stage(ref, ["slow"], {"seconds": 2.0, "stageTimeoutMs": 3000}) for ref in ("a", "b")]
     wf = start(repository, queue, stages)
     processor.start()
@@ -159,6 +170,15 @@ def test_a_task_that_waited_for_a_bulkhead_slot_does_not_time_out(
     statuses = _slow_pair(file_repository, file_queue, limit=1)
     assert statuses == {"a": "SUCCEEDED", "b": "SUCCEEDED"}, (
         f"a task that waited for a bulkhead slot timed out without running past its timeout: {statuses}"
+    )
+
+
+def test_a_task_that_waited_in_its_worker_for_a_slot_does_not_time_out(
+    file_repository: WorkflowStore, file_queue: Queue
+) -> None:
+    statuses = _slow_pair(file_repository, file_queue, limit=1, aware=False)
+    assert statuses == {"a": "SUCCEEDED", "b": "SUCCEEDED"}, (
+        f"a task that waited in its worker for a slot timed out without running past its timeout: {statuses}"
     )
 
 
@@ -208,9 +228,44 @@ def test_a_task_with_a_free_bulkhead_runs_once(repository: WorkflowStore, queue:
     assert (result.status, runs) == (WorkflowStatus.SUCCEEDED, 1)
 
 
-def _starved(repository: WorkflowStore, queue: Queue, workers: int) -> tuple[bool, str, str]:
+def test_a_capacity_error_raised_by_the_task_itself_spends_its_attempts(
+    repository: WorkflowStore, queue: Queue
+) -> None:
+    import stabilize.errors
+
+    assert hasattr(stabilize.errors, "BulkheadCapacityError"), "stabilize.errors has no BulkheadCapacityError"
+    processor, manager = _processor(repository, queue, _config("out_of_room", 1))
+    wf = start(repository, queue, [stage("s", ["out_of_room"])])
+    seen = {"run_task": 0}
+
+    def watch(message: Any) -> bool:
+        if get_message_type_name(message) != "RunTask":
+            return False
+        seen["run_task"] += 1
+        if seen["run_task"] == 1:
+            queue.push(replace(message, message_id=None, max_attempts=2))
+            return True
+        return False
+
+    try:
+        result = drive(processor, repository, wf.id, timeout=40.0, idle=8.0, drop=watch)
+    finally:
+        manager.shutdown(wait=True, timeout=5)
+    runs = len([1 for execution_id, _ in RUNS if execution_id == wf.id])
+    assert (result.status, runs) == (WorkflowStatus.TERMINAL, 2), (
+        f"a task that raised the capacity error itself ended {result.status.name} after {runs} executions"
+    )
+
+
+def _starved(
+    repository: WorkflowStore, queue: Queue, workers: int, aware: bool = True, attempts: list[int] | None = None
+) -> tuple[bool, str, str]:
     processor, _ = _processor(repository, queue, _config("blocked", 1))
     processor.config.max_workers = workers
+    if not aware:
+        processor.config.bulkhead_aware_claim = False
+    if attempts is not None:
+        _record_run_task_attempts(processor, attempts)
     held = start(repository, queue, [stage(ref, ["blocked"]) for ref in ("a", "b")])
     processor.start()
     try:
@@ -219,7 +274,7 @@ def _starved(repository: WorkflowStore, queue: Queue, workers: int) -> tuple[boo
         other = start(repository, queue, [stage("q", ["quick"])])
         finished = _run_until_complete(processor, repository, [other], 10)
         RELEASE.set()
-        _run_until_complete(processor, repository, [held], 30)
+        _run_until_complete(processor, repository, [held, other], 30)
     finally:
         RELEASE.set()
         processor.stop(wait=True, timeout=10)
@@ -238,3 +293,45 @@ def test_another_workflow_completes_when_a_worker_is_free(file_repository: Workf
     finished, other, held = _starved(file_repository, file_queue, workers=3)
     assert finished, other
     assert (other, held) == ("SUCCEEDED", "SUCCEEDED")
+
+
+def test_with_bulkhead_aware_claiming_off_a_waiting_task_holds_its_worker(
+    file_repository: WorkflowStore, file_queue: Queue
+) -> None:
+    finished, other, held = _starved(file_repository, file_queue, workers=2, aware=False)
+    assert not finished, "with bulkhead-aware claiming off, the second worker was free while a task waited for a slot"
+    assert (other, held) == ("SUCCEEDED", "SUCCEEDED")
+
+
+def _record_run_task_attempts(processor: QueueProcessor, attempts: list[int]) -> None:
+    from stabilize.queue.messages import RunTask
+
+    handler = processor._handlers[RunTask]
+    handle = handler.handle
+
+    def recording(message: Any) -> None:
+        with LOCK:
+            attempts.append(int(message.attempts))
+        handle(message)
+
+    handler.handle = recording
+
+
+def test_a_run_task_handed_back_for_capacity_has_not_spent_an_attempt(
+    file_repository: WorkflowStore, file_queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handed_back: list[str] = []
+    release = file_queue.release
+
+    def recording(message: Any) -> bool:
+        with LOCK:
+            handed_back.append(get_message_type_name(message))
+        return release(message)
+
+    monkeypatch.setattr(file_queue, "release", recording)
+    attempts: list[int] = []
+    finished, other, held = _starved(file_repository, file_queue, workers=2, attempts=attempts)
+    assert "RunTask" in handed_back, f"no RunTask was handed back for capacity: {handed_back}"
+    assert (finished, other, held) == (True, "SUCCEEDED", "SUCCEEDED")
+    assert len(attempts) == 3, attempts
+    assert max(attempts) == 1, f"a RunTask handed back for capacity came back with attempts {attempts}"
