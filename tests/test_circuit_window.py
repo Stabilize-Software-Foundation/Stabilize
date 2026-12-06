@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+import pickle
 import time
 from fractions import Fraction
 from typing import Any
@@ -66,6 +68,11 @@ def test_the_default_circuit_opens_at_the_fifth_failure_in_its_last_ten_calls() 
     assert answers == ["failed"] * 4 + ["ran"] * 5 + ["failed", OPEN], (
         f"with the default settings, five failures in ten calls were answered {answers}"
     )
+
+
+def test_the_default_circuit_stays_closed_until_ten_calls_are_recorded() -> None:
+    answers = _answers(_config(), ["fails"] * 10 + ["runs"])
+    assert answers == ["failed"] * 10 + [OPEN], answers
 
 
 def test_four_failures_in_the_last_ten_calls_leave_the_default_circuit_closed() -> None:
@@ -145,6 +152,23 @@ def test_a_window_below_one_in_the_config_is_refused(window: int) -> None:
         WorkflowCircuitFactory(_config(circuit_window=window)).get_circuit("wf", "http")
 
 
-def test_a_window_changes_the_config_version() -> None:
-    assert _config(circuit_window=4).config_version != _config().config_version
-    assert _config(circuit_window=10).config_version == _config().config_version
+def test_a_window_other_than_ten_changes_the_config_fingerprint() -> None:
+    assert _config(circuit_window=4).config_fingerprint() != _config().config_fingerprint()
+    assert _config(circuit_window=10).config_fingerprint() == _config().config_fingerprint()
+
+
+def test_the_limit_a_circuit_is_built_with_keeps_its_rate_and_its_window() -> None:
+    circuit = WorkflowCircuitFactory(_config()).get_circuit("wf", "http")
+    limit = circuit.failure_limit
+    assert (limit.numerator, limit.denominator) == (5, 10), (limit.numerator, limit.denominator)
+    assert limit == Fraction(1, 2)
+    assert Fraction(1, 2) == limit
+    assert hash(limit) == hash(Fraction(1, 2))
+    assert Fraction(4, 10) < limit <= Fraction(5, 10)
+    assert float(limit) == 0.5
+    assert limit + Fraction(1, 4) == Fraction(3, 4)
+    assert copy.deepcopy(limit).denominator == 10
+    assert pickle.loads(pickle.dumps(limit)).denominator == 10
+    assert circuit.success_limit == Fraction(1, 1)
+    third = WorkflowCircuitFactory(_config(circuit_failure_threshold=Fraction(1, 3))).get_circuit("wf", "http")
+    assert (third.failure_limit.numerator, third.failure_limit.denominator) == (4, 10)

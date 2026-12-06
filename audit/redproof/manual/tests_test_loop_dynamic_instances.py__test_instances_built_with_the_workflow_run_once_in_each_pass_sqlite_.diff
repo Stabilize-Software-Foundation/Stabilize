@@ -1,0 +1,12 @@
+test-id: tests/test_loop_dynamic_instances.py::test_instances_built_with_the_workflow_run_once_in_each_pass[sqlite]
+--- a/src/stabilize/handlers/jump_to_stage/detach.py
++++ b/src/stabilize/handlers/jump_to_stage/detach.py
+@@ -19,7 +19,7 @@
+ 
+ def added_to(stage: StageExecution, scope: set[str]) -> str | None:
+     """The ref_id of the stage in *scope* that *stage* was added to at run time, or None."""
+-    if stage.context.get(DYNAMIC) is not True:
++    if False:
+         return None
+     parent = stage.context.get(PARENT_REF)
+     return parent if isinstance(parent, str) and parent in scope else None

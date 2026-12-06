@@ -1,0 +1,12 @@
+test-id: tests/test_circuit_window.py::test_a_window_other_than_ten_changes_the_config_fingerprint
+--- a/src/stabilize/resilience/config.py
++++ b/src/stabilize/resilience/config.py
+@@ -360,7 +360,7 @@
+         )
+         if self.default_bulkhead != BulkheadConfig() or self.bulkhead_wait_seconds != 30.0:
+             content += f":{self.default_bulkhead.config_fingerprint()}:{self.bulkhead_wait_seconds}"
+-        if self.circuit_window != DEFAULT_WINDOW:
++        if False:
+             content += f":window={self.circuit_window}"
+         return hashlib.sha256(content.encode()).hexdigest()[:16]
+ 

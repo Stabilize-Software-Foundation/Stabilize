@@ -20,6 +20,16 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.jump_to_stage.detach import (
+    INSTANCE_JUMPS,
+    added_to,
+    count_instance_jump,
+    detach,
+    detached_refs,
+    end_unfinished,
+    forget,
+    in_turn,
+)
 from stabilize.handlers.jump_to_stage.reset import (
     reset_stage_for_retry,
     reset_stage_to_skipped,
@@ -103,6 +113,16 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
         synthetics = self.repository.get_synthetic_stages(execution_id, parent_stage_id) or []
         return [(s.id, self._reset) for s in synthetics]
 
+    def _synthetic_end_mutations(
+        self,
+        execution_id: str,
+        parent_stage_id: str,
+        end_time: int,
+    ) -> list[tuple[str, Any]]:
+        """Collect the mutations that end the unfinished synthetic children of a detached stage."""
+        synthetics = self.repository.get_synthetic_stages(execution_id, parent_stage_id) or []
+        return [(s.id, partial(end_unfinished, end_time=end_time)) for s in synthetics if not s.status.is_complete]
+
     def _apply_jump(
         self,
         mutations: list[tuple[str, Any]],
@@ -178,20 +198,46 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                 self._handle_target_not_found(message, source_stage)
                 return
 
+            resettable = get_resettable_downstream_stages(execution, target_stage.ref_id)
+            scope = {target_stage.ref_id, *(s.ref_id for s in resettable)}
+            detached = detached_refs(resettable, scope)
+            counted_on = added_to(source_stage, scope) if source_stage.ref_id in detached else None
+            if counted_on is None:
+                jump_count = source_stage.context.get("_jump_count", 0)
+            else:
+                counter = next(s for s in execution.stages if s.ref_id == counted_on)
+                jump_count = int(counter.context.get(INSTANCE_JUMPS, 0))
+
             # Check jump count to prevent infinite loops
-            if not self._check_jump_count(message, execution, source_stage):
+            if not self._check_jump_count(message, execution, source_stage, jump_count):
                 return
+            new_jump_count = jump_count + 1
+            now = self.current_time_millis()
+
+            def reset_of(stage: StageExecution) -> Any:
+                steps: list[Any] = [self._reset]
+                if detached & stage.requisite_stage_ref_ids:
+                    steps.append(partial(forget, refs=detached))
+                if stage.ref_id == counted_on:
+                    steps.append(partial(count_instance_jump, count=new_jump_count))
+                return steps[0] if len(steps) == 1 else in_turn(*steps)
 
             # Collect every stage mutation of this jump; they are applied in
             # ONE transaction together with the StartStage push at the end.
             mutations: list[tuple[str, Any]] = []
 
             # Reset all downstream stages that depend on target (for retry loops)
-            for downstream in get_resettable_downstream_stages(execution, target_stage.ref_id):
-                if downstream.id not in (source_stage.id, target_stage.id):
-                    logger.debug("Resetting downstream stage: %s", downstream.ref_id)
-                    mutations.append((downstream.id, self._reset))
-                    mutations.extend(self._synthetic_reset_mutations(message.execution_id, downstream.id))
+            for downstream in resettable:
+                if downstream.id in (source_stage.id, target_stage.id):
+                    continue
+                if downstream.ref_id in detached:
+                    logger.debug("Detaching the instance %s of an earlier pass", downstream.ref_id)
+                    mutations.append((downstream.id, partial(detach, end_time=now)))
+                    mutations.extend(self._synthetic_end_mutations(message.execution_id, downstream.id, now))
+                    continue
+                logger.debug("Resetting downstream stage: %s", downstream.ref_id)
+                mutations.append((downstream.id, reset_of(downstream)))
+                mutations.extend(self._synthetic_reset_mutations(message.execution_id, downstream.id))
 
             # Determine if this is a forward or backward jump
             downstream_stages = get_downstream_stages(execution, target_stage.ref_id)
@@ -215,15 +261,12 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                         logger.debug("Marking skipped stage: %s", skipped.ref_id)
                         mutations.append((skipped.id, partial(reset_stage_to_skipped, end_time=end_time)))
 
-            # Get jump count for context updates
-            jump_count = source_stage.context.get("_jump_count", 0)
             # Use explicit None checks to allow max_jumps=0 (disables jumps)
             max_jumps = execution.context.get("_max_jumps")
             if max_jumps is None:
                 max_jumps = source_stage.context.get("_max_jumps")
             if max_jumps is None:
                 max_jumps = DEFAULT_MAX_JUMPS
-            new_jump_count = jump_count + 1
 
             jump_history = list(source_stage.context.get("_jump_history", []))
             jump_history.append(
@@ -249,10 +292,17 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                     "_jump_count": new_jump_count,
                     "_jump_history": jump_history,
                 }
-                if is_backward_jump:
+                if source_stage.ref_id in detached:
 
                     def mutate_source(s: StageExecution, updates: dict[str, Any] = source_context_updates) -> None:
-                        self._reset(s)
+                        detach(s, now, issued_the_jump=True)
+                        s.context.update(updates)
+
+                elif is_backward_jump:
+                    reset_source = reset_of(source_stage)
+
+                    def mutate_source(s: StageExecution, updates: dict[str, Any] = source_context_updates) -> None:
+                        reset_source(s)
                         s.context.update(updates)
 
                 else:
@@ -265,21 +315,21 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                 mutations.append((source_stage.id, mutate_source))
 
                 # Reset synthetic stages for source if backward jump
-                if is_backward_jump:
+                if source_stage.ref_id in detached:
+                    mutations.extend(self._synthetic_end_mutations(message.execution_id, source_stage.id, now))
+                elif is_backward_jump:
                     mutations.extend(self._synthetic_reset_mutations(message.execution_id, source_stage.id))
 
-            mutations.append(
-                (
-                    target_stage.id,
-                    partial(
-                        apply_jump_to_target,
-                        message=message,
-                        jump_count=new_jump_count,
-                        history=jump_history,
-                        task_registry=self.task_registry,
-                    ),
-                )
+            to_target: Any = partial(
+                apply_jump_to_target,
+                message=message,
+                jump_count=new_jump_count,
+                history=jump_history,
+                task_registry=self.task_registry,
             )
+            if target_stage.ref_id == counted_on:
+                to_target = in_turn(to_target, partial(count_instance_jump, count=new_jump_count))
+            mutations.append((target_stage.id, to_target))
 
             # Reset synthetic stages for target
             mutations.extend(self._synthetic_reset_mutations(message.execution_id, target_stage.id))
@@ -341,9 +391,9 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
         message: JumpToStage,
         execution: Workflow,
         source_stage: StageExecution,
+        jump_count: int,
     ) -> bool:
         """Check if jump count is within limits. Returns False if exceeded."""
-        jump_count = source_stage.context.get("_jump_count", 0)
         # Use explicit None checks to allow max_jumps=0 (disables jumps)
         max_jumps = execution.context.get("_max_jumps")
         if max_jumps is None:

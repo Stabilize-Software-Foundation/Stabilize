@@ -1,0 +1,12 @@
+test-id: tests/test_loop_dynamic_instances.py::test_an_instance_waiting_for_a_slot_when_the_loop_jumps_back_is_skipped_and_the_next_pass_gets_the_slots[sqlite]
+--- a/src/stabilize/handlers/jump_to_stage/detach.py
++++ b/src/stabilize/handlers/jump_to_stage/detach.py
+@@ -29,7 +29,7 @@
+     """Take *stage* out of the graph; one that is not complete ends SKIPPED, or SUCCEEDED when it issued the jump."""
+     stage.requisite_stage_ref_ids = set()
+     stage.context[DETACHED] = True
+-    stage.context.pop(WAITING, None)
++    stage.context.get(WAITING, None)
+     if stage.status.is_complete:
+         return
+     if issued_the_jump:

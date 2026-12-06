@@ -72,6 +72,10 @@ class StartStageHandler(StartStageStarting):
 
         def on_stage(stage: StageExecution) -> None:
             try:
+                if stage.status != WorkflowStatus.NOT_STARTED:
+                    self._start_if_ready(stage, message)
+                    return
+
                 # Get upstream stages from repository (returns empty list if none)
                 upstream_stages = self.repository.get_upstream_stages(stage.execution.id, stage.ref_id)
                 # Check for jump bypass flag

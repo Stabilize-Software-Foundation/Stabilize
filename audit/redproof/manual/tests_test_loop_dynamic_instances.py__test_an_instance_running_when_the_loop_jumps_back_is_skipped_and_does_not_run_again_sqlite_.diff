@@ -1,0 +1,12 @@
+test-id: tests/test_loop_dynamic_instances.py::test_an_instance_running_when_the_loop_jumps_back_is_skipped_and_does_not_run_again[sqlite]
+--- a/src/stabilize/handlers/jump_to_stage/detach.py
++++ b/src/stabilize/handlers/jump_to_stage/detach.py
+@@ -30,7 +30,7 @@
+     stage.requisite_stage_ref_ids = set()
+     stage.context[DETACHED] = True
+     stage.context.pop(WAITING, None)
+-    if stage.status.is_complete:
++    if stage.status.is_complete or not issued_the_jump:
+         return
+     if issued_the_jump:
+         reset_stage_to_succeeded(stage, end_time)

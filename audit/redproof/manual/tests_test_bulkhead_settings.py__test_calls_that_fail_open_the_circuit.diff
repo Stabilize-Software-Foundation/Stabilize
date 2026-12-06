@@ -1,7 +1,7 @@
 test-id: tests/test_bulkhead_settings.py::test_calls_that_fail_open_the_circuit
 --- a/src/stabilize/resilience/circuits.py
 +++ b/src/stabilize/resilience/circuits.py
-@@ -41,7 +41,7 @@
+@@ -43,7 +43,7 @@
      """
      if error is None:
          return True  # No error info means unexpected failure

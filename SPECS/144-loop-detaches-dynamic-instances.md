@@ -9,7 +9,7 @@ A loop over a stage that adds instances at run time (`add_multi_instance`) reset
 ## EARS spec
 
 - E1. When a jump resets a dynamic multi-instance stage P (as its target or among the stages it resets), the JumpToStageHandler shall not reset an instance that was added to P at run time (`_mi_dynamic` true, `_mi_parent_ref_id` = P). After k passes of a loop in which P adds N instances per pass, the N*k instances shall have executed N*k times in total (0.38.0: N*k*(k+1)/2).
-- E2. In the transaction of that jump, the handler shall detach each such instance: empty its requisites, remove it from the requisites of `P_mi_join` and of every other stage the jump resets or that is NOT_STARTED, and write `_mi_detached` = true to its context.
+- E2. In the transaction of that jump, the handler shall detach each such instance: empty its requisites, remove it from the requisites of `P_mi_join` and of every other stage the jump resets, and write `_mi_detached` = true to its context.
 - E3. A detached instance that was complete shall keep its status, outputs, times and tasks.
 - E4. A detached instance that was not complete (NOT_STARTED, RUNNING, PAUSED, SUSPENDED) shall be stored SKIPPED with its tasks SKIPPED, its queued messages purged, its claims released and its slot-waiting mark removed. A result its task returns afterwards shall not change it. Its synthetic stages that are not complete shall be stored SKIPPED.
 - E5. The join shall then require P, the initial instances and the instances of the current pass. A stage after the join shall receive the outputs of the current pass's instances and none of an earlier pass.

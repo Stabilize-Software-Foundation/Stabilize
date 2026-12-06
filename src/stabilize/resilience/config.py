@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from stabilize.resilience.bulkhead_env import DEFAULT, limits_from_env
+from stabilize.resilience.circuit_limit import DEFAULT_WINDOW, window_from_env
 
 
 @dataclass(frozen=True)
@@ -305,7 +306,9 @@ class ResilienceConfig:
         bulkheads: Per-task-type bulkhead configurations (frozen tuple)
         default_bulkhead: The bulkhead shared by every task type without one of its own
         bulkhead_wait_seconds: Seconds a claimed task waits in its worker for a slot before it is re-queued
-        circuit_failure_threshold: Fraction of failures to trip circuit (e.g., 5/10 = 50%)
+        circuit_failure_threshold: Failure rate at which a circuit opens, measured over its last
+            circuit_window calls
+        circuit_window: Number of calls a closed circuit looks back over; it opens no earlier than that many calls
         circuit_cooldown_seconds: Seconds to wait before testing recovery
         database_url: Database connection string (from MG_DATABASE_URL)
         config_version: Auto-generated version from config fingerprint
@@ -315,6 +318,7 @@ class ResilienceConfig:
     default_bulkhead: BulkheadConfig = field(default_factory=BulkheadConfig)
     bulkhead_wait_seconds: float = 30.0
     circuit_failure_threshold: Fraction = field(default_factory=lambda: Fraction(5, 10))
+    circuit_window: int = DEFAULT_WINDOW
     circuit_cooldown_seconds: float = 30.0
     circuit_cache_size: int = 1000
     database_url: str | None = None
@@ -356,6 +360,8 @@ class ResilienceConfig:
         )
         if self.default_bulkhead != BulkheadConfig() or self.bulkhead_wait_seconds != 30.0:
             content += f":{self.default_bulkhead.config_fingerprint()}:{self.bulkhead_wait_seconds}"
+        if self.circuit_window != DEFAULT_WINDOW:
+            content += f":window={self.circuit_window}"
         return hashlib.sha256(content.encode()).hexdigest()[:16]
 
     @classmethod
@@ -371,7 +377,8 @@ class ResilienceConfig:
             STABILIZE_BULKHEAD_DEFAULT_MAX_CONCURRENT: Max concurrent for the bulkhead shared by
                 every task type without one of its own
             STABILIZE_BULKHEAD_WAIT_S: Seconds a claimed task waits in its worker for a slot
-            STABILIZE_CIRCUIT_FAILURE_THRESHOLD: Failure rate to trip (0.0-1.0)
+            STABILIZE_CIRCUIT_FAILURE_THRESHOLD: Failure rate to trip (0.0-1.0), in tenths
+            STABILIZE_CIRCUIT_WINDOW: Number of calls the failure rate is measured over
             STABILIZE_CIRCUIT_COOLDOWN_SECONDS: Cooldown duration
         """
         limits = limits_from_env(os.environ)
@@ -395,6 +402,7 @@ class ResilienceConfig:
             default_bulkhead=default_bulkhead,
             bulkhead_wait_seconds=float(os.environ.get("STABILIZE_BULKHEAD_WAIT_S", "30")),
             circuit_failure_threshold=circuit_failure_threshold,
+            circuit_window=window_from_env(os.environ),
             circuit_cooldown_seconds=float(os.environ.get("STABILIZE_CIRCUIT_COOLDOWN_SECONDS", "30")),
             circuit_cache_size=int(os.environ.get("STABILIZE_CIRCUIT_CACHE_SIZE", "1000")),
             database_url=os.environ.get("MG_DATABASE_URL"),

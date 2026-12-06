@@ -1,15 +1,17 @@
 # 143: the circuit breaker window follows the reduced fraction
 
 Ticket #143. Found 2026-12-06 while fixing #142 F11. Read from source; not yet reproduced on CI.
-Open for the director's decision; nothing is changed by #142.
+Fixed in 0.39.0: the director's message of 2026-12-06 ("we'll release when all are done") puts every known fault in the release.
 
 ## EARS spec
 
-- The WorkflowCircuitFactory shall size a circuit's window independently of how
-  `circuit_failure_threshold` reduces as a fraction; the window (calls considered) and the
-  failure ratio shall each be stated by the configuration and documented with their numbers.
-- If the configured ratio cannot be expressed to resilient-circuit with the configured window,
-  then the engine shall refuse the configuration at startup with an error naming both values.
+- E1. The WorkflowCircuitFactory shall build each circuit from two stated numbers: `circuit_failure_threshold` (a rate) and `circuit_window` (a count of calls, default 10, `STABILIZE_CIRCUIT_WINDOW`). A closed circuit shall open when its last `circuit_window` calls hold at least ceil(rate x window) failures, and not before `circuit_window` calls have been made.
+- E2. With the defaults (1/2 over 10), a circuit shall stay closed through calls that fail one time in two up to 4 failures in the last 10, and shall open at the 5th failure in its last 10 calls (0.38.0: at 1 failure in the last 2).
+- E3. A rate that is not a whole number of failures in the window shall round up: 1/3 over 10 opens at 4 failures.
+- E4. After the cooldown, one call decides: a call that succeeds closes the circuit and a call that fails opens it for another cooldown (0.38.0: two calls, both of which had to succeed).
+- E5. If `circuit_window` or `STABILIZE_CIRCUIT_WINDOW` is not an integer of 1 or more, then the engine shall raise ValueError naming it.
+- E6. `ResilienceConfig.config_fingerprint()` shall be unchanged for a window of 10 and shall differ for any other window.
+- E7. The engine shall need no release of resilient-circuit newer than its floor (0.8.5).
 
 ## Observed
 
@@ -36,9 +38,24 @@ SOLUTION DOMAINS
 - Circuit breaker with a sliding count window: resilient-circuit (house tool). The window is its
   concept; stabilize passes configuration.
 
-ALTERNATIVES (undecided)
-- A window parameter in resilient-circuit, passed by stabilize [RECOMMENDED: states both
-  numbers; needs a resilient-circuit release and a floor on it].
-- A `Fraction` subclass in stabilize that reports an unreduced denominator [works with
-  resilient-circuit as published; relies on how it reads the fraction].
-- Keep the behaviour and document it as it is.
+ALTERNATIVES
+- How the window reaches resilient-circuit: a `Fraction` subclass that equals failures/window and reports that
+  pair unreduced [CHOSEN: resilient-circuit documents that the denominator sizes the window; the object is a
+  true Fraction in value, so comparison and arithmetic through either the public pair or the private one
+  agree; needs no release of another package; `tests/test_circuit_window.py` drives the real library on
+  Python 3.11 and 3.14] vs a window parameter in resilient-circuit [REJECTED for 0.39.0: another repository
+  and another release to wait for; the finding goes to its agent with the 0.39.0 mail] vs counting the window
+  in stabilize and giving the library 1/1 [REJECTED: re-implements the house tool's window] vs keeping the
+  behaviour and documenting it [REJECTED: a known fault in a release].
+- Default window: 10, as the default `Fraction(5, 10)` and its docstring state [CHOSEN] vs 2, as 0.38.0
+  behaves [REJECTED: one failure after one success stops a task type in that workflow for 30 s, and each
+  delivery during the cooldown spends an attempt].
+- Half-open: one call decides, as docs/guide/resilience.rst has said [CHOSEN: `success_limit=Fraction(1, 1)`,
+  the library's own setting for it] vs a window of 10 probes [REJECTED: ten calls reach a dependency that
+  is still down before the circuit opens again] vs two probes as 0.38.0 behaves [REJECTED: an accident of the
+  same reduction].
+
+MIXED FLEETS
+- With PostgreSQL the circuit state of a workflow is shared. A 0.38.0 worker reads it with a window of 2 and
+  a 0.39.0 worker with a window of 10; resilient-circuit trims a stored call log to the reader's window. While
+  both run, a circuit can be opened by the 0.38.0 worker's rule.
