@@ -160,43 +160,60 @@ Monitor filter health:
 Circuit Breakers
 ----------------
 
-Circuit breakers prevent cascading failures when external services are down. After a threshold of failures, the circuit opens and subsequent calls fail fast without attempting the operation.
-
-Stabilize provides per-workflow, per-task-type circuit breakers:
+Stabilize keeps one circuit breaker for each workflow and task type, built on
+``resilient-circuit``. A breaker looks at the last ``circuit_window`` calls of that
+task type in that workflow, 10 by default. It opens when the share of them that
+failed reaches ``circuit_failure_threshold``, one half by default, and it then
+refuses calls of that type for that workflow for ``circuit_cooldown_seconds`` (30).
 
 .. code-block:: python
+
+    from fractions import Fraction
 
     from stabilize.resilience.circuits import WorkflowCircuitFactory
     from stabilize.resilience.config import ResilienceConfig
 
     config = ResilienceConfig(
-        circuit_failure_threshold=Fraction(5, 10),  # 50% failure rate
-        circuit_cooldown_seconds=30.0,              # Wait 30s before retry
+        circuit_failure_threshold=Fraction(1, 2),  # half of the calls in the window
+        circuit_window=10,                         # the last 10 calls
+        circuit_cooldown_seconds=30.0,
     )
 
     factory = WorkflowCircuitFactory(config)
-
-    # Get circuit for a specific workflow and task type
     circuit = factory.get_circuit("workflow_123", "http")
 
-Circuit breaker states:
+``STABILIZE_CIRCUIT_FAILURE_THRESHOLD`` (0.0 to 1.0, read in tenths),
+``STABILIZE_CIRCUIT_WINDOW`` and ``STABILIZE_CIRCUIT_COOLDOWN_SECONDS`` set the same
+three values for ``ResilienceConfig.from_env()``. A window that is not an integer
+of 1 or more raises ``ValueError``.
 
-*   **CLOSED**: Normal operation, requests pass through
-*   **OPEN**: Failures exceeded threshold, requests fail immediately
-*   **HALF-OPEN**: After cooldown, one request allowed to test recovery
+What a breaker counts:
 
-When a circuit opens, a ``TransientError`` is raised:
+* A call is a failure when the task raises an error that is not transient. A
+  ``TransientError`` is retried by the engine and is not counted as a failure.
+* A task that got no bulkhead slot was not called, and from 0.39.0 it is not
+  counted (see `When a bulkhead is full`_).
+* The breaker opens only after ``circuit_window`` calls. A workflow that makes
+  fewer calls of a task type than the window keeps that breaker closed.
+* A threshold that is not a whole number of failures rounds up. One third of 10
+  calls opens the breaker at 4 failures.
 
-.. code-block:: python
+While a breaker is open, a ``RunTask`` of that type for that workflow raises a
+``TransientError`` whose message starts with ``Circuit breaker open``. The engine
+queues it again 30 s later, and the delivery spends one of the task's attempts.
 
-    from stabilize.errors import TransientError
+After the cooldown the next call decides. If it succeeds the breaker closes and
+starts a new window. If it fails the breaker opens for another cooldown.
 
-    try:
-        result = execute_with_resilience(...)
-    except TransientError as e:
-        if "Circuit breaker open" in str(e):
-            # Back off and retry later
-            pass
+Breaker state is shared between processes when ``MG_DATABASE_URL`` names a
+PostgreSQL database, and is kept per process otherwise.
+
+.. note::
+
+   Before 0.39.0 the window followed the reduced fraction. The default 5/10 was
+   read as 1/2. A breaker opened at one failure in the last two calls. After
+   the cooldown it took two calls to decide, and a first call that failed did not
+   open it again.
 
 Bulkheads
 ---------

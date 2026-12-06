@@ -1,5 +1,145 @@
 # Changelog
 
+## [0.39.0] - 2026-12-06
+
+An audit of a consumer found that `MultiInstanceBuilder` could not limit how many instances run at
+once (#142). Reading that path in the source turned up ten more faults in how stages and tasks wait
+for capacity. FaultLine then reported that a loop over a stage that adds instances at run time ran
+the instances of its earlier passes again (#144). Two more faults were found in CI while this
+release was being tested (#143, #145). Each fault was reproduced on the published 0.38.0 before it
+was fixed. No schema change is needed and no message type is added, and 0.38.0 can be upgraded to
+0.39.0 directly. The upgrade notes below list the behaviours that change.
+
+### Added
+
+- **A limit on how many stages run at once (#142).** Stages of one workflow that share a
+  `concurrency_key` hold at most `concurrency_limit` slots between them. A stage holds a slot while
+  it is RUNNING, PAUSED, SUSPENDED or REDIRECT. A stage that finds no free slot stays NOT_STARTED
+  with `_concurrency_waiting_since` in its context and one queued `StartStage`. When a holder leaves
+  its slot the engine starts the stages that have waited longest. `Workflow` refuses a key whose
+  stages disagree on the limit, a limit below 1 and a limit with no key.
+
+- **`max_concurrency` on the four `MultiInstanceBuilder` constructors (#142).** The instances get the
+  key `mi:<parent ref_id>` and that limit, and so does an instance added later by
+  `add_multi_instance`. In CI, 18 instances with a limit of 6 never held more than 6 slots under two
+  processors of 8 workers each, on SQLite and on PostgreSQL, and all 18 completed in 5.0 to 7.4 s.
+
+- **Bulkhead limits for any task type (#142).** `STABILIZE_BULKHEAD_<TYPE>_MAX_CONCURRENT` now works
+  for a task type of your own as well as the built-in ones. Task types with no bulkhead of their
+  own share the default one, which was fixed at 5 concurrent calls. `ResilienceConfig.default_bulkhead`
+  and `STABILIZE_BULKHEAD_DEFAULT_MAX_CONCURRENT` set it. A value that is not an integer of 1 or more
+  raises `ValueError` naming the variable.
+
+- **`task_bulkhead_wait_seconds` (#142).** The engine records how long each task waited for a
+  bulkhead slot, and logs a wait above 1 s at INFO with the bulkhead's name and limit.
+
+- **`ResilienceConfig.circuit_window` and `STABILIZE_CIRCUIT_WINDOW` (#143).** The number of calls a
+  circuit breaker looks at, 10 by default.
+
+### Fixed
+
+- **A stage blocked on a `mutex_key` starts when the holder completes (#142).** It was queued again
+  every `retry_delay`, 15 s by default, and started up to 15 s after the holder had finished.
+
+- **A task's timeout counts from when the task starts (#142).** It counted from the moment the task
+  was handed to its bulkhead. A task that waited its whole timeout for a slot was cancelled without
+  running and reported as timed out. Two 2 s tasks with a 3 s timeout behind a bulkhead of 1 ended
+  SUCCEEDED and TERMINAL on 0.38.0, and both succeed now.
+
+- **Waiting for a bulkhead slot no longer spends an attempt (#142).** A full bulkhead refused the
+  task with an error that used one of its attempts. On 0.38.0 a task refused 10 times ended TERMINAL
+  without having run once. A refused `RunTask` is now queued again 5 s later with its attempt count
+  unchanged, and it writes no retry event. In CI a task refused 12 times over 60 s ran once and
+  succeeded on its 13th delivery. A task that raises `TransientError` itself still stops after its
+  attempts.
+
+- **A task waiting for a bulkhead slot no longer holds a worker (#142).** A worker thread waited
+  inside the bulkhead while the task had no slot. With a few slow tasks of one type the workers were
+  all waiting and no other message was handled. While a bulkhead has no free slot the processor now
+  leaves the `RunTask` messages of its task types in the queue and claims the rest. A worker that
+  claimed one too many releases it with its attempt restored. With nothing saturated the claim
+  statement is the 0.38.0 statement. Behind 2,000 queued `RunTask` messages of a skipped type a
+  claim took 10 to 11 ms in CI.
+
+- **A bulkhead refusal is not a failure for the circuit breaker (#142).** A refusal passed through
+  the workflow's breaker as a failed call, and two of them opened it for 30 s. A call that was not
+  started is now recorded as neither a failure nor a success.
+
+- **A call cancelled by shutdown before it started is retried (#142).** A forced shutdown cancels
+  the calls still queued in a bulkhead. The handler waiting on one marked its task TERMINAL although
+  the task had not run.
+
+- **A `StartStage` that arrives after its workflow has ended starts nothing (#142).** A delayed
+  `StartStage` set its stage RUNNING with a `start_time` in a workflow that was already TERMINAL, and
+  the stage was then CANCELED. The stage now stays NOT_STARTED.
+
+- **`create_from_context` and `create_from_collection` keep their source (#142).** They set
+  `count_from_context` and `collection_from_context` on the configuration and then replaced it.
+
+- **The circuit breaker's window is 10 calls (#143).** `resilient-circuit` sizes the window by the
+  denominator of the threshold, and the default `Fraction(5, 10)` reduces to 1/2. A breaker opened at
+  one failure in its last two calls and refused that task type in that workflow for 30 s. It now
+  opens when half of the last 10 calls failed, and `circuit_window` sets the 10. A threshold of one
+  third opens the breaker at 4 failures in 10 calls, because a threshold that is not a whole number
+  of failures rounds up.
+
+- **A loop does not run the instances of its earlier passes again (#144).** An instance added by
+  `add_multi_instance` requires only its parent. A jump back to the parent reset the instances of
+  every earlier pass, and they started again beside the new ones when the parent completed. On
+  0.38.0 four passes that each added 6 instances executed 6, 12, 18 and 24 instances, 60 in all. A jump
+  now detaches them. The row keeps its status and outputs, loses its requisites, leaves the join and
+  gets `_mi_detached`. One that has not completed ends SKIPPED. The join waits for the current
+  pass, and the stage after it receives the outputs of the current pass. Instances built with the
+  workflow run once in each pass as before.
+
+- **Jumps issued by added instances are counted on the parent (#144).** The count was kept on the
+  instance. Each pass adds new instances, and the count started at zero each time. It is now kept
+  in the parent's `_mi_instance_jumps` and checked against `_max_jumps`.
+
+- **A workflow completes when the last upstream of a fired join completes (#145).** A discriminator
+  or N-of-M join starts before all its upstreams have completed. When a later upstream completed,
+  the `StartStage` it sent to the join was queued again every `handler_retry_delay_seconds`. If the
+  join had completed, nothing evaluated the workflow, which stayed RUNNING with every stage
+  complete. If the join was still running, it was marked TERMINAL when `max_stage_wait_retries` ran
+  out, and the workflow ended TERMINAL. With the defaults that is 240 retries 15 s apart. A
+  `StartStage` for a stage that has already started is now answered from the stage's own status.
+
+### Changed
+
+- The refusal of `cancel_remaining=True` says that the engine cannot stop an instance that is
+  already running when the threshold is reached.
+- The flow control guide describes concurrency limits, loops over added instances and where a stage
+  boundary belongs. The resilience guide describes what a full bulkhead does and what the circuit
+  breaker counts.
+
+### Upgrade notes
+
+- **Mixed fleets and concurrency limits.** A 0.38.0 processor does not know the limit and starts a
+  stage it is given. Upgrade every processor before a workflow uses `concurrency_limit` or
+  `max_concurrency`. When a 0.38.0 worker completes a holder, the waiting stage starts at its next
+  check, which is at most 300 s later (`STABILIZE_STAGE_SLOT_RECHECK_MAX_S`). In CI it started 30 s
+  after it was parked.
+- **Circuit breaker.** With the default settings a breaker now opens when 5 of its last 10 calls
+  failed, where 0.38.0 opened it at 1 failure in 2. After the cooldown one call decides. A success
+  closes the breaker and a failure opens it for another cooldown. In 0.38.0 a call that failed
+  after the cooldown did not open the breaker again. Breaker state in PostgreSQL is
+  shared between processes, and a 0.38.0 worker applies its own rule to it. Upgrade every processor
+  that shares `MG_DATABASE_URL` before relying on the new window.
+- **Waiting for a bulkhead.** A task that cannot get a slot waits up to
+  `STABILIZE_BULKHEAD_WAIT_S` (30) in the worker and is then queued again, for as long as the
+  bulkhead stays full. `stageTimeoutMs` still bounds the stage from the moment it starts, and the
+  wait counts toward it.
+- **Bulkhead names.** A configured bulkhead name now matches a task type when both give the same
+  name once upper-cased with every character outside A-Z and 0-9 replaced by `_`. A task type
+  `fetch-page` uses the bulkhead configured for `fetch_page`, where 0.38.0 gave it the default one.
+- **Claiming.** `STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0` restores 0.38.0 claiming. A queue class
+  of your own keeps 0.38.0 claiming until it sets `skips_task_types` and accepts `skip` in
+  `poll_many`.
+- **Loops over added instances.** A workflow that detached earlier instances by hand before jumping
+  back keeps working, because the engine leaves an instance with no requisites as it is. Code that read the
+  outputs of earlier passes after the join now finds the current pass only. The earlier outputs stay
+  on the detached stages.
+
 ## [0.38.0] - 2026-11-30
 
 fingerpost-api, CI and PenPost probed 0.37.0 on the day it was published and reported what they

@@ -31,6 +31,16 @@ The public API of stabilize, as of 0.34.0, is:
 * from 0.38.0, the ``wake_after`` and ``wake_signal`` arguments of ``TaskResult.suspend``,
   ``stabilize.stages.builder.TimerStageBuilder`` and the stage type ``timer``, and
   ``TaskLeaseManager.close`` and ``TaskLeaseManager.renew``;
+* from 0.39.0, ``StageExecution.concurrency_key`` and ``concurrency_limit``, the ``max_concurrency``
+  argument of the four ``MultiInstanceBuilder`` constructors, ``ResilienceConfig.default_bulkhead``,
+  ``bulkhead_wait_seconds`` and ``circuit_window``, ``stabilize.errors.BulkheadCapacityError``, the
+  ``skip`` argument of ``Queue.poll_many`` and the class attribute ``Queue.skips_task_types``,
+  ``QueueProcessorConfig.bulkhead_aware_claim``, ``HandlerConfig.stage_slot_recheck_max_seconds``, the
+  metric ``task_bulkhead_wait_seconds``, and the environment variables
+  ``STABILIZE_BULKHEAD_<TYPE>_MAX_CONCURRENT`` for any task type,
+  ``STABILIZE_BULKHEAD_DEFAULT_MAX_CONCURRENT``, ``STABILIZE_BULKHEAD_WAIT_S``,
+  ``STABILIZE_CIRCUIT_WINDOW``, ``STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM`` and
+  ``STABILIZE_STAGE_SLOT_RECHECK_MAX_S``;
 * tenancy mode, the ``stabilize_tenant`` column, ``Workflow.tenant``,
   ``stabilize.current_tenant()`` and the ``tenant`` argument of every store,
   queue and event store;

@@ -248,6 +248,14 @@ Fire when N of M upstreams complete:
         ...
     )
 
+A discriminator or an N-of-M join starts once. An upstream that completes after the join has
+started runs to its end and does not start the join again. The workflow completes when the
+stages after the join and the remaining upstreams have all completed.
+
+Until 0.39.0 a join that had completed left its workflow RUNNING after the last upstream
+completed. A join that was still running at that moment was marked TERMINAL after
+``max_stage_wait_retries`` deliveries of its ``StartStage``.
+
 
 State-Based Patterns
 --------------------
@@ -821,6 +829,34 @@ An added instance has no tasks of its own. It takes the ``instance_type`` given 
 registered for that type builds its tasks when it starts. ``create_dynamic`` refuses a type
 with no registered builder.
 
+Dynamic instances inside a loop
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When a jump goes back to the parent, or to a stage before it, the parent runs again and adds
+the instances of the new pass. The instances it added in an earlier pass do not run again. The
+jump detaches them in its own transaction:
+
+* The stage row stays, with its status, outputs, times and tasks.
+* Its requisites are emptied, and it is removed from the requisites of the join and of the
+  other stages the jump resets.
+* Its context gets ``_mi_detached`` set to true.
+
+An instance of an earlier pass that has not completed when the jump is applied ends SKIPPED,
+whether it was waiting, running, paused or suspended. Its queued messages are removed, and a
+result its task returns afterwards is discarded. An instance that issued the jump itself ends
+SUCCEEDED. A detached instance holds no ``max_concurrency`` slot.
+
+The join then waits for the parent, the initial instances and the instances of the current
+pass, and a stage after the join receives the outputs of the current pass only. Instance
+numbers keep counting across passes. A parent ``plan`` that adds six instances per pass adds
+``plan_instance_7`` to ``plan_instance_12`` in its second pass.
+
+Instances built with the workflow, by ``create_fixed`` or by ``initial_count``, are reset by
+the jump and run once in each pass.
+
+Until 0.39.0 a jump reset the added instances of the earlier passes as well, and each ran again
+in every later pass. Four passes that each added six instances executed 60 instances.
+
 N-of-M with Multiple Instances (WCP-34)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1113,6 +1149,9 @@ To prevent infinite loops, jump count is tracked and limited:
   each have their own count. It is not one counter for the execution.
 - Configurable via ``_max_jumps`` in the execution context, or in the jumping stage's
   context when the execution does not set it
+- A jump issued by an instance that was added at run time, back to its parent or to a stage
+  before it, is counted on the parent in ``_mi_instance_jumps``. Each pass adds new instances,
+  and a count kept on the instance would start at zero every time.
 - Jump history recorded in ``_jump_history`` for debugging
 
 .. code-block:: python
