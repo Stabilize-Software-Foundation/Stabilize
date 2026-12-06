@@ -8,11 +8,12 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from stabilize.error_codes import classify_error
-from stabilize.errors import is_transient, truncate_error
+from stabilize.errors import BulkheadCapacityError, is_transient, truncate_error
 from stabilize.finalizers import get_finalizer_registry
 from stabilize.handlers.run_task.generation import same_generation
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import CompleteTask
+from stabilize.resilience.bulkhead_slots import CAPACITY_RETRY_SECONDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -127,7 +128,8 @@ def handle_exception(
 ) -> None:
     """Handle task execution exception.
 
-    Uses is_transient() to determine if the error should be retried.
+    A BulkheadCapacityError re-queues the task without spending an attempt.
+    Otherwise is_transient() determines if the error should be retried.
     Transient errors are rescheduled with exponential backoff.
     Permanent errors are marked as terminal.
 
@@ -144,6 +146,10 @@ def handle_exception(
         get_backoff_fn: Function to get backoff period
         retry_on_concurrency_error: Function to retry on concurrency errors
     """
+    if isinstance(exception, BulkheadCapacityError):
+        requeue_for_capacity(task_model, message, exception, txn_helper)
+        return
+
     # Check if exception is retryable (transient)
     if is_transient(exception):
         logger.info(
@@ -185,6 +191,24 @@ def handle_exception(
         repository,
         txn_helper,
         retry_on_concurrency_error,
+    )
+
+
+def requeue_for_capacity(
+    task_model: TaskExecution, message: RunTask, exception: BulkheadCapacityError, txn_helper: TransactionHelper
+) -> None:
+    """Queue the RunTask again with its retry count unchanged: the task function was not started."""
+    delay = retry_after_floor(exception).total_seconds() or CAPACITY_RETRY_SECONDS
+    logger.info(
+        "Task %s was not started, its bulkhead had no slot; queued again in %.1fs, attempts unchanged: %s",
+        task_model.name,
+        delay,
+        exception,
+    )
+    txn_helper.execute_atomic(
+        source_message=message,
+        messages_to_push=[(replace(message, message_id=None), delay)],
+        handler_name="RunTask",
     )
 
 

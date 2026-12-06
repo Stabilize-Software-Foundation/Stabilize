@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
+
+from stabilize.resilience.bulkhead_env import DEFAULT, limits_from_env
 
 
 @dataclass(frozen=True)
@@ -301,6 +303,8 @@ class ResilienceConfig:
 
     Attributes:
         bulkheads: Per-task-type bulkhead configurations (frozen tuple)
+        default_bulkhead: The bulkhead shared by every task type without one of its own
+        bulkhead_wait_seconds: Seconds a claimed task waits in its worker for a slot before it is re-queued
         circuit_failure_threshold: Fraction of failures to trip circuit (e.g., 5/10 = 50%)
         circuit_cooldown_seconds: Seconds to wait before testing recovery
         database_url: Database connection string (from MG_DATABASE_URL)
@@ -308,6 +312,8 @@ class ResilienceConfig:
     """
 
     bulkheads: tuple[tuple[str, BulkheadConfig], ...] = field(default_factory=_default_bulkheads)
+    default_bulkhead: BulkheadConfig = field(default_factory=BulkheadConfig)
+    bulkhead_wait_seconds: float = 30.0
     circuit_failure_threshold: Fraction = field(default_factory=lambda: Fraction(5, 10))
     circuit_cooldown_seconds: float = 30.0
     circuit_cache_size: int = 1000
@@ -348,6 +354,8 @@ class ResilienceConfig:
             f"{self.circuit_cache_size}:"
             f"{self.database_url or 'None'}"
         )
+        if self.default_bulkhead != BulkheadConfig() or self.bulkhead_wait_seconds != 30.0:
+            content += f":{self.default_bulkhead.config_fingerprint()}:{self.bulkhead_wait_seconds}"
         return hashlib.sha256(content.encode()).hexdigest()[:16]
 
     @classmethod
@@ -358,33 +366,23 @@ class ResilienceConfig:
 
         Environment variables:
             MG_DATABASE_URL: Database connection string
-            STABILIZE_BULKHEAD_{TYPE}_MAX_CONCURRENT: Max concurrent for task type
+            STABILIZE_BULKHEAD_{TYPE}_MAX_CONCURRENT: Max concurrent for the task type named TYPE
+                in lower case, built in or not
+            STABILIZE_BULKHEAD_DEFAULT_MAX_CONCURRENT: Max concurrent for the bulkhead shared by
+                every task type without one of its own
+            STABILIZE_BULKHEAD_WAIT_S: Seconds a claimed task waits in its worker for a slot
             STABILIZE_CIRCUIT_FAILURE_THRESHOLD: Failure rate to trip (0.0-1.0)
             STABILIZE_CIRCUIT_COOLDOWN_SECONDS: Cooldown duration
         """
-        # Load bulkhead configs from environment
-        bulkheads = (
-            (
-                "shell",
-                BulkheadConfig(max_concurrent=int(os.environ.get("STABILIZE_BULKHEAD_SHELL_MAX_CONCURRENT", "5"))),
-            ),
-            (
-                "python",
-                BulkheadConfig(max_concurrent=int(os.environ.get("STABILIZE_BULKHEAD_PYTHON_MAX_CONCURRENT", "3"))),
-            ),
-            (
-                "http",
-                BulkheadConfig(max_concurrent=int(os.environ.get("STABILIZE_BULKHEAD_HTTP_MAX_CONCURRENT", "10"))),
-            ),
-            (
-                "docker",
-                BulkheadConfig(max_concurrent=int(os.environ.get("STABILIZE_BULKHEAD_DOCKER_MAX_CONCURRENT", "3"))),
-            ),
-            (
-                "ssh",
-                BulkheadConfig(max_concurrent=int(os.environ.get("STABILIZE_BULKHEAD_SSH_MAX_CONCURRENT", "5"))),
-            ),
+        limits = limits_from_env(os.environ)
+        default_limit = limits.pop(DEFAULT, None)
+        named = dict(_default_bulkheads())
+        named.update({name: BulkheadConfig() for name in sorted(limits) if name not in named})
+        bulkheads = tuple(
+            (name, replace(config, max_concurrent=limits.get(name, config.max_concurrent)))
+            for name, config in named.items()
         )
+        default_bulkhead = BulkheadConfig() if default_limit is None else BulkheadConfig(max_concurrent=default_limit)
 
         # Parse failure threshold as fraction
         threshold_float = float(os.environ.get("STABILIZE_CIRCUIT_FAILURE_THRESHOLD", "0.5"))
@@ -394,6 +392,8 @@ class ResilienceConfig:
 
         return cls(
             bulkheads=bulkheads,
+            default_bulkhead=default_bulkhead,
+            bulkhead_wait_seconds=float(os.environ.get("STABILIZE_BULKHEAD_WAIT_S", "30")),
             circuit_failure_threshold=circuit_failure_threshold,
             circuit_cooldown_seconds=float(os.environ.get("STABILIZE_CIRCUIT_COOLDOWN_SECONDS", "30")),
             circuit_cache_size=int(os.environ.get("STABILIZE_CIRCUIT_CACHE_SIZE", "1000")),

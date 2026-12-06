@@ -27,6 +27,8 @@ class IdlePollMixin:
     _guard_until: float
     _idle_timed_out: bool
     _stretched_wait: bool
+    _held_types: frozenset[str]
+    _held_before: frozenset[str] = frozenset()
 
     def _start_listener(self) -> None:
         self._listener = None
@@ -76,13 +78,14 @@ class IdlePollMixin:
     def _judge_poll(self, polled: list[Message]) -> None:
         timed_out, self._idle_timed_out = self._idle_timed_out, False
         stretched, self._stretched_wait = self._stretched_wait, False
+        held, self._held_before = self._held_before, self._held_types
         if not (timed_out and stretched and polled):
             return
         threshold = max(2 * float(self.config.poll_frequency_ms) / 1000.0, MIN_LATE_SECONDS)
         late = [
             float(message.__dict__.get("_ready_for") or 0.0)
             for message in polled
-            if getattr(message, "attempts", None) == 1
+            if getattr(message, "attempts", None) == 1 and getattr(message, "task_type", None) not in held
         ]
         worst = max(late, default=0.0)
         if worst <= threshold:

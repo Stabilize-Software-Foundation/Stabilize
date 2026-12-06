@@ -21,6 +21,7 @@ from stabilize.persistence.floors import refuse_free_threaded
 from stabilize.persistence.tenancy import TenancyModeChanged, TenantError, require_same_tenant
 from stabilize.queue.dedup import BloomDeduplicator
 from stabilize.queue.messages import Message
+from stabilize.queue.processor.bulkhead_claim import unwatch_bulkheads, watch_bulkheads
 from stabilize.queue.processor.config import QueueProcessorConfig
 from stabilize.queue.processor.drain import DrainResult, SynchronousDrainMixin
 from stabilize.queue.processor.handler_base import MessageHandler
@@ -259,6 +260,7 @@ class QueueProcessor(
         self._running = True
         self._stop_event.clear()
         self._subscribe_wake()
+        watch_bulkheads(self)
         self._executor = ThreadPoolExecutor(max_workers=self.config.max_workers)
         self._poll_thread = threading.Thread(target=in_context(self._watching(self._poll_loop)), daemon=True)
         self._poll_thread.start()
@@ -291,6 +293,7 @@ class QueueProcessor(
         self._stop_event.set()
         self._wake.signal()
         self._unsubscribe_wake()
+        unwatch_bulkheads(self)
         self._stop_listener()
 
         if self._poll_thread:

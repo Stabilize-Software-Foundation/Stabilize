@@ -12,33 +12,56 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from bulkman.config import BulkheadConfig as BulkmanConfig
 from bulkman.config import ExecutionResult
+from bulkman.exceptions import BulkheadShutdownError, BulkheadTimeoutError
 from bulkman.threading import BulkheadThreading
+
+from stabilize import metrics
+from stabilize.errors import BulkheadCapacityError
+from stabilize.resilience.bulkhead_env import env_name
+from stabilize.resilience.bulkhead_slots import (
+    CAPACITY_RETRY_SECONDS,
+    WAIT_LOG_SECONDS,
+    Call,
+    Reservation,
+    SlotLedger,
+    bound_reservation,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from stabilize.resilience.config import ResilienceConfig
+    from stabilize.resilience.config import BulkheadConfig, ResilienceConfig
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
+DEFAULT_NAME = "default"
+
+
+def _bulkhead(name: str, config: BulkheadConfig) -> BulkheadThreading:
+    return BulkheadThreading(
+        BulkmanConfig(
+            name=f"stabilize_{name}",
+            max_concurrent_calls=config.max_concurrent,
+            max_queue_size=config.max_queue_size,
+            timeout_seconds=config.timeout_seconds,
+            circuit_breaker_enabled=False,
+        )
+    )
+
 
 class TaskBulkheadManager:
     """Manages per-task-type bulkheads.
 
-    Each task type (shell, python, http, docker, ssh) gets its own
-    BulkheadThreading instance with independent thread pool and
-    capacity limits.
-
-    This provides isolation between task types - slow shell tasks
-    can't starve HTTP tasks, for example.
+    Each configured task type gets its own BulkheadThreading instance with an
+    independent thread pool and capacity limit. Every other task type shares
+    the default bulkhead.
 
     Example:
         config = ResilienceConfig.from_env()
         manager = TaskBulkheadManager(config)
 
-        # Execute a shell task with timeout
         result = manager.execute_with_timeout(
             task_type="shell",
             func=task.execute,
@@ -54,63 +77,51 @@ class TaskBulkheadManager:
             config: Resilience configuration with bulkhead settings
         """
         self._bulkheads: dict[str, BulkheadThreading] = {}
+        self._by_env_name: dict[str, BulkheadThreading] = {}
         self._config = config
-        # bulkman >=2.0.0 makes shutdown terminal: a later execute raises rather
-        # than returning an ExecutionResult. Track the transition here so callers
-        # can refuse dispatch *before* entering a circuit breaker — bulkman 2.0.1's
-        # BulkheadShutdownError classifies the race correctly, but an exception
-        # raised from inside a protected call is still recorded as a failure
-        # against that circuit, which a shutdown must not do.
         self._shutdown = threading.Event()
+        self._slots = SlotLedger()
+        self._seen: dict[str, BulkheadThreading] = {}
+        self._seen_lock = threading.Lock()
 
-        # Create a bulkhead for each configured task type
         for task_type, bulkhead_config in config.bulkheads:
-            self._bulkheads[task_type] = BulkheadThreading(
-                BulkmanConfig(
-                    name=f"stabilize_{task_type}",
-                    max_concurrent_calls=bulkhead_config.max_concurrent,
-                    max_queue_size=bulkhead_config.max_queue_size,
-                    timeout_seconds=bulkhead_config.timeout_seconds,
-                    # Disable bulkman's built-in circuit breaker
-                    # We use WorkflowCircuitFactory for per-workflow circuits
-                    circuit_breaker_enabled=False,
-                )
-            )
+            bulkhead = _bulkhead(task_type, bulkhead_config)
+            self._bulkheads[task_type] = bulkhead
+            self._by_env_name.setdefault(env_name(task_type), bulkhead)
             logger.debug(
                 "Created bulkhead for task type %r with max_concurrent=%s", task_type, bulkhead_config.max_concurrent
             )
 
-        # Create a default bulkhead for unknown task types
-        self._default_bulkhead = BulkheadThreading(
-            BulkmanConfig(
-                name="stabilize_default",
-                max_concurrent_calls=5,
-                max_queue_size=20,
-                timeout_seconds=14400.0,  # 4 hours for long-running workflows
-                circuit_breaker_enabled=False,
-            )
-        )
+        self._default_bulkhead = _bulkhead(DEFAULT_NAME, config.default_bulkhead)
 
     def get(self, task_type: str) -> BulkheadThreading:
         """Get the bulkhead for a task type.
+
+        A configured name matches a task type exactly, or when both give the same
+        name once upper-cased with every character outside A-Z and 0-9 replaced by ``_``.
 
         Args:
             task_type: The task type (shell, python, http, docker, ssh)
 
         Returns:
             The BulkheadThreading instance for this task type,
-            or the default bulkhead if type is unknown
+            or the default bulkhead if no configured name matches
         """
-        return self._bulkheads.get(task_type, self._default_bulkhead)
+        found = self._seen.get(task_type)
+        if found is None:
+            found = self._bulkheads.get(task_type) or self._by_env_name.get(
+                env_name(task_type), self._default_bulkhead
+            )
+            with self._seen_lock:
+                self._seen[task_type] = found
+        return found
 
     @property
     def is_shutdown(self) -> bool:
         """Whether shutdown() has been entered on this manager.
 
         Once true, every underlying bulkhead is terminal: an execute attempt
-        raises RuntimeError instead of returning an ExecutionResult. Callers
-        use this to classify that RuntimeError as a shutdown race (retryable)
-        rather than a task failure (permanent).
+        raises instead of returning an ExecutionResult.
         """
         return self._shutdown.is_set()
 
@@ -122,7 +133,7 @@ class TaskBulkheadManager:
         timeout: float | None = None,
         **kwargs: Any,
     ) -> ExecutionResult:
-        """Execute a function through the appropriate bulkhead with timeout.
+        """Execute a function through the appropriate bulkhead; the timeout counts from when the function starts.
 
         Args:
             task_type: The task type to select the bulkhead
@@ -133,9 +144,75 @@ class TaskBulkheadManager:
 
         Returns:
             ExecutionResult with success/failure status and result/error
+
+        Raises:
+            BulkheadCapacityError: The function was not started: no slot within ``bulkhead_wait_seconds``
+            BulkheadFullError: The bulkhead's queue is full
+            BulkheadShutdownError: The manager shut down before the function started
+            BulkheadTimeoutError: The function ran longer than the timeout
         """
         bulkhead = self.get(task_type)
-        return bulkhead.execute_with_timeout(func, *args, timeout=timeout, **kwargs)
+        limit = timeout if timeout is not None else bulkhead.config.timeout_seconds
+        call = Call(func)
+        submitted = time.monotonic()
+        future = bulkhead.execute(call, *args, **kwargs)
+        reservation = bound_reservation(bulkhead)
+        if reservation is not None:
+            reservation.submitted()
+        future.add_done_callback(self._slots.slot_freed)
+        future.add_done_callback(call.settle)
+
+        call.settled.wait(self._config.bulkhead_wait_seconds)
+        if not call.began.is_set() and not future.done() and not future.cancel():
+            call.settled.wait()
+        if not call.began.is_set():
+            waited = time.monotonic() - submitted
+            if self._shutdown.is_set():
+                raise BulkheadShutdownError(f"BulkheadThreading '{bulkhead.name}' shut down before the call started")
+            raise BulkheadCapacityError(
+                f"No slot in bulkhead '{bulkhead.name}' (limit {bulkhead.config.max_concurrent_calls}) "
+                f"after {waited:.1f}s; the call was not started",
+                retry_after=CAPACITY_RETRY_SECONDS,
+            )
+
+        self._record_wait(task_type, bulkhead, call.started - submitted)
+        remaining = None if limit is None else max(0.0, limit - (time.monotonic() - call.started))
+        try:
+            return future.result(timeout=remaining)
+        except TimeoutError:
+            raise BulkheadTimeoutError(
+                f"BulkheadThreading '{bulkhead.name}' execution timed out after {limit}s"
+            ) from None
+
+    @staticmethod
+    def _record_wait(task_type: str, bulkhead: BulkheadThreading, waited: float) -> None:
+        metrics.histogram("task_bulkhead_wait_seconds", waited, task_type=task_type, bulkhead=bulkhead.name)
+        if waited > WAIT_LOG_SECONDS:
+            logger.info(
+                "A %s task waited %.1fs for a slot in bulkhead '%s' (limit %d)",
+                task_type,
+                waited,
+                bulkhead.name,
+                bulkhead.config.max_concurrent_calls,
+            )
+
+    def reserve(self, task_type: str) -> Reservation | None:
+        """Hold one execution slot of the task type's bulkhead for a claimed RunTask; None when it has none free."""
+        return self._slots.reserve(self.get(task_type))
+
+    def saturated(self) -> frozenset[str]:
+        """The task types seen so far whose bulkhead has no free execution slot."""
+        with self._seen_lock:
+            seen = list(self._seen.items())
+        full = {id(bulkhead) for bulkhead in {found for _, found in seen} if self._slots.full(bulkhead)}
+        return frozenset(task_type for task_type, bulkhead in seen if id(bulkhead) in full)
+
+    def on_slot_freed(self, listener: Callable[[], None]) -> None:
+        """Call *listener* when a slot frees after a bulkhead was reported saturated."""
+        self._slots.listen(listener)
+
+    def forget_listener(self, listener: Callable[[], None]) -> None:
+        self._slots.forget(listener)
 
     def get_all_stats(self) -> dict[str, dict[str, Any]]:
         """Get statistics for all bulkheads.
@@ -146,7 +223,7 @@ class TaskBulkheadManager:
         stats = {}
         for name, bulkhead in self._bulkheads.items():
             stats[name] = bulkhead.get_stats()
-        stats["default"] = self._default_bulkhead.get_stats()
+        stats[DEFAULT_NAME] = self._default_bulkhead.get_stats()
         return stats
 
     def shutdown(self, wait: bool = True, timeout: float | None = None) -> None:
@@ -154,8 +231,6 @@ class TaskBulkheadManager:
 
         Distributes timeout budget across bulkheads. If a bulkhead finishes
         quickly, remaining time is redistributed to subsequent bulkheads.
-        Under bulkman >=2.0.0 the per-bulkhead timeout is actually honored, so
-        this budget bounds total shutdown time rather than merely describing it.
 
         Idempotent: calling this more than once is safe.
 
@@ -163,8 +238,6 @@ class TaskBulkheadManager:
             wait: Whether to wait for pending tasks to complete
             timeout: Maximum time to wait for shutdown (total across all bulkheads)
         """
-        # Mark terminal before touching the bulkheads, so a concurrent
-        # execute_with_timeout that loses the race can still be classified.
         self._shutdown.set()
 
         start = time.monotonic()
@@ -173,7 +246,6 @@ class TaskBulkheadManager:
         for name, bulkhead in self._bulkheads.items():
             logger.debug("Shutting down bulkhead '%s'", name)
             if remaining is not None and remaining <= 0:
-                # No time left - force immediate shutdown
                 bulkhead.shutdown(wait=False)
             else:
                 bulkhead.shutdown(wait=wait, timeout=remaining)
@@ -182,7 +254,6 @@ class TaskBulkheadManager:
                 elapsed = time.monotonic() - start
                 remaining = timeout - elapsed
 
-        # Shutdown default bulkhead with remaining time
         if remaining is not None and remaining <= 0:
             self._default_bulkhead.shutdown(wait=False)
         else:

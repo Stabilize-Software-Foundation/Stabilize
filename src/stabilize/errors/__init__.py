@@ -11,7 +11,7 @@ from stabilize.errors.delivery import DeliveryContractError, DuplicateDeliveryEr
 from stabilize.errors.permanent import ConfigurationError, PermanentError, RecoveryError
 from stabilize.errors.store_errors import is_store_unavailable
 from stabilize.errors.task import TaskError, TaskNotFoundError, TaskTimeoutError
-from stabilize.errors.transient import ConcurrencyError, TransientError
+from stabilize.errors.transient import BulkheadCapacityError, ConcurrencyError, TransientError
 from stabilize.errors.utils import is_permanent, is_transient, truncate_error
 from stabilize.errors.verification import TransientVerificationError, VerificationError
 from stabilize.errors.workflow import (
@@ -24,6 +24,7 @@ from stabilize.errors.workflow import (
 )
 
 __all__ = [
+    "BulkheadCapacityError",
     "ConcurrencyError",
     "ConfigurationError",
     "DeadLetterError",

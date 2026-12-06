@@ -230,3 +230,36 @@ the `bench` job (E16).
 - The re-check delay grows with how long the stage has waited (handler retry delay up to
   `stage_slot_recheck_max_seconds`), not with `retry_count`: a `StartStage` whose `retry_count`
   passes `max_stage_wait_retries` can be failed TERMINAL by the not-ready path.
+- F10 (found 2026-12-06, by reading bulkman 2.0.4): a forced shutdown cancels the calls still
+  queued in a bulkhead; the handler waiting on one receives `concurrent.futures.CancelledError`,
+  which `is_transient` does not classify, so a task that never ran is marked TERMINAL. Fixed with
+  E10: a call that ended before it started raises `BulkheadShutdownError` when the manager is
+  shut down (retried as the dispatch race already is), `BulkheadCapacityError` otherwise.
+  E10b. If a bulkhead call is cancelled by shutdown before its function starts, then the engine
+  shall raise `TransientError`, not fail the task.
+- E10a (boundary, stated): `stageTimeoutMs` stays the stage's budget from the moment the stage
+  starts, checked when its `RunTask` is delivered. Time a RUNNING stage spends waiting for a
+  bulkhead slot counts toward it, as in 0.38.0. A stage held back by `concurrency_limit` is
+  NOT_STARTED and its budget has not begun; that is the tool for holding work back.
+- E11 detail: the in-worker wait for a slot is bounded by `ResilienceConfig.bulkhead_wait_seconds`
+  (30, `STABILIZE_BULKHEAD_WAIT_S`); after it the call is cancelled in bulkman's queue and the
+  `RunTask` is re-queued 5 s later. A capacity error raised by the task function itself is
+  converted to a plain `TransientError` and spends an attempt (E12).
+- E13 detail: a configured bulkhead name matches a task type exactly, or when both give the same
+  name once upper-cased with every character outside A-Z and 0-9 replaced by `_`
+  (`fetch-page` and `fetch_page` share `STABILIZE_BULKHEAD_FETCH_PAGE_MAX_CONCURRENT`). A value
+  that is not an integer of 1 or more raises `ValueError` naming the variable. Contract change:
+  a task type that differs from a configured name only in case or punctuation now uses that
+  bulkhead; in 0.38.0 it used the default one.
+- P5 as built: the hand-back sits in the chain runner (`queue/processor/continuation.py`), the
+  one place every message a worker handles passes through, polled or continued. Before a
+  `RunTask` is handled the worker reserves an execution slot of its bulkhead
+  (`TaskBulkheadManager.reserve`); with none free the message is released, attempt restored
+  (E17), and the claim leaves that task type out (`poll_many(limit, skip=...)`) until a slot
+  frees, which signals the poll loop. Free slots = limit − bulkman in-flight − reservations not
+  yet submitted, so a task that timed out and is still running keeps its slot counted. The
+  RunTask handler itself is unchanged by P5. Only task types the manager has seen are skipped; an
+  unseen type costs one claim and release. Queue classes that do not set `skips_task_types`
+  keep 0.38.0 claiming, and so does `bulkhead_aware_claim=False`.
+- P5 cost, to be measured by the probe: with a type skipped, the claim's inner SELECT reads past
+  that type's queued `RunTask` rows on every poll.
