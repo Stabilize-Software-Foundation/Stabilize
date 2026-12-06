@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -66,9 +67,11 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> Any:
     RELEASE.set()
 
 
-def _config(name: str, limit: int, queued: int = 10) -> ResilienceConfig:
+def _config(name: str, limit: int, queued: int = 10, **settings: Any) -> ResilienceConfig:
     return ResilienceConfig(
-        bulkheads=((name, BulkheadConfig(max_concurrent=limit, max_queue_size=queued)),), database_url=None
+        bulkheads=((name, BulkheadConfig(max_concurrent=limit, max_queue_size=queued)),),
+        database_url=None,
+        **settings,
     )
 
 
@@ -200,12 +203,12 @@ def _run_tasks(message: Any, seen: dict[str, int]) -> bool:
 
 
 def _refused(
-    repository: WorkflowStore, queue: Queue, monkeypatch: pytest.MonkeyPatch, occupied: bool
+    repository: WorkflowStore, queue: Queue, monkeypatch: pytest.MonkeyPatch, occupied: bool, **settings: Any
 ) -> tuple[Workflow, int, int]:
     import stabilize.resilience.executor as executor
 
     monkeypatch.setattr(executor, "CAPACITY_RETRY_SECONDS", 0.2, raising=False)
-    processor, manager = _processor(repository, queue, _config("job", 1, queued=0), **QUICK_RETRIES)
+    processor, manager = _processor(repository, queue, _config("job", 1, queued=0, **settings), **QUICK_RETRIES)
     gate = threading.Event()
     blocker = manager.get("job").execute(gate.wait, 60) if occupied else None
     wf = start(repository, queue, [stage("s", ["job"])])
@@ -235,6 +238,31 @@ def test_a_task_refused_for_capacity_keeps_its_attempts_and_runs_when_capacity_r
         f"and {deliveries} deliveries of its RunTask"
     )
     assert deliveries == REFUSALS + 1, deliveries
+
+
+NEVER_FULL = Fraction(99, 100)
+
+
+def test_a_task_refused_for_capacity_behind_a_closed_circuit_keeps_its_attempts(
+    repository: WorkflowStore, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, runs, deliveries = _refused(
+        repository, queue, monkeypatch, occupied=True, circuit_failure_threshold=NEVER_FULL
+    )
+    assert (result.status, runs) == (WorkflowStatus.SUCCEEDED, 1), (
+        f"behind a closed circuit, a task refused for capacity ended {result.status.name} after {runs} executions "
+        f"and {deliveries} deliveries of its RunTask"
+    )
+    assert deliveries == REFUSALS + 1, deliveries
+
+
+def test_a_task_with_a_free_bulkhead_and_a_closed_circuit_runs_once(
+    repository: WorkflowStore, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, runs, deliveries = _refused(
+        repository, queue, monkeypatch, occupied=False, circuit_failure_threshold=NEVER_FULL
+    )
+    assert (result.status, runs, deliveries) == (WorkflowStatus.SUCCEEDED, 1, 1)
 
 
 def test_a_task_with_a_free_bulkhead_runs_once(

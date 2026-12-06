@@ -262,10 +262,13 @@ def _answers(config: ResilienceConfig, calls: list[str]) -> list[str]:
 
 
 def _one_slot(threshold: Fraction) -> ResilienceConfig:
+    known = "circuit_window" in ResilienceConfig.__dataclass_fields__
+    window = {"circuit_window": threshold.denominator} if known else {}
     return ResilienceConfig(
         bulkheads=(("slow", BulkheadConfig(max_concurrent=1, max_queue_size=0)),),
         circuit_failure_threshold=threshold,
         database_url=None,
+        **window,
     )
 
 

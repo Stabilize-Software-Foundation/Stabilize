@@ -12,6 +12,11 @@ task completes once the parent writes its release file. Each block runs on SQLit
   E old worker R = 30 s, a published release (OLD_PYTHON) completes the holder: the waiting stage is
                still NOT_STARTED 2 s later, and starts between 28 s and 42 s after it was parked
 
+  I unkeyed    a workflow of three stages with no key, run to the end by process_all under the
+               published release and under this checkout: the same SQL statements, each the same
+               number of times. Its control: with a key on two of the stages this checkout issues
+               more statements than without
+
 A block whose precondition was not met is reported as PROBE INVALID, not as a pass.
 
     AUDIT_ALLOW_DESTRUCTIVE=1 OLD_PYTHON=.old/bin/python python audit/evaluations/probe_stage_slots_fleet.py
@@ -19,7 +24,9 @@ A block whose precondition was not met is reported as PROBE INVALID, not as a pa
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -109,6 +116,119 @@ def worker(kind: str, url: str, directory: str, name: str, mode: str, recheck: f
     queue.close()
     store.close()
     return 0
+
+
+def _normal(statement: Any) -> str:
+    text = statement if isinstance(statement, str) else repr(statement)
+    text = re.sub(r"'[^']*'", "?", text)
+    return re.sub(r"\b\d+(\.\d+)?\b", "N", " ".join(text.split()))
+
+
+def count(kind: str, url: str, out: str, keyed: bool) -> int:
+    import sqlite3
+
+    import stabilize
+    from stabilize import (
+        Orchestrator,
+        QueueProcessor,
+        StageExecution,
+        TaskExecution,
+        TaskRegistry,
+        TaskResult,
+        Workflow,
+    )
+    from stabilize.tasks.interface import Task
+
+    seen: list[str] = []
+    if kind == "sqlite":
+        connect = sqlite3.connect
+
+        def traced(*args: Any, **kwargs: Any) -> Any:
+            connection = connect(*args, **kwargs)
+            connection.set_trace_callback(lambda statement: seen.append(_normal(statement)))
+            return connection
+
+        sqlite3.connect = traced  # type: ignore[assignment]
+    else:
+        import psycopg
+
+        execute = psycopg.Cursor.execute
+
+        def counted(self: Any, query: Any, *args: Any, **kwargs: Any) -> Any:
+            seen.append(_normal(query))
+            return execute(self, query, *args, **kwargs)
+
+        psycopg.Cursor.execute = counted  # type: ignore[method-assign]
+
+    class Done(Task):
+        def execute(self, stage: StageExecution) -> TaskResult:
+            return TaskResult.success()
+
+    store, queue = _open(kind, url, create=False)
+    registry = TaskRegistry()
+    registry.register("done", Done)
+    processor = QueueProcessor(queue, store=store, task_registry=registry)
+    group = {KEY: "pool", LIMIT: 1} if keyed else {}
+    stages = [
+        StageExecution(
+            ref_id=ref,
+            type="probe",
+            name=ref,
+            context=dict(context),
+            requisite_stage_ref_ids=set(needs),
+            tasks=[TaskExecution.create(ref, "done", stage_start=True, stage_end=True)],
+        )
+        for ref, needs, context in (("first", (), {}), ("left", ("first",), group), ("right", ("first",), group))
+    ]
+    workflow = Workflow.create(application="probe", name="count", stages=stages)
+    seen.clear()
+    store.store(workflow)
+    Orchestrator(queue, store=store).start(workflow)
+    processor.process_all(timeout=60.0)
+    statements = list(seen)
+    status = store.retrieve(workflow.id).status.name
+    tally: dict[str, int] = {}
+    for statement in statements:
+        tally[statement] = tally.get(statement, 0) + 1
+    home = str(Path(stabilize.__file__).parent)
+    Path(out).write_text(
+        json.dumps({"version": stabilize.__version__, "home": home, "status": status, "statements": tally})
+    )
+    queue.close()
+    store.close()
+    return 0
+
+
+def _counted(kind: str, url: str, directory: str, name: str, python: str, keyed: bool) -> dict[str, Any]:
+    store, queue = _open(kind, url, create=True)
+    queue.clear()
+    queue.close()
+    store.close()
+    out = f"{directory}/{name}.json"
+    subprocess.run([python, __file__, "--count", kind, url, out, "1" if keyed else "0"], timeout=180, check=False)
+    return dict(json.loads(Path(out).read_text())) if os.path.exists(out) else {}
+
+
+def same_statements(kind: str, url: str, directory: str, old_python: str) -> tuple[bool, str]:
+    old = _counted(kind, url, directory, "old", old_python, keyed=False)
+    new = _counted(kind, url, directory, "new", sys.executable, keyed=False)
+    keyed = _counted(kind, url, directory, "keyed", sys.executable, keyed=True)
+    if any(run.get("status") != "SUCCEEDED" or not run.get("statements") for run in (old, new, keyed)):
+        return False, f"PROBE INVALID: a run did not end SUCCEEDED with statements counted: {old!r:.200}"
+    if "site-packages" not in old["home"] or "site-packages" in new["home"]:
+        return False, f"PROBE INVALID: the runs used {old['home']} and {new['home']}"
+    totals = [sum(run["statements"].values()) for run in (old, new, keyed)]
+    differing = sorted(
+        f"{old['statements'].get(text, 0)} -> {new['statements'].get(text, 0)}: {text[:160]}"
+        for text in set(old["statements"]) | set(new["statements"])
+        if old["statements"].get(text, 0) != new["statements"].get(text, 0)
+    )
+    ok = not differing and totals[2] > totals[1]
+    detail = (
+        f"{old['version']} issued {totals[0]} statements and this checkout {totals[1]}, "
+        f"{len(differing)} statement text(s) differ in count; with a key this checkout issued {totals[2]}"
+    )
+    return ok, detail + "".join(f"\n      {line}" for line in differing[:12])
 
 
 class Case:
@@ -278,6 +398,8 @@ def _backend_urls() -> Any:
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "--worker":
         return worker(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], float(sys.argv[7]))
+    if len(sys.argv) > 1 and sys.argv[1] == "--count":
+        return count(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5] == "1")
     if os.environ.get("AUDIT_ALLOW_DESTRUCTIVE") != "1":
         print("[SKIP] kills its own worker processes; set AUDIT_ALLOW_DESTRUCTIVE=1")
         return 0
@@ -303,13 +425,23 @@ def main() -> int:
             print(f"[{'PASS' if ok else 'FAIL'}] {kind} {label}: {detail}", flush=True)
             if not ok:
                 failures.append(f"{kind} {label}")
+        if old_python:
+            label = "I a workflow without a key issues the statements of the published release"
+            with tempfile.TemporaryDirectory() as directory:
+                try:
+                    ok, detail = same_statements(kind, url(), directory, str(old_python))
+                except Exception as error:
+                    ok, detail = False, f"{type(error).__name__}: {error}"
+            print(f"[{'PASS' if ok else 'FAIL'}] {kind} {label}: {detail}", flush=True)
+            if not ok:
+                failures.append(f"{kind} {label}")
     if failures:
         print(f"VERDICT: FAIL — {', '.join(failures)}")
         return 1
     if not old_python:
         from _backends import skip
 
-        skip("block E needs OLD_PYTHON, an interpreter with a published release installed; C and D passed")
+        skip("blocks E and I need OLD_PYTHON, an interpreter with a published release installed; C and D passed")
     print("VERDICT: PASS — a waiting stage that no wake reaches starts at its re-check")
     return 0
 

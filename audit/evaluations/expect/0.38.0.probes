@@ -1,2 +1,3 @@
 probe_stage_concurrency.py|[FAIL] sqlite A block|[PASS] sqlite CONTROL
 probe_bulkhead_backpressure.py|[FAIL] sqlite A a task that waited for a bulkhead slot keeps its timeout|[PASS] sqlite CONTROL
+probe_loop_dynamic_instances.py|[FAIL] sqlite A instances of earlier passes|[PASS] sqlite CONTROL

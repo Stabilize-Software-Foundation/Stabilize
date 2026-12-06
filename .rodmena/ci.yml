@@ -315,12 +315,12 @@ jobs:
           [ "$bad" -eq 0 ]
       - name: Published 0.38.0 as the old worker for the stage slot probe
         run: uv venv .old038 && uv pip install -p .old038/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.38.0'
-      - name: Stage slots, a lost wake, a 0.38.0 worker completing a slot holder, bulkhead back-pressure (#142)
+      - name: Stage slots, a lost wake, a 0.38.0 worker on a slot holder, bulkhead back-pressure, loops over added instances
         run: |
           set -u
           export PATH="$PWD/.venv/bin:$PATH" AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" OLD_PYTHON="$PWD/.old038/bin/python"
           bad=0
-          for probe in probe_stage_concurrency probe_stage_slots_fleet probe_bulkhead_backpressure; do
+          for probe in probe_stage_concurrency probe_stage_slots_fleet probe_bulkhead_backpressure probe_loop_dynamic_instances; do
             echo "=================================================================== $probe"
             .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
             echo "--- $probe: exit $rc"
