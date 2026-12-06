@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -15,7 +14,7 @@ from stabilize.queue import Queue
 from stabilize.queue.messages import get_message_type_name
 from stabilize.resilience.bulkheads import TaskBulkheadManager
 from stabilize.resilience.circuits import WorkflowCircuitFactory
-from stabilize.resilience.config import BulkheadConfig, ResilienceConfig
+from stabilize.resilience.config import BulkheadConfig, HandlerConfig, ResilienceConfig
 from stabilize.tasks.interface import Task
 from tests.audit_support import drive, stage, start
 
@@ -73,7 +72,9 @@ def _config(name: str, limit: int, queued: int = 10) -> ResilienceConfig:
     )
 
 
-def _processor(repository: WorkflowStore, queue: Queue, rc: ResilienceConfig) -> tuple[QueueProcessor, Any]:
+def _processor(
+    repository: WorkflowStore, queue: Queue, rc: ResilienceConfig, **handler_settings: Any
+) -> tuple[QueueProcessor, Any]:
     registry = TaskRegistry()
     for name, impl in TASKS.items():
         registry.register(name, impl)
@@ -84,6 +85,7 @@ def _processor(repository: WorkflowStore, queue: Queue, rc: ResilienceConfig) ->
         task_registry=registry,
         bulkhead_manager=manager,
         circuit_factory=WorkflowCircuitFactory(rc),
+        handler_config=HandlerConfig(**handler_settings) if handler_settings else None,
     )
     processor.config.poll_frequency_ms = 5
     return processor, manager
@@ -186,46 +188,79 @@ def test_two_tasks_with_a_slot_each_complete(file_repository: WorkflowStore, fil
     assert _slow_pair(file_repository, file_queue, limit=2) == {"a": "SUCCEEDED", "b": "SUCCEEDED"}
 
 
-def _refused(repository: WorkflowStore, queue: Queue, occupied: bool) -> tuple[Workflow, int]:
-    processor, manager = _processor(repository, queue, _config("job", 1, queued=0))
+REFUSALS = 12
+QUICK_RETRIES: dict[str, Any] = {"task_backoff_min_delay_ms": 100, "task_backoff_max_delay_ms": 100}
+
+
+def _run_tasks(message: Any, seen: dict[str, int]) -> bool:
+    if get_message_type_name(message) != "RunTask":
+        return False
+    seen["run_task"] += 1
+    return True
+
+
+def _refused(
+    repository: WorkflowStore, queue: Queue, monkeypatch: pytest.MonkeyPatch, occupied: bool
+) -> tuple[Workflow, int, int]:
+    import stabilize.resilience.executor as executor
+
+    monkeypatch.setattr(executor, "CAPACITY_RETRY_SECONDS", 0.2, raising=False)
+    processor, manager = _processor(repository, queue, _config("job", 1, queued=0), **QUICK_RETRIES)
     gate = threading.Event()
     blocker = manager.get("job").execute(gate.wait, 60) if occupied else None
     wf = start(repository, queue, [stage("s", ["job"])])
     seen = {"run_task": 0}
 
     def watch(message: Any) -> bool:
-        if get_message_type_name(message) != "RunTask":
-            return False
-        seen["run_task"] += 1
-        if seen["run_task"] == 1:
-            queue.push(replace(message, message_id=None, max_attempts=2))
-            return True
-        if seen["run_task"] == 4 and blocker is not None:
+        if _run_tasks(message, seen) and seen["run_task"] == REFUSALS + 1 and blocker is not None:
             gate.set()
             blocker.result(10)
             time.sleep(0.3)
         return False
 
     try:
-        result = drive(processor, repository, wf.id, timeout=40.0, idle=8.0, drop=watch)
+        result = drive(processor, repository, wf.id, timeout=100.0, idle=8.0, drop=watch)
     finally:
         gate.set()
         manager.shutdown(wait=True, timeout=5)
-    return result, len([1 for execution_id, _ in RUNS if execution_id == wf.id])
+    return result, len([1 for execution_id, _ in RUNS if execution_id == wf.id]), seen["run_task"]
 
 
 def test_a_task_refused_for_capacity_keeps_its_attempts_and_runs_when_capacity_returns(
+    repository: WorkflowStore, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, runs, deliveries = _refused(repository, queue, monkeypatch, occupied=True)
+    assert (result.status, runs) == (WorkflowStatus.SUCCEEDED, 1), (
+        f"a task refused for capacity ended {result.status.name} after {runs} executions "
+        f"and {deliveries} deliveries of its RunTask"
+    )
+    assert deliveries == REFUSALS + 1, deliveries
+
+
+def test_a_task_with_a_free_bulkhead_runs_once(
+    repository: WorkflowStore, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, runs, deliveries = _refused(repository, queue, monkeypatch, occupied=False)
+    assert (result.status, runs, deliveries) == (WorkflowStatus.SUCCEEDED, 1, 1)
+
+
+def test_a_task_refused_for_capacity_is_queued_again_five_seconds_later(
     repository: WorkflowStore, queue: Queue
 ) -> None:
-    result, runs = _refused(repository, queue, occupied=True)
-    assert (result.status, runs) == (WorkflowStatus.SUCCEEDED, 1), (
-        f"a task refused for capacity ended {result.status.name} after {runs} executions"
-    )
-
-
-def test_a_task_with_a_free_bulkhead_runs_once(repository: WorkflowStore, queue: Queue) -> None:
-    result, runs = _refused(repository, queue, occupied=False)
-    assert (result.status, runs) == (WorkflowStatus.SUCCEEDED, 1)
+    processor, manager = _processor(repository, queue, _config("job", 1, queued=0), **QUICK_RETRIES)
+    gate = threading.Event()
+    manager.get("job").execute(gate.wait, 60)
+    wf = start(repository, queue, [stage("s", ["job"])])
+    seen = {"run_task": 0}
+    try:
+        drive(processor, repository, wf.id, timeout=3.0, idle=1.0, drop=lambda m: _run_tasks(m, seen) and False)
+        due = queue.next_ready_in()
+        queued = queue.size()
+    finally:
+        gate.set()
+        manager.shutdown(wait=True, timeout=5)
+    assert (seen["run_task"], queued) == (1, 1), f"{seen['run_task']} deliveries, {queued} queued"
+    assert due is not None and 3.0 < due <= 5.0, f"the refused RunTask is due in {due} s"
 
 
 def test_a_capacity_error_raised_by_the_task_itself_spends_its_attempts(
@@ -234,25 +269,14 @@ def test_a_capacity_error_raised_by_the_task_itself_spends_its_attempts(
     import stabilize.errors
 
     assert hasattr(stabilize.errors, "BulkheadCapacityError"), "stabilize.errors has no BulkheadCapacityError"
-    processor, manager = _processor(repository, queue, _config("out_of_room", 1))
+    processor, manager = _processor(repository, queue, _config("out_of_room", 1), **QUICK_RETRIES)
     wf = start(repository, queue, [stage("s", ["out_of_room"])])
-    seen = {"run_task": 0}
-
-    def watch(message: Any) -> bool:
-        if get_message_type_name(message) != "RunTask":
-            return False
-        seen["run_task"] += 1
-        if seen["run_task"] == 1:
-            queue.push(replace(message, message_id=None, max_attempts=2))
-            return True
-        return False
-
     try:
-        result = drive(processor, repository, wf.id, timeout=40.0, idle=8.0, drop=watch)
+        result = drive(processor, repository, wf.id, timeout=30.0, idle=5.0)
     finally:
         manager.shutdown(wait=True, timeout=5)
     runs = len([1 for execution_id, _ in RUNS if execution_id == wf.id])
-    assert (result.status, runs) == (WorkflowStatus.TERMINAL, 2), (
+    assert (result.status, runs) == (WorkflowStatus.TERMINAL, 10), (
         f"a task that raised the capacity error itself ended {result.status.name} after {runs} executions"
     )
 

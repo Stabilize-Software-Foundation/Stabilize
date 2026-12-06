@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_the_recording_provider_sees_a_histogram
+--- a/src/stabilize/metrics.py
++++ b/src/stabilize/metrics.py
+@@ -191,7 +191,7 @@
+ 
+ def histogram(name: str, value: float, **tags: Any) -> None:
+     """Record histogram with tags as kwargs."""
+-    _provider.histogram(name, value, _tags(tags))
++    _provider.histogram(name, value, {})
+ 
+ 
+ class Timer:

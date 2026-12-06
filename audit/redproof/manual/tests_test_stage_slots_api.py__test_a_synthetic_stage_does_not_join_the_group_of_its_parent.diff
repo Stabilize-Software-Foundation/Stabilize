@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_a_synthetic_stage_does_not_join_the_group_of_its_parent
+--- a/src/stabilize/models/stage/stage.py
++++ b/src/stabilize/models/stage/stage.py
+@@ -419,7 +419,7 @@
+ 
+         own = context or {}
+         group = own.get("_concurrency_key")
+-        if group is not None and group == parent.context.get("_concurrency_key"):
++        if False and group is not None and group == parent.context.get("_concurrency_key"):
+             inherited = ("_concurrency_key", "_concurrency_limit", "_concurrency_waiting_since")
+             own = {key: value for key, value in own.items() if key not in inherited}
+         stage = cls(

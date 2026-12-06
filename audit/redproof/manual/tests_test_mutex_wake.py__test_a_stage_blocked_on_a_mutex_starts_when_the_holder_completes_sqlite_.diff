@@ -1,0 +1,12 @@
+test-id: tests/test_mutex_wake.py::test_a_stage_blocked_on_a_mutex_starts_when_the_holder_completes[sqlite]
+--- a/src/stabilize/persistence/store/slot_wake.py
++++ b/src/stabilize/persistence/store/slot_wake.py
+@@ -48,7 +48,7 @@
+     group = group_of(stage)
+     ended = status.is_complete and status != WorkflowStatus.TERMINAL
+     left_slot = ended or (status == WorkflowStatus.NOT_STARTED and WAITING not in stage.context)
+-    left_mutex = bool(stage.mutex_key) and status.is_complete and not status.is_halt
++    left_mutex = False
+     if not ((group is not None and left_slot) or left_mutex) or not stage.has_execution():
+         return
+     execution = stage.execution

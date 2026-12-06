@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_two_failures_in_three_calls_open_a_circuit_of_two_in_three
+--- a/src/stabilize/resilience/circuits.py
++++ b/src/stabilize/resilience/circuits.py
+@@ -41,7 +41,7 @@
+     """
+     if error is None:
+         return True  # No error info means unexpected failure
+-    return not is_transient(error)
++    return False
+ 
+ 
+ logger = logging.getLogger(__name__)

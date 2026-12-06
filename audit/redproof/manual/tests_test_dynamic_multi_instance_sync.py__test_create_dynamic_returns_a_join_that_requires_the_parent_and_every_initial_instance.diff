@@ -1,8 +1,8 @@
 test-id: tests/test_dynamic_multi_instance_sync.py::test_create_dynamic_returns_a_join_that_requires_the_parent_and_every_initial_instance
 --- a/src/stabilize/stages/multi_instance_builder.py
 +++ b/src/stabilize/stages/multi_instance_builder.py
-@@ -262,14 +262,6 @@
-             instance_type=kind,
+@@ -275,14 +275,6 @@
+             max_concurrency=max_concurrency,
          )
          parent_stage.context["_mi_instance_count"] = initial_count
 -        stages.append(

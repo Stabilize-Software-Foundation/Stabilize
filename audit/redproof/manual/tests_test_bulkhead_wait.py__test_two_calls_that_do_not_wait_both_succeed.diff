@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_two_calls_that_do_not_wait_both_succeed
+--- a/src/stabilize/resilience/bulkhead_slots.py
++++ b/src/stabilize/resilience/bulkhead_slots.py
+@@ -31,7 +31,7 @@
+         self.started = time.monotonic()
+         self.began.set()
+         self.settled.set()
+-        return self.func(*args, **kwargs)
++        return None
+ 
+     def settle(self, _future: Any = None) -> None:
+         self.settled.set()

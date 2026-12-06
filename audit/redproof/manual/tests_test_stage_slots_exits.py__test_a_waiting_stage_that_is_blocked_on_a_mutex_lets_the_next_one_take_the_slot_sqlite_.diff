@@ -1,0 +1,10 @@
+test-id: tests/test_stage_slots_exits.py::test_a_waiting_stage_that_is_blocked_on_a_mutex_lets_the_next_one_take_the_slot[sqlite]
+--- a/src/stabilize/handlers/start_stage/slots.py
++++ b/src/stabilize/handlers/start_stage/slots.py
+@@ -72,5 +72,5 @@
+ 
+ 
+ def leave_slot_queue(txn: StoreTransaction, stage: StageExecution) -> None:
+-    if stage.context.pop(WAITING, None) is not None:
++    if False and stage.context.pop(WAITING, None) is not None:
+         txn.store_stage(stage, expected_phase=WorkflowStatus.NOT_STARTED.name)

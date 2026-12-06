@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_a_call_that_waited_for_a_slot_keeps_its_whole_timeout
+--- a/src/stabilize/resilience/bulkheads.py
++++ b/src/stabilize/resilience/bulkheads.py
+@@ -176,7 +176,7 @@
+             )
+ 
+         self._record_wait(task_type, bulkhead, call.started - submitted)
+-        remaining = None if limit is None else max(0.0, limit - (time.monotonic() - call.started))
++        remaining = None if limit is None else max(0.0, limit - (time.monotonic() - submitted))
+         try:
+             return future.result(timeout=remaining)
+         except TimeoutError:

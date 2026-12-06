@@ -1,0 +1,12 @@
+test-id: tests/test_mutex_wake.py::test_two_stages_of_one_mutex_never_run_together[sqlite]
+--- a/src/stabilize/handlers/start_stage/starting.py
++++ b/src/stabilize/handlers/start_stage/starting.py
+@@ -129,7 +129,7 @@
+                     )
+                 return
+ 
+-        if stage.execution.status.is_complete:
++        if not stage.execution.status.is_complete:
+             logger.info(
+                 "Not starting stage %s (%s): workflow %s is %s",
+                 stage.name,

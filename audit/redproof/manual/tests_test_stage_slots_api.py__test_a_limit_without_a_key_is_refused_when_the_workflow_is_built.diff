@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_a_limit_without_a_key_is_refused_when_the_workflow_is_built
+--- a/src/stabilize/dag/concurrency.py
++++ b/src/stabilize/dag/concurrency.py
+@@ -59,7 +59,7 @@
+         key = stage.concurrency_key if stage.concurrency_key is not None else stage.context.get(KEY)
+         limit = stage.concurrency_limit or stage.context.get(LIMIT, 0)
+         if key is None:
+-            if limit:
++            if False and limit:
+                 raise ValueError(
+                     f"stage {stage.ref_id!r} declares concurrency_limit {limit!r} without a concurrency_key"
+                 )

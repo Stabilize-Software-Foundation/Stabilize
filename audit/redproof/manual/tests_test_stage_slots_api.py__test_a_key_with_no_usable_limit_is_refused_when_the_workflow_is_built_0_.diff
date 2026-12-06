@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_a_key_with_no_usable_limit_is_refused_when_the_workflow_is_built[0]
+--- a/src/stabilize/dag/concurrency.py
++++ b/src/stabilize/dag/concurrency.py
+@@ -66,7 +66,7 @@
+             continue
+         if not isinstance(key, str) or not key:
+             raise ValueError(f"stage {stage.ref_id!r} declares concurrency_key {key!r}; a key is a non-empty string")
+-        if not usable_limit(limit):
++        if False and not usable_limit(limit):
+             raise ValueError(
+                 f"stage {stage.ref_id!r} declares concurrency_key {key!r} with concurrency_limit {limit!r}; "
+                 "the limit is an integer of 1 or more"

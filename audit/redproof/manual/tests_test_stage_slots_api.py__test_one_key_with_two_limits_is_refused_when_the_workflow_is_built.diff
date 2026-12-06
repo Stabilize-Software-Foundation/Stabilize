@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_one_key_with_two_limits_is_refused_when_the_workflow_is_built
+--- a/src/stabilize/dag/concurrency.py
++++ b/src/stabilize/dag/concurrency.py
+@@ -72,7 +72,7 @@
+                 "the limit is an integer of 1 or more"
+             )
+         first = declared.setdefault(key, (limit, stage.ref_id))
+-        if first[0] != limit:
++        if False and first[0] != limit:
+             raise ValueError(
+                 f"concurrency_key {key!r} is declared with concurrency_limit {first[0]} by stage {first[1]!r} "
+                 f"and {limit} by stage {stage.ref_id!r}; one key has one limit"

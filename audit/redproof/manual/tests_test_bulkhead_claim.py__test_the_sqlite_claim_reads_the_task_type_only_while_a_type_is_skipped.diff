@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_claim.py::test_the_sqlite_claim_reads_the_task_type_only_while_a_type_is_skipped
+--- a/src/stabilize/queue/sqlite/claim.py
++++ b/src/stabilize/queue/sqlite/claim.py
+@@ -36,7 +36,7 @@
+ 
+ def skip_clause(skip: Collection[str] | None, params: dict[str, Any]) -> str:
+     """The predicate that leaves RunTasks of the task types in *skip* unclaimed; their names go into *params*."""
+-    if not skip:
++    if skip is None:
+         return ""
+     names = []
+     for index, task_type in enumerate(sorted(skip)):

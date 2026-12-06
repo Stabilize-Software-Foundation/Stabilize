@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -219,3 +220,72 @@ def test_a_call_cancelled_by_shutdown_before_it_started_is_retried_not_failed() 
 def test_a_call_made_after_shutdown_is_retried() -> None:
     outcome = _second_call_at_shutdown(shut_down_first=True)
     assert isinstance(outcome.get("error"), TransientError), outcome
+
+
+def _broken() -> str:
+    raise KeyError("the task failed")
+
+
+def _ran() -> str:
+    return "ran"
+
+
+def _answer(manager: TaskBulkheadManager, circuit: Any, func: Any) -> str:
+    try:
+        return str(execute_with_resilience(manager, circuit, "slow", func, (), timeout=5.0))
+    except TransientError as refused:
+        return str(refused).split(" for ")[0]
+    except KeyError:
+        return "failed"
+
+
+def _answers(config: ResilienceConfig, calls: list[str]) -> list[str]:
+    manager = TaskBulkheadManager(config)
+    circuit = WorkflowCircuitFactory(config).get_circuit("wf", "slow")
+    gate = threading.Event()
+    holder: Any = None
+    answers: list[str] = []
+    try:
+        for call in calls:
+            if call == "refused" and holder is None:
+                holder = manager.get("slow").execute(gate.wait, 30)
+            if call != "refused" and holder is not None:
+                gate.set()
+                holder.result(10)
+                time.sleep(0.2)
+                holder = None
+            answers.append(_answer(manager, circuit, _broken if call == "fails" else _ran))
+    finally:
+        gate.set()
+        manager.shutdown(wait=False)
+    return answers
+
+
+def _one_slot(threshold: Fraction) -> ResilienceConfig:
+    return ResilienceConfig(
+        bulkheads=(("slow", BulkheadConfig(max_concurrent=1, max_queue_size=0)),),
+        circuit_failure_threshold=threshold,
+        database_url=None,
+    )
+
+
+def test_calls_refused_for_capacity_do_not_open_the_circuit() -> None:
+    answers = _answers(_one_slot(Fraction(1, 2)), ["refused"] * 4 + ["runs"])
+    assert answers == ["Bulkhead full"] * 4 + ["ran"], f"calls refused for capacity were answered {answers}"
+
+
+def test_calls_that_fail_open_the_circuit() -> None:
+    answers = _answers(_one_slot(Fraction(1, 2)), ["fails", "fails", "runs"])
+    assert answers == ["failed", "failed", "Circuit breaker open"], answers
+
+
+def test_a_call_refused_for_capacity_is_not_counted_as_a_success_by_the_circuit() -> None:
+    answers = _answers(_one_slot(Fraction(2, 3)), ["refused"] * 3 + ["fails", "fails", "runs"])
+    assert answers == ["Bulkhead full"] * 3 + ["failed", "failed", "ran"], (
+        f"after three calls refused for capacity and two that failed, the circuit answered {answers}"
+    )
+
+
+def test_two_failures_in_three_calls_open_a_circuit_of_two_in_three() -> None:
+    answers = _answers(_one_slot(Fraction(2, 3)), ["runs", "fails", "fails", "runs"])
+    assert answers == ["ran", "failed", "failed", "Circuit breaker open"], answers

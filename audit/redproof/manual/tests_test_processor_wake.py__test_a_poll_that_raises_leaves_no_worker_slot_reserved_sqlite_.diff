@@ -1,8 +1,8 @@
 test-id: tests/test_processor_wake.py::test_a_poll_that_raises_leaves_no_worker_slot_reserved[sqlite]
 --- a/src/stabilize/queue/processor/poll_loop.py
 +++ b/src/stabilize/queue/processor/poll_loop.py
-@@ -129,7 +129,7 @@
-             polled = poll_many(self.queue, free)
+@@ -135,7 +135,7 @@
+             polled = poll_many(self.queue, free, saturated_types(self))
          finally:
              with self._lock:
 -                self._active_count -= free - len(polled)

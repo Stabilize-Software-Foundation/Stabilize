@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_a_negative_limit_is_refused_by_every_builder
+--- a/src/stabilize/dag/concurrency.py
++++ b/src/stabilize/dag/concurrency.py
+@@ -48,7 +48,7 @@
+ 
+ 
+ def require_max_concurrency(max_concurrency: Any) -> int:
+-    if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or max_concurrency < 0:
++    if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or max_concurrency < -5:
+         raise ValueError(f"max_concurrency must be 0 (no limit) or a positive integer, got {max_concurrency!r}")
+     return max_concurrency
+ 

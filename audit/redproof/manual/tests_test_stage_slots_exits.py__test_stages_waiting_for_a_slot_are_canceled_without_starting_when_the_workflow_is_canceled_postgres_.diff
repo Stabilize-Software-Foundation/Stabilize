@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_exits.py::test_stages_waiting_for_a_slot_are_canceled_without_starting_when_the_workflow_is_canceled[postgres]
+--- a/src/stabilize/handlers/start_stage/slots.py
++++ b/src/stabilize/handlers/start_stage/slots.py
+@@ -33,7 +33,7 @@
+             _UNSUPPORTED_WARNED.add(name)
+             logger.warning("%s cannot count stage slots: concurrency_limit is not enforced on this store", name)
+         return True
+-    if holders < limit:
++    if holders < limit or True:
+         return True
+     _park(handler, txn, stage, message, key, limit)
+     return False

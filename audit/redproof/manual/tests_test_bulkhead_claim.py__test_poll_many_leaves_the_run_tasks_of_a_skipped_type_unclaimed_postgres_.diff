@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_claim.py::test_poll_many_leaves_the_run_tasks_of_a_skipped_type_unclaimed[postgres]
+--- a/src/stabilize/queue/postgres_claim.py
++++ b/src/stabilize/queue/postgres_claim.py
+@@ -118,7 +118,7 @@
+                     CLAIM_SQL.format(
+                         table=self.table_name,
+                         held_by=", locked_by = %(worker)s" if self.worker_id else "",
+-                        skip=SKIP_SQL if skip else "",
++                        skip="",
+                     ),
+                     params,
+                 )

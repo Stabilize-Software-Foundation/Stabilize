@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots.py::test_stages_without_a_key_all_run_and_complete[postgres]
+--- a/src/stabilize/handlers/start_stage/slots.py
++++ b/src/stabilize/handlers/start_stage/slots.py
+@@ -22,7 +22,7 @@
+ def admit(handler: Any, txn: StoreTransaction, stage: StageExecution, message: StartStage) -> bool:
+     group = group_of(stage)
+     if group is None:
+-        return True
++        return False
+     key, limit = group
+     try:
+         txn.lock_admission(lock_key(message.execution_id, key))

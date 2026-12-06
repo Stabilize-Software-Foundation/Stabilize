@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots.py::test_a_waiting_stage_starts_when_the_holder_completes_and_they_never_hold_together[postgres]
+--- a/src/stabilize/persistence/store/slot_wake.py
++++ b/src/stabilize/persistence/store/slot_wake.py
+@@ -61,7 +61,7 @@
+ def wake_freed(store: Any, queue: Any, freed: set[Freed]) -> None:
+     if not freed or queue is None:
+         return
+-    for note in sorted(freed):
++    for note in sorted(()):
+         try:
+             with store.transaction(queue) as txn:
+                 if note.kind == SLOT:

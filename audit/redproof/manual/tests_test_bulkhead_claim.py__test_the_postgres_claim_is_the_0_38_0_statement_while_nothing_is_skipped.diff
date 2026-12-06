@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_claim.py::test_the_postgres_claim_is_the_0_38_0_statement_while_nothing_is_skipped
+--- a/src/stabilize/queue/postgres_claim.py
++++ b/src/stabilize/queue/postgres_claim.py
+@@ -28,7 +28,7 @@
+     "WHERE deliver_at <= NOW() AND stabilize_tenant = %(tenant)s "
+     "AND (locked_until IS NULL OR locked_until < NOW()) "
+     f"AND {DELIVERABLE} "
+-    "{skip}ORDER BY deliver_at LIMIT %(limit)s FOR UPDATE SKIP LOCKED)) "
++    "{skip}ORDER BY deliver_at, id LIMIT %(limit)s FOR UPDATE SKIP LOCKED)) "
+     "RETURNING id, message_type, payload::text AS payload, attempts, store_retries, deliver_at, "
+     "EXTRACT(EPOCH FROM (NOW() - deliver_at)) AS ready_for"
+ )

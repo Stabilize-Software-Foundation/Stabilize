@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots.py::test_a_stage_beyond_the_limit_stays_not_started_and_is_marked_waiting[postgres]
+--- a/src/stabilize/handlers/start_stage/slots.py
++++ b/src/stabilize/handlers/start_stage/slots.py
+@@ -49,7 +49,7 @@
+     since = stage.context.get(WAITING)
+     if not isinstance(since, int) or isinstance(since, bool):
+         since = now
+-        stage.context[WAITING] = since
++        stage.context[WAITING] = str(since)
+         txn.store_stage(stage, expected_phase=WorkflowStatus.NOT_STARTED.name)
+     handler.mark_in(txn, message, "StartStage")
+     if not txn.has_queued_stage_start(stage.id, except_message_id=message.message_id):

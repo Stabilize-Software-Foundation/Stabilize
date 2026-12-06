@@ -263,3 +263,25 @@ the `bench` job (E16).
   keep 0.38.0 claiming, and so does `bulkhead_aware_claim=False`.
 - P5 cost, to be measured by the probe: with a type skipped, the claim's inner SELECT reads past
   that type's queued `RunTask` rows on every poll.
+- F11 (found 2026-12-06, on pipeline 8717): a bulkhead refusal passes through the workflow's
+  circuit breaker as a failure. `BulkheadFullError` is not transient by type or name, so
+  `_should_trip_circuit` counts it; the default threshold `Fraction(5, 10)` reduces to 1/2 and
+  resilient-circuit sizes its window by the denominator, so two refusals open the circuit for
+  30 s. Each delivery during the cooldown is a "Circuit breaker open" `TransientError` that spends
+  an attempt. Same in 0.38.0. Found because the capacity test, freed after two refusals, did not
+  run its task.
+  E11a. If a bulkhead call is not started (bulkhead full, slot wait expired, manager shut down),
+  then the circuit breaker shall record neither a failure nor a success for it.
+  Built in `resilience/executor.py`: the refusal leaves the circuit's wrapper as a
+  `CallNotStartedError(BaseException)`, which the wrapper does not record, and is re-raised as the
+  original error outside it. ALTERNATIVES: carry the refusal past the wrapper [CHOSEN: no mark
+  either way] vs classify it as transient in `_should_trip_circuit` [REJECTED: the wrapper then
+  records a success, which closes a half-open circuit on a call that never ran] vs check capacity
+  before entering the circuit [REJECTED: the slot wait happens after submission].
+- Test correction (2026-12-06): `max_attempts` is queue metadata and is dropped when a message
+  is pushed, so the two capacity tests that set `max_attempts=2` on a re-pushed `RunTask` ran
+  with the budget of 10. They now use that budget: 12 refusals, then one run (E11); a task that
+  raises the capacity error itself ends TERMINAL after 10 executions (E12). The 0.38.0 marker is
+  "TERMINAL after 0 executions". New pin: a refused `RunTask` is due again 5 s later.
+- Separate ticket, not part of #142: the circuit window follows the reduced denominator of
+  `circuit_failure_threshold` (0.5 gives a window of 2, 0.3 a window of 10).

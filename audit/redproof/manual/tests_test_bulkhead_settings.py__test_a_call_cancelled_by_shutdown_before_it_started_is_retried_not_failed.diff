@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_a_call_cancelled_by_shutdown_before_it_started_is_retried_not_failed
+--- a/src/stabilize/resilience/bulkheads.py
++++ b/src/stabilize/resilience/bulkheads.py
+@@ -165,7 +165,7 @@
+         call.settled.wait(self._config.bulkhead_wait_seconds)
+         if not call.began.is_set() and not future.done() and not future.cancel():
+             call.settled.wait()
+-        if not call.began.is_set():
++        if False and not call.began.is_set():
+             waited = time.monotonic() - submitted
+             if self._shutdown.is_set():
+                 raise BulkheadShutdownError(f"BulkheadThreading '{bulkhead.name}' shut down before the call started")

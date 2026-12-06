@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_exits.py::test_a_waiting_stage_keeps_one_queued_start_however_many_are_delivered[postgres]
+--- a/src/stabilize/handlers/start_stage/slots.py
++++ b/src/stabilize/handlers/start_stage/slots.py
+@@ -52,7 +52,7 @@
+         stage.context[WAITING] = since
+         txn.store_stage(stage, expected_phase=WorkflowStatus.NOT_STARTED.name)
+     handler.mark_in(txn, message, "StartStage")
+-    if not txn.has_queued_stage_start(stage.id, except_message_id=message.message_id):
++    if True:
+         txn.push_message(
+             StartStage(
+                 execution_type=message.execution_type,

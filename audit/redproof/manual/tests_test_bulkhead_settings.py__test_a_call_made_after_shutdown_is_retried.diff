@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_a_call_made_after_shutdown_is_retried
+--- a/src/stabilize/resilience/executor.py
++++ b/src/stabilize/resilience/executor.py
+@@ -90,7 +90,7 @@
+     # >=2.0.0 shutdown is terminal. Refuse before entering the circuit so the
+     # attempt is not recorded as a task failure against it.
+     if bulkhead_manager.is_shutdown:
+-        raise TransientError(
++        raise RuntimeError(
+             f"Bulkhead manager is shutting down; {task_type} task not dispatched",
+             retry_after=5,
+         )

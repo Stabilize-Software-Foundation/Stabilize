@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_exits.py::test_stages_waiting_for_a_slot_are_not_started_after_the_holder_ends_the_workflow_terminal[sqlite]
+--- a/src/stabilize/persistence/store/slot_wake.py
++++ b/src/stabilize/persistence/store/slot_wake.py
+@@ -46,7 +46,7 @@
+ def note_stored(freed: set[Freed], stage: StageExecution) -> None:
+     status = stage.status
+     group = group_of(stage)
+-    ended = status.is_complete and status != WorkflowStatus.TERMINAL
++    ended = status.is_complete
+     left_slot = ended or (status == WorkflowStatus.NOT_STARTED and WAITING not in stage.context)
+     left_mutex = bool(stage.mutex_key) and status.is_complete and not status.is_halt
+     if not ((group is not None and left_slot) or left_mutex) or not stage.has_execution():

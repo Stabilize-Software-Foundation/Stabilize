@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_claim.py::test_a_start_stage_is_claimed_whatever_is_skipped[postgres]
+--- a/src/stabilize/queue/postgres_claim.py
++++ b/src/stabilize/queue/postgres_claim.py
+@@ -33,7 +33,7 @@
+     "EXTRACT(EPOCH FROM (NOW() - deliver_at)) AS ready_for"
+ )
+ 
+-SKIP_SQL = "AND NOT (message_type = 'RunTask' AND payload ->> 'task_type' = ANY(%(skip)s)) "
++SKIP_SQL = "AND NOT (payload ->> 'task_type' IS NULL OR payload ->> 'task_type' = ANY(%(skip)s)) "
+ 
+ CLAIMED_PUSH_SQL = (
+     "INSERT INTO {table} "
