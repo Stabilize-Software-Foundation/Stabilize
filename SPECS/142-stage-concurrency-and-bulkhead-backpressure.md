@@ -49,9 +49,9 @@ Cap (P1)
 - E2. While N stages of K occupy slots, when `StartStage` is delivered for another stage of K,
   the engine shall leave it NOT_STARTED, record `_concurrency_waiting_since`, and keep exactly
   one queued `StartStage` for it.
-- E3. When a stage of K stops occupying a slot (any complete status, a jump reset to
-  NOT_STARTED, removal), the engine shall start waiting stages of K up to the free slots,
-  longest wait first, without waiting for a re-check delay.
+- E3. When a stage of K stops occupying a slot (SUCCEEDED, FAILED_CONTINUE, SKIPPED, CANCELED,
+  STOPPED, or a reset to NOT_STARTED), the engine shall start waiting stages of K up to the
+  free slots, longest wait first, without waiting for a re-check delay.
 - E4. If that wake is lost (process killed between the completion commit and the wake, or the
   completion was handled by a pre-0.39 worker), then the waiting stage shall start at its next
   re-check, at most 300 s later (`STABILIZE_STAGE_SLOT_RECHECK_MAX_S`), or at a recovery sweep.
@@ -65,10 +65,15 @@ Cap (P1)
 - E7. Where no stage of a workflow declares a key, the engine shall issue the same statements as
   0.38.0 (`tests/test_query_budget.py` numbers unchanged) and write no new context key.
 - E8. The engine shall need no schema change and shall push no message type absent from 0.38.0.
-- E8a. The cap shall change when a stage starts and never which stages run: a waiting stage
-  shall be woken when a holder leaves in any status (SUCCEEDED, FAILED_CONTINUE, SKIPPED,
-  CANCELED, STOPPED, TERMINAL), and whether it then starts is decided by the rules that apply
-  to a stage without a key.
+- E8a. The cap shall change when a stage starts and never which stages run:
+  - A stage that waits for a slot counts as active when the workflow's final status is decided,
+    so a workflow is not concluded while stages wait (one canceled holder does not end it).
+  - If a holder ends TERMINAL, then the engine shall not wake the stages that wait: the workflow
+    ends TERMINAL and they stay NOT_STARTED, like any stage that never started.
+  - If the workflow is canceled, then the stages that wait shall end CANCELED without starting.
+  - If a woken stage is blocked on a `mutex_key`, then it shall leave the line and the next
+    waiting stage shall take the slot.
+  - A synthetic stage shall not inherit the concurrency key of its parent.
 - E8b. If `StartStage` is delivered for a NOT_STARTED stage whose workflow is in a complete
   status, then the engine shall leave the stage NOT_STARTED with no `start_time`, mark the
   delivery processed and queue nothing for it (F8). A restart reopens the workflow to RUNNING
@@ -211,3 +216,17 @@ the `bench` job (E16).
   poll, so P5 also needs the RunTask handler to hand back a task whose bulkhead is saturated.
   It does so only under the threaded processor with the exclusion active; `poll_one`, `drive`
   and `process_one` keep waiting for the slot.
+- E3 no longer lists removal: `remove_stage` is called only for the on-failure children of a
+  completed stage on restart, and those hold no slot.
+- The wake does not fire after a TERMINAL holder, nor in a canceled or completed workflow; the
+  mutex wake fires only after SUCCEEDED, FAILED_CONTINUE or SKIPPED. Reason: a stage stored
+  TERMINAL precedes the workflow's own TERMINAL by a few messages, and a wake in that window
+  would start a stage in a workflow that is ending (the F8 test caught this in design).
+- `CompleteWorkflowHandler._determine_final_status` counts stages that wait for a slot as
+  active (contract change; its only caller is the handler itself).
+- F9 (found 2026-12-06): `create_from_context` and `create_from_collection` set
+  `mi_config.count_from_context` / `collection_from_context`, then `create_fixed` replaced the
+  config and the two fields were lost. Nothing in the engine reads them. Fixed with the builders.
+- The re-check delay grows with how long the stage has waited (handler retry delay up to
+  `stage_slot_recheck_max_seconds`), not with `retry_count`: a `StartStage` whose `retry_count`
+  passes `max_stage_wait_retries` can be failed TERMINAL by the not-ready path.

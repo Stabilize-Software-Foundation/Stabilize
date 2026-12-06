@@ -158,6 +158,7 @@ class SqliteWorkflowStore(
             commit_store_transaction,
         )
         from stabilize.persistence.sqlite.transaction import AtomicTransaction
+        from stabilize.persistence.store.slot_wake import wake_freed
 
         require_same_tenant(store=self, queue=queue)
         conn = self._get_connection()
@@ -177,6 +178,7 @@ class SqliteWorkflowStore(
             abort_store_transaction()
             raise
         commit_store_transaction()
+        wake_freed(self, queue, txn.freed)
 
     # ========== Message Deduplication ==========
 

@@ -7,6 +7,7 @@ import pytest
 
 from stabilize import StageExecution, TaskExecution, Workflow
 from stabilize.models.multi_instance import MultiInstanceConfig
+from stabilize.models.stage import SyntheticStageOwner
 from stabilize.models.status import WorkflowStatus
 from stabilize.persistence.store import WorkflowStore
 from stabilize.queue import Queue
@@ -91,6 +92,23 @@ def test_two_keys_each_with_its_own_limit_are_accepted() -> None:
     assert len(Workflow.create(application="test", name="ok", stages=stages).stages) == 2
 
 
+def test_a_synthetic_stage_does_not_join_the_group_of_its_parent() -> None:
+    parent = StageExecution(ref_id="p", type="test", name="p", context={KEY: "pool", LIMIT: 1, "region": "eu"})
+    copied = dict(parent.context)
+    before = StageExecution.create_synthetic(
+        type="test", name="before", parent=parent, owner=SyntheticStageOwner.STAGE_BEFORE, context=copied
+    )
+    joined = {key: before.context.get(key) for key in (KEY, LIMIT)}
+    assert joined == {KEY: None, LIMIT: None}, f"a synthetic stage joined the group of its parent: {joined}"
+    assert before.context["region"] == "eu"
+    assert (parent.context[KEY], parent.context[LIMIT]) == ("pool", 1)
+    assert (copied[KEY], copied[LIMIT]) == ("pool", 1)
+    other = StageExecution.create_synthetic(
+        type="test", name="after", parent=parent, owner=SyntheticStageOwner.STAGE_AFTER, context={KEY: "db", LIMIT: 2}
+    )
+    assert (other.context[KEY], other.context[LIMIT]) == ("db", 2)
+
+
 def test_fixed_instances_carry_the_key_of_their_parent_and_the_limit() -> None:
     assert _accepts(MultiInstanceBuilder.create_fixed, "max_concurrency"), (
         "MultiInstanceBuilder.create_fixed has no max_concurrency"
@@ -133,6 +151,10 @@ def test_instances_counted_from_context_or_a_collection_carry_the_limit() -> Non
         parent_stage=_parent(n=3), count_key="n", instance_type="work", max_concurrency=2
     )
     assert _keys(counted[:3]) == [("mi:mi", 2)] * 3
+    by_count = _parent(n=2)
+    MultiInstanceBuilder.create_from_context(parent_stage=by_count, count_key="n", instance_type="work")
+    assert by_count.mi_config is not None
+    assert (by_count.mi_config.count, by_count.mi_config.count_from_context) == (2, "n")
     parent = _parent(items=["x", "y", "z"])
     collected = MultiInstanceBuilder.create_from_collection(
         parent_stage=parent, collection_key="items", instance_type="work", max_concurrency=1
@@ -140,6 +162,7 @@ def test_instances_counted_from_context_or_a_collection_carry_the_limit() -> Non
     assert _keys(collected[:3]) == [("mi:mi", 1)] * 3
     assert [s.context["item"] for s in collected[:3]] == ["x", "y", "z"]
     assert parent.mi_config is not None and parent.mi_config.max_concurrency == 1
+    assert (parent.mi_config.count, parent.mi_config.collection_from_context) == (3, "items")
 
 
 def test_fixed_instances_under_a_limit_run_that_many_at_a_time_and_the_join_follows(

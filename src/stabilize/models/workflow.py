@@ -313,6 +313,7 @@ class Workflow:
         Returns:
             A new Workflow instance
         """
+        from stabilize.dag.concurrency import validate_concurrency_groups
         from stabilize.dag.deferred_choice import validate_deferred_choice_groups
         from stabilize.dag.topological import validate_stage_graph
 
@@ -321,6 +322,7 @@ class Workflow:
         # stages", indistinguishable from legitimate contention.
         validate_stage_graph(stages)
         validate_deferred_choice_groups(stages)
+        validate_concurrency_groups(stages)
 
         execution = cls(
             application=application,

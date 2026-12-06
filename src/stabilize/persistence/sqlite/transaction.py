@@ -20,7 +20,9 @@ from stabilize.persistence.sqlite.helpers import (
     upsert_task,
 )
 from stabilize.persistence.sqlite.transaction_ops import SqliteTransactionOps
+from stabilize.persistence.sqlite.transaction_slots import SqliteSlotTransactionMixin
 from stabilize.persistence.store import StoreTransaction
+from stabilize.persistence.store.slot_wake import note_stored
 from stabilize.persistence.task_state import Captured, capture, commit_captured
 from stabilize.persistence.tenancy import refuse_foreign_row
 
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
     from stabilize.models.task import TaskExecution
     from stabilize.models.workflow import Workflow
     from stabilize.persistence.sqlite.store import SqliteWorkflowStore
+    from stabilize.persistence.store.slot_wake import Freed
     from stabilize.queue.messages import Message
 
 
@@ -39,7 +42,7 @@ logger = logging.getLogger(__name__)
 _QUEUE_TABLE_SET = ",\n                queue_table = COALESCE(:queue_table, queue_table)"
 
 
-class AtomicTransaction(SqliteTransactionOps, StoreTransaction):
+class AtomicTransaction(SqliteTransactionOps, SqliteSlotTransactionMixin, StoreTransaction):
     """Atomic transaction spanning store and queue operations.
 
     This class ensures that stage updates and message pushes happen
@@ -80,6 +83,7 @@ class AtomicTransaction(SqliteTransactionOps, StoreTransaction):
         self._marked_ids: list[str] = []
         self._pushed = False
         self._written_tasks: Captured = []
+        self.freed: set[Freed] = set()
 
     def on_commit(self) -> None:
         """Record the marks and pushes this transaction committed, and the task rows it wrote."""
@@ -186,6 +190,7 @@ class AtomicTransaction(SqliteTransactionOps, StoreTransaction):
             insert_stage(self._conn, stage, stage.execution.id, self._tenant)
         self._written_tasks.extend(capture(stage.tasks))
         self._discard_if_complete(stage)
+        note_stored(self.freed, stage)
 
     def store_workflow(self, workflow: Workflow) -> None:
         from stabilize.persistence.store.ids import check_ids

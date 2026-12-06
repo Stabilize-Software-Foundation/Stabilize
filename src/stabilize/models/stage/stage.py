@@ -119,6 +119,9 @@ class StageExecution(StageNavigationMixin):
     # keys. Persisted via context (no schema change) — see __post_init__.
     output_reducers: dict[str, str] = field(default_factory=dict)
 
+    concurrency_key: str | None = None
+    concurrency_limit: int = 0
+
     # Back-reference to parent execution (set after construction)
     # Can be weakref (default) or strong ref (for standalone stages)
     _execution: weakref.ReferenceType[Workflow] | Workflow | None = field(default=None, repr=False)
@@ -133,6 +136,14 @@ class StageExecution(StageNavigationMixin):
             self.context.setdefault("_output_reducers", dict(self.output_reducers))
         elif self.context.get("_output_reducers"):
             self.output_reducers = dict(self.context["_output_reducers"])
+        if self.concurrency_key is None:
+            self.concurrency_key = self.context.get("_concurrency_key")
+        else:
+            self.context["_concurrency_key"] = self.concurrency_key
+        if self.concurrency_limit:
+            self.context["_concurrency_limit"] = self.concurrency_limit
+        else:
+            self.concurrency_limit = self.context.get("_concurrency_limit", 0)
 
     # ========== Phase-Version State Tracking ==========
 
@@ -399,18 +410,23 @@ class StageExecution(StageNavigationMixin):
             name: Human-readable name
             parent: Parent stage
             owner: STAGE_BEFORE or STAGE_AFTER
-            context: Initial context/parameters
+            context: Initial context/parameters; the concurrency key of the parent is not inherited
 
         Returns:
             A new synthetic StageExecution
         """
         from ulid import ULID
 
+        own = context or {}
+        group = own.get("_concurrency_key")
+        if group is not None and group == parent.context.get("_concurrency_key"):
+            inherited = ("_concurrency_key", "_concurrency_limit", "_concurrency_waiting_since")
+            own = {key: value for key, value in own.items() if key not in inherited}
         stage = cls(
             type=type,
             name=name,
             ref_id=str(ULID()),  # Synthetic stages get unique ref_ids
-            context=context or {},
+            context=own,
             parent_stage_id=parent.id,
             synthetic_stage_owner=owner,
         )

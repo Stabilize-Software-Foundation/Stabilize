@@ -24,6 +24,7 @@ STAGE_RESET_KEYS: tuple[str, ...] = (
     "_task_completion",
     "_gate_checked",
     "_on_failure_planned",
+    "_concurrency_waiting_since",
 )
 
 TASK_RESET_KEYS: tuple[str, ...] = ("exception", "error", "_paused_at", "_paused_ms", *sorted(SIGNAL_KEYS))

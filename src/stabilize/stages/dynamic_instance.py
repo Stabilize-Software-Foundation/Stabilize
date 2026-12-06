@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from stabilize.dag.concurrency import KEY, LIMIT, instance_group
 from stabilize.errors import ConcurrencyError, MultiInstanceRefusedError, StageError
 from stabilize.models.stage import StageExecution
 from stabilize.models.status import WorkflowStatus
@@ -112,6 +113,12 @@ def add_instance_in(
     context[PARENT_REF] = stage.ref_id
     context[INSTANCE_INDEX] = count
     context[DYNAMIC] = True
+    context.pop(KEY, None)
+    context.pop(LIMIT, None)
+    limit = stage.mi_config.max_concurrency if stage.mi_config is not None else 0
+    if limit > 0:
+        context[KEY] = instance_group(stage.ref_id)
+        context[LIMIT] = limit
     instance = StageExecution.create(
         type=instance_type_of(stage),
         name=f"{stage.name} [instance {count}]",

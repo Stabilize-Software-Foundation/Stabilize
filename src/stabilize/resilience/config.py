@@ -94,6 +94,8 @@ class HandlerConfig:
         task_backoff_min_delay_ms: Min backoff for task retries
         task_backoff_max_delay_ms: Max backoff for task retries
         handler_retry_delay_seconds: Delay before re-queuing messages
+        stage_slot_recheck_max_seconds: Longest delay between two checks of a stage
+            that waits for a concurrency slot
 
         poll_frequency_ms: How often to poll the queue
         max_workers: Maximum concurrent handler threads
@@ -129,6 +131,7 @@ class HandlerConfig:
 
     # Handler retry delay
     handler_retry_delay_seconds: float = 15.0
+    stage_slot_recheck_max_seconds: float = 300.0
 
     # Processor settings
     poll_frequency_ms: int = 50
@@ -171,6 +174,7 @@ class HandlerConfig:
             task_backoff_max_delay_ms=int(os.getenv("STABILIZE_TASK_BACKOFF_MAX_MS", "60000")),
             # Handler retry delay
             handler_retry_delay_seconds=float(os.getenv("STABILIZE_HANDLER_RETRY_DELAY_S", "15")),
+            stage_slot_recheck_max_seconds=float(os.getenv("STABILIZE_STAGE_SLOT_RECHECK_MAX_S", "300")),
             recover_on_start=os.getenv("STABILIZE_RECOVER_ON_START", "false").strip().lower() in ("1", "true", "yes"),
             recovery_interval_seconds=float(os.getenv("STABILIZE_RECOVERY_INTERVAL_SECONDS", "0")),
             recovery_application=os.getenv("STABILIZE_RECOVERY_APPLICATION") or None,

@@ -30,6 +30,8 @@ HYDRATION_KEYS = frozenset(
 
 CONFIGURATION_KEYS = frozenset(
     {
+        "_concurrency_key",
+        "_concurrency_limit",
         "_output_reducers",
     }
 )
@@ -55,6 +57,7 @@ CONTROL_FLOW_KEYS = frozenset(
         "_blocking_failure",
         "_claim_message",
         "_completed_branches",
+        "_concurrency_waiting_since",
         "_deferred_choice_failed",
         "_join_fired",
         "_jump_bypass",

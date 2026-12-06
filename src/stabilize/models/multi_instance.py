@@ -29,6 +29,7 @@ class MultiInstanceConfig:
         cancel_remaining: Deprecated and refused by the builder; True raises NotImplementedError. Removed in 2.0.
         instance_type: The stage type dynamic instances are created with; a
             StageDefinitionBuilder registered for it supplies their tasks.
+        max_concurrency: How many instances hold a slot at once (0 means no limit).
     """
 
     count: int = 0
@@ -39,6 +40,7 @@ class MultiInstanceConfig:
     join_threshold: int = 0
     cancel_remaining: bool = False
     instance_type: str = ""
+    max_concurrency: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dictionary."""
@@ -51,6 +53,7 @@ class MultiInstanceConfig:
             "join_threshold": self.join_threshold,
             "cancel_remaining": self.cancel_remaining,
             "instance_type": self.instance_type,
+            "max_concurrency": self.max_concurrency,
         }
 
     @classmethod
@@ -65,4 +68,5 @@ class MultiInstanceConfig:
             join_threshold=data.get("join_threshold", 0),
             cancel_remaining=data.get("cancel_remaining", False),
             instance_type=str(data.get("instance_type", "") or ""),
+            max_concurrency=int(data.get("max_concurrency", 0) or 0),
         )
