@@ -65,7 +65,7 @@ class WindowedLimit(Fraction):
     def __eq__(self, other: object) -> bool:
         return Fraction(self._failures, self._window) == other
 
-    def __hash__(self) -> int:
+    def __hash__(self) -> int:  # type: ignore[override]
         return hash(Fraction(self._failures, self._window))
 
     def __reduce__(self) -> tuple[Any, ...]:
