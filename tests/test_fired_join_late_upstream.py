@@ -7,7 +7,6 @@ import pytest
 
 from stabilize import StageExecution, TaskExecution, TaskResult
 from stabilize.models.stage import JoinType
-from stabilize.models.status import WorkflowStatus
 from stabilize.persistence.store import WorkflowStore
 from stabilize.queue import Queue
 from stabilize.queue.messages import get_message_type_name
