@@ -28,9 +28,11 @@ def usable_limit(limit: Any) -> bool:
 def group_of(stage: StageExecution) -> tuple[str, int] | None:
     key = stage.context.get(KEY)
     limit = stage.context.get(LIMIT)
-    if not isinstance(key, str) or not key or not usable_limit(limit):
+    if not isinstance(key, str) or not key:
         return None
-    return key, int(limit)
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        return None
+    return key, limit
 
 
 def waits_for_slot(stage: StageExecution) -> bool:
