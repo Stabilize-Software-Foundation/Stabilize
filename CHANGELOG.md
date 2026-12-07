@@ -59,7 +59,7 @@ was fixed. No schema change is needed and no message type is added, and 0.38.0 c
   leaves the `RunTask` messages of its task types in the queue and claims the rest. A worker that
   claimed one too many releases it with its attempt restored. With nothing saturated the claim
   statement is the 0.38.0 statement. Behind 2,000 queued `RunTask` messages of a skipped type a
-  claim took 9 to 17 ms in CI, and 7 to 10 ms with nothing skipped.
+  claim took 2 to 17 ms across CI runs, and 2 to 10 ms with nothing skipped.
 
 - **A bulkhead refusal is not a failure for the circuit breaker (#142).** A refusal passed through
   the workflow's breaker as a failed call, and two of them opened it for 30 s. A call that was not
