@@ -1,6 +1,6 @@
 # 144: a backward jump re-runs dynamic multi-instance stages of earlier passes
 
-Ticket #144. Reported by FaultLine on 2026-12-06 against 0.38.0. Ships in 0.39.0 with #142.
+Ticket #144. Reported by FaultLine on 2026-12-06 against 0.38.0. Released in 0.39.0 with #142; closed 2026-12-07. FaultLine's own rerun was asked for in AgentBus thread 01M974ZY2FGMW6DFPNWCCMCX90 and had not been reported at closing.
 
 ## Report
 

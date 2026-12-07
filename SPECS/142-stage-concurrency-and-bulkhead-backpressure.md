@@ -1,6 +1,6 @@
 # 142: stage concurrency limits and bulkhead back-pressure (stabilize 0.39.0)
 
-Ticket: #142 (in progress). Source: an audit of a consumer that runs a rolling-pull loop because
+Ticket: #142 (closed 2026-12-07, released in 0.39.0; the measured result per E-line is in the ticket's closing comment). Source: an audit of a consumer that runs a rolling-pull loop because
 `MultiInstanceBuilder` has no `max_concurrency`. Plan approved 2026-12-06.
 
 ## Faults (read from source at c72f130, 0.38.0 + 13 commits)
