@@ -45,6 +45,27 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STABILIZE_CIRCUIT_BREAKER_ENABLED", "false")
 
 
+class Kept(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(record.getMessage())
+
+
+@pytest.fixture
+def logged() -> Any:
+    logger = logging.getLogger("stabilize.resilience.bulkheads")
+    kept = Kept()
+    level = logger.level
+    logger.addHandler(kept)
+    logger.setLevel(logging.INFO)
+    yield kept.lines
+    logger.removeHandler(kept)
+    logger.setLevel(level)
+
+
 def _limit(manager: TaskBulkheadManager, task_type: str) -> int:
     return int(manager.get(task_type).config.max_concurrent_calls)
 
@@ -142,29 +163,27 @@ def _wait_behind(seconds: float) -> None:
     manager.shutdown(wait=True, timeout=5)
 
 
-def test_the_wait_for_a_slot_is_recorded_and_logged(recorded: Recording, caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.INFO, logger="stabilize.resilience.bulkheads"):
-        _wait_behind(1.4)
+def test_the_wait_for_a_slot_is_recorded_and_logged(recorded: Recording, logged: list[str]) -> None:
+    _wait_behind(1.4)
     waits = [(value, tags) for name, value, tags in recorded.histograms if name == "task_bulkhead_wait_seconds"]
     assert waits, "no task_bulkhead_wait_seconds was recorded"
     assert len(waits) == 2
     assert all(tags["task_type"] == "slow" for _, tags in waits)
     assert sorted(value for value, _ in waits)[0] < 0.5
     assert 1.0 < sorted(value for value, _ in waits)[1] < 5.0
-    lines = [record.getMessage() for record in caplog.records if "waited" in record.getMessage()]
+    lines = [line for line in logged if "waited" in line]
     assert len(lines) == 1, lines
     assert "slow" in lines[0] and "stabilize_slow" in lines[0] and "limit 1" in lines[0]
 
 
-def test_a_short_wait_is_recorded_and_not_logged(recorded: Recording, caplog: pytest.LogCaptureFixture) -> None:
+def test_a_short_wait_is_recorded_and_not_logged(recorded: Recording, logged: list[str]) -> None:
     if "bulkhead_wait_seconds" not in ResilienceConfig.__dataclass_fields__:
         pytest.fail("ResilienceConfig has no bulkhead_wait_seconds")
-    with caplog.at_level(logging.INFO, logger="stabilize.resilience.bulkheads"):
-        _wait_behind(0.3)
+    _wait_behind(0.3)
     waits = [value for name, value, _ in recorded.histograms if name == "task_bulkhead_wait_seconds"]
     assert len(waits) == 2
     assert max(waits) < 1.0
-    assert [record for record in caplog.records if "waited" in record.getMessage()] == []
+    assert [line for line in logged if "waited" in line] == []
 
 
 def test_the_recording_provider_sees_a_histogram(recorded: Recording) -> None:

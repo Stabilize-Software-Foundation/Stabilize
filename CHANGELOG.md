@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.39.0] - 2026-12-06
+## [0.39.0] - 2026-12-07
 
 An audit of a consumer found that `MultiInstanceBuilder` could not limit how many instances run at
 once (#142). Reading that path in the source turned up ten more faults in how stages and tasks wait
@@ -22,7 +22,7 @@ was fixed. No schema change is needed and no message type is added, and 0.38.0 c
 - **`max_concurrency` on the four `MultiInstanceBuilder` constructors (#142).** The instances get the
   key `mi:<parent ref_id>` and that limit, and so does an instance added later by
   `add_multi_instance`. In CI, 18 instances with a limit of 6 never held more than 6 slots under two
-  processors of 8 workers each, on SQLite and on PostgreSQL, and all 18 completed in 5.0 to 7.4 s.
+  processors of 8 workers each, on SQLite and on PostgreSQL, and all 18 completed in under 10 s.
 
 - **Bulkhead limits for any task type (#142).** `STABILIZE_BULKHEAD_<TYPE>_MAX_CONCURRENT` now works
   for a task type of your own as well as the built-in ones. Task types with no bulkhead of their
@@ -59,7 +59,7 @@ was fixed. No schema change is needed and no message type is added, and 0.38.0 c
   leaves the `RunTask` messages of its task types in the queue and claims the rest. A worker that
   claimed one too many releases it with its attempt restored. With nothing saturated the claim
   statement is the 0.38.0 statement. Behind 2,000 queued `RunTask` messages of a skipped type a
-  claim took 10 to 11 ms in CI.
+  claim took 9 to 17 ms in CI, and 7 to 10 ms with nothing skipped.
 
 - **A bulkhead refusal is not a failure for the circuit breaker (#142).** A refusal passed through
   the workflow's breaker as a failed call, and two of them opened it for 30 s. A call that was not
@@ -114,31 +114,27 @@ was fixed. No schema change is needed and no message type is added, and 0.38.0 c
 
 ### Upgrade notes
 
-- **Mixed fleets and concurrency limits.** A 0.38.0 processor does not know the limit and starts a
-  stage it is given. Upgrade every processor before a workflow uses `concurrency_limit` or
-  `max_concurrency`. When a 0.38.0 worker completes a holder, the waiting stage starts at its next
-  check, which is at most 300 s later (`STABILIZE_STAGE_SLOT_RECHECK_MAX_S`). In CI it started 30 s
-  after it was parked.
-- **Circuit breaker.** With the default settings a breaker now opens when 5 of its last 10 calls
-  failed, where 0.38.0 opened it at 1 failure in 2. After the cooldown one call decides. A success
-  closes the breaker and a failure opens it for another cooldown. In 0.38.0 a call that failed
-  after the cooldown did not open the breaker again. Breaker state in PostgreSQL is
-  shared between processes, and a 0.38.0 worker applies its own rule to it. Upgrade every processor
-  that shares `MG_DATABASE_URL` before relying on the new window.
-- **Waiting for a bulkhead.** A task that cannot get a slot waits up to
-  `STABILIZE_BULKHEAD_WAIT_S` (30) in the worker and is then queued again, for as long as the
-  bulkhead stays full. `stageTimeoutMs` still bounds the stage from the moment it starts, and the
-  wait counts toward it.
-- **Bulkhead names.** A configured bulkhead name now matches a task type when both give the same
-  name once upper-cased with every character outside A-Z and 0-9 replaced by `_`. A task type
-  `fetch-page` uses the bulkhead configured for `fetch_page`, where 0.38.0 gave it the default one.
-- **Claiming.** `STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0` restores 0.38.0 claiming. A queue class
-  of your own keeps 0.38.0 claiming until it sets `skips_task_types` and accepts `skip` in
-  `poll_many`.
-- **Loops over added instances.** A workflow that detached earlier instances by hand before jumping
-  back keeps working, because the engine leaves an instance with no requisites as it is. Code that read the
-  outputs of earlier passes after the join now finds the current pass only. The earlier outputs stay
-  on the detached stages.
+- **Mixed fleets and concurrency limits.** A 0.38.0 processor does not know the limit and starts a stage
+  it is given. Upgrade every processor before a workflow uses `concurrency_limit` or `max_concurrency`.
+  When a 0.38.0 worker completes a holder, the waiting stage starts at its next check, which is at most
+  300 s later (`STABILIZE_STAGE_SLOT_RECHECK_MAX_S`). In CI it started 30 s after it was parked. -
+  **Circuit breaker.** With the default settings a breaker now opens when 5 of its last 10 calls failed,
+  where 0.38.0 opened it at 1 failure in 2. After the cooldown one call decides. A success closes the
+  breaker and a failure opens it for another cooldown. In 0.38.0 it took two calls after the cooldown to
+  decide, and the second ran even when the first had failed. Breaker state in PostgreSQL is shared
+  between processes, and a 0.38.0 worker applies its own rule to it. Upgrade every processor that shares
+  `MG_DATABASE_URL` before relying on the new window. - **Waiting for a bulkhead.** A task that cannot
+  get a slot waits up to `STABILIZE_BULKHEAD_WAIT_S` (30) in the worker and is then queued again, for as
+  long as the bulkhead stays full. `stageTimeoutMs` still bounds the stage from the moment it starts,
+  and the wait counts toward it. - **Bulkhead names.** A configured bulkhead name now matches a task
+  type when both give the same name once upper-cased with every character outside A-Z and 0-9 replaced
+  by `_`. A task type `fetch-page` uses the bulkhead configured for `fetch_page`, where 0.38.0 gave it
+  the default one. - **Claiming.** `STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0` restores 0.38.0
+  claiming. A queue class of your own keeps 0.38.0 claiming until it sets `skips_task_types` and accepts
+  `skip` in `poll_many`. - **Loops over added instances.** A workflow that detached earlier instances by
+  hand before jumping back keeps working, because the engine leaves an instance with no requisites as it
+  is. Code that read the outputs of earlier passes after the join now finds the current pass only. The
+  earlier outputs stay on the detached stages.
 
 ## [0.38.0] - 2026-11-30
 

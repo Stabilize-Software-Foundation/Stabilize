@@ -1,12 +1,12 @@
 test-id: tests/test_circuit_window.py::test_the_window_is_the_number_of_calls_the_config_names
 --- a/src/stabilize/resilience/circuits.py
 +++ b/src/stabilize/resilience/circuits.py
-@@ -223,7 +223,7 @@
+@@ -219,7 +219,7 @@
+                 # Remove oldest (first item)
+                 self._circuits.popitem(last=False)
+ 
+-            limit = WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window)
++            limit = WindowedLimit(self.config.circuit_failure_threshold, 10)
+             circuit = CircuitProtectorPolicy(
                  resource_key=task_type,
                  storage=self._storage,
-                 namespace=workflow_execution_id,
--                failure_limit=WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window),
-+                failure_limit=WindowedLimit(self.config.circuit_failure_threshold, 10),
-                 success_limit=Fraction(1, 1),
-                 cooldown=timedelta(seconds=self.config.circuit_cooldown_seconds),
-                 # Don't trip circuit on TransientErrors - they're expected retryable failures

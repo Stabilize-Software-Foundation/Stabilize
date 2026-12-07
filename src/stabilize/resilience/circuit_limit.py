@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from typing import Self
 
 WINDOW_VARIABLE = "STABILIZE_CIRCUIT_WINDOW"
 DEFAULT_WINDOW = 10
@@ -33,26 +32,21 @@ def window_from_env(environ: Mapping[str, str]) -> int:
     return window
 
 
-class WindowedLimit(Fraction):
-    """A failure rate that reports the number of calls it is measured over as its denominator.
+class WindowedLimit:
+    """A failure rate over a stated number of calls, in the form resilient-circuit reads.
 
-    resilient-circuit sizes a circuit's window by ``failure_limit.denominator``, and ``Fraction(5, 10)``
-    reports 2. An instance equals ``Fraction(failures, window)`` and reports ``failures`` and ``window``
-    unreduced, where ``failures`` is the smallest count of failures in ``window`` calls that reaches the rate.
+    resilient-circuit sizes a circuit's window by ``failure_limit.denominator`` and opens the circuit when
+    ``failure_rate >= failure_limit``. ``Fraction(5, 10)`` reports a denominator of 2. An instance reports
+    ``window`` as its denominator and orders against a number as ``failures / window``, where ``failures`` is the
+    smallest count of failures in ``window`` calls that reaches the rate. It is not a number: it supports ordering
+    against a number and equality with another instance, and it has no arithmetic.
     """
 
-    _failures: int
-    _window: int
-    _rate: Fraction
+    __slots__ = ("_failures", "_window")
 
-    def __new__(cls, rate: Fraction, window: int) -> Self:
-        require_window(window)
-        failures = math.ceil(Fraction(rate) * window)
-        limit = super().__new__(cls, failures, window)
-        limit._failures = failures
-        limit._window = window
-        limit._rate = Fraction(rate)
-        return limit
+    def __init__(self, rate: Fraction, window: int) -> None:
+        self._window = require_window(window)
+        self._failures = math.ceil(Fraction(rate) * window)
 
     @property
     def numerator(self) -> int:
@@ -62,17 +56,28 @@ class WindowedLimit(Fraction):
     def denominator(self) -> int:
         return self._window
 
+    def _value(self) -> Fraction:
+        return Fraction(self._failures, self._window)
+
+    def __lt__(self, other: Fraction | float) -> bool:
+        return self._value() < other
+
+    def __le__(self, other: Fraction | float) -> bool:
+        return self._value() <= other
+
+    def __gt__(self, other: Fraction | float) -> bool:
+        return self._value() > other
+
+    def __ge__(self, other: Fraction | float) -> bool:
+        return self._value() >= other
+
     def __eq__(self, other: object) -> bool:
-        return Fraction(self._failures, self._window) == other
+        if not isinstance(other, WindowedLimit):
+            return NotImplemented
+        return (self._failures, self._window) == (other._failures, other._window)
 
-    def __hash__(self) -> int:  # type: ignore[override]
-        return hash(Fraction(self._failures, self._window))
+    def __hash__(self) -> int:
+        return hash((self._failures, self._window))
 
-    def __reduce__(self) -> tuple[Any, ...]:
-        return (type(self), (self._rate, self._window))
-
-    def __copy__(self) -> Self:
-        return self
-
-    def __deepcopy__(self, memo: Any) -> Self:
-        return self
+    def __repr__(self) -> str:
+        return f"WindowedLimit({self._failures} of {self._window})"

@@ -1,10 +1,10 @@
 test-id: tests/test_circuit_window.py::test_a_call_that_fails_after_the_cooldown_opens_the_circuit_again
 --- a/src/stabilize/resilience/circuits.py
 +++ b/src/stabilize/resilience/circuits.py
-@@ -224,7 +224,7 @@
+@@ -225,7 +225,7 @@
                  storage=self._storage,
                  namespace=workflow_execution_id,
-                 failure_limit=WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window),
+                 failure_limit=cast("Fraction", limit),
 -                success_limit=Fraction(1, 1),
 +                success_limit=None,
                  cooldown=timedelta(seconds=self.config.circuit_cooldown_seconds),

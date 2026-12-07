@@ -161,14 +161,23 @@ def test_the_limit_a_circuit_is_built_with_keeps_its_rate_and_its_window() -> No
     circuit = WorkflowCircuitFactory(_config()).get_circuit("wf", "http")
     limit = circuit.failure_limit
     assert (limit.numerator, limit.denominator) == (5, 10), (limit.numerator, limit.denominator)
-    assert limit == Fraction(1, 2)
-    assert Fraction(1, 2) == limit
-    assert hash(limit) == hash(Fraction(1, 2))
-    assert Fraction(4, 10) < limit <= Fraction(5, 10)
-    assert float(limit) == 0.5
-    assert limit + Fraction(1, 4) == Fraction(3, 4)
-    assert copy.deepcopy(limit).denominator == 10
-    assert pickle.loads(pickle.dumps(limit)).denominator == 10
+    assert Fraction(5, 10) >= limit
+    assert not Fraction(4, 10) >= limit
+    assert Fraction(4, 10) < limit
+    assert not Fraction(5, 10) < limit
+    assert limit <= Fraction(1, 2)
+    assert not limit <= Fraction(4, 10)
+    assert limit > Fraction(4, 10)
+    assert not limit > Fraction(1, 2)
+    same = type(limit)(Fraction(1, 2), 10)
+    assert limit == same
+    assert hash(limit) == hash(same)
+    assert limit != type(limit)(Fraction(1, 2), 4)
+    assert limit != Fraction(1, 2)
+    with pytest.raises(TypeError):
+        limit + Fraction(1, 4)
+    assert copy.deepcopy(limit) == limit
+    assert pickle.loads(pickle.dumps(limit)) == limit
     assert circuit.success_limit == Fraction(1, 1)
     third = WorkflowCircuitFactory(_config(circuit_failure_threshold=Fraction(1, 3))).get_circuit("wf", "http")
     assert (third.failure_limit.numerator, third.failure_limit.denominator) == (4, 10)

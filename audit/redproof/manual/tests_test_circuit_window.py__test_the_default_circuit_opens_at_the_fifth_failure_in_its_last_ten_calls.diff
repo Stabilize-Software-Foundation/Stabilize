@@ -1,12 +1,12 @@
 test-id: tests/test_circuit_window.py::test_the_default_circuit_opens_at_the_fifth_failure_in_its_last_ten_calls
---- a/src/stabilize/resilience/circuits.py
-+++ b/src/stabilize/resilience/circuits.py
-@@ -223,7 +223,7 @@
-                 resource_key=task_type,
-                 storage=self._storage,
-                 namespace=workflow_execution_id,
--                failure_limit=WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window),
-+                failure_limit=self.config.circuit_failure_threshold,
-                 success_limit=Fraction(1, 1),
-                 cooldown=timedelta(seconds=self.config.circuit_cooldown_seconds),
-                 # Don't trip circuit on TransientErrors - they're expected retryable failures
+--- a/src/stabilize/resilience/circuit_limit.py
++++ b/src/stabilize/resilience/circuit_limit.py
+@@ -63,7 +63,7 @@
+         return self._value() < other
+ 
+     def __le__(self, other: Fraction | float) -> bool:
+-        return self._value() <= other
++        return self._value() < other
+ 
+     def __gt__(self, other: Fraction | float) -> bool:
+         return self._value() > other

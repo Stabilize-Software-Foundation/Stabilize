@@ -1,7 +1,7 @@
 test-id: tests/test_circuit_window.py::test_a_window_below_one_in_the_config_is_refused[-1]
 --- a/src/stabilize/resilience/circuit_limit.py
 +++ b/src/stabilize/resilience/circuit_limit.py
-@@ -15,7 +15,7 @@
+@@ -14,7 +14,7 @@
  
  
  def require_window(window: object, name: str = "circuit_window") -> int:

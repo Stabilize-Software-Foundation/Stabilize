@@ -1,7 +1,7 @@
 test-id: tests/test_circuit_window.py::test_a_window_below_one_in_the_environment_is_refused_by_name[ten]
 --- a/src/stabilize/resilience/circuit_limit.py
 +++ b/src/stabilize/resilience/circuit_limit.py
-@@ -28,7 +28,7 @@
+@@ -27,7 +27,7 @@
          window = int(raw)
      except ValueError:
          window = 0

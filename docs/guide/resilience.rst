@@ -212,8 +212,8 @@ PostgreSQL database, and is kept per process otherwise.
 
    Before 0.39.0 the window followed the reduced fraction. The default 5/10 was
    read as 1/2. A breaker opened at one failure in the last two calls. After
-   the cooldown it took two calls to decide, and a first call that failed did not
-   open it again.
+   the cooldown it took two calls to decide, and the second ran even when the first
+   had failed.
 
 Bulkheads
 ---------

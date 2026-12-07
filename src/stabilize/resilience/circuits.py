@@ -13,7 +13,7 @@ import threading
 from collections import OrderedDict
 from datetime import timedelta
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from resilient_circuit import CircuitProtectorPolicy
 from resilient_circuit.storage import CircuitBreakerStorage, InMemoryStorage
@@ -219,11 +219,12 @@ class WorkflowCircuitFactory:
                 # Remove oldest (first item)
                 self._circuits.popitem(last=False)
 
+            limit = WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window)
             circuit = CircuitProtectorPolicy(
                 resource_key=task_type,
                 storage=self._storage,
                 namespace=workflow_execution_id,
-                failure_limit=WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window),
+                failure_limit=cast("Fraction", limit),
                 success_limit=Fraction(1, 1),
                 cooldown=timedelta(seconds=self.config.circuit_cooldown_seconds),
                 # Don't trip circuit on TransientErrors - they're expected retryable failures

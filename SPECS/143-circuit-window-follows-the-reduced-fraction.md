@@ -39,14 +39,18 @@ SOLUTION DOMAINS
   concept; stabilize passes configuration.
 
 ALTERNATIVES
-- How the window reaches resilient-circuit: a `Fraction` subclass that equals failures/window and reports that
-  pair unreduced [CHOSEN: resilient-circuit documents that the denominator sizes the window; the object is a
-  true Fraction in value, so comparison and arithmetic through either the public pair or the private one
-  agree; needs no release of another package; `tests/test_circuit_window.py` drives the real library on
-  Python 3.11 and 3.14] vs a window parameter in resilient-circuit [REJECTED for 0.39.0: another repository
-  and another release to wait for; the finding goes to its agent with the 0.39.0 mail] vs counting the window
-  in stabilize and giving the library 1/1 [REJECTED: re-implements the house tool's window] vs keeping the
-  behaviour and documenting it [REJECTED: a known fault in a release].
+- How the window reaches resilient-circuit: an object that reports the window as its `denominator` and
+  orders against a rate as failures/window, with no arithmetic [CHOSEN: resilient-circuit reads the limit in
+  two ways only, `failure_limit.denominator` for the window and `failure_rate >= failure_limit`; an
+  operation it does not offer raises TypeError on every Python version; needs no release of another package;
+  `tests/test_circuit_window.py` drives the real library on Python 3.11 and 3.14] vs a `Fraction` subclass
+  that reports the pair unreduced [REJECTED after pipeline 8722, job 43474: on Python 3.11 `Fraction`
+  arithmetic reads the public numerator and denominator and assumes they are reduced, so `limit + 1/4`
+  returned an unnormalised 15/20 that does not equal 3/4; 3.14 reads the private pair and was right] vs a
+  window parameter in resilient-circuit [REJECTED for 0.39.0: another repository and another release to wait
+  for; the finding goes to its agent with the 0.39.0 mail] vs counting the window in stabilize and giving
+  the library 1/1 [REJECTED: re-implements the house tool's window] vs keeping the behaviour and documenting
+  it [REJECTED: a known fault in a release].
 - Default window: 10, as the default `Fraction(5, 10)` and its docstring state [CHOSEN] vs 2, as 0.38.0
   behaves [REJECTED: one failure after one success stops a task type in that workflow for 30 s, and each
   delivery during the cooldown spends an attempt].
