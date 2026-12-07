@@ -1,0 +1,12 @@
+test-id: tests/test_circuit_window.py::test_a_rate_that_is_not_a_whole_number_of_the_window_opens_at_the_next_whole_failure
+--- a/src/stabilize/resilience/circuit_limit.py
++++ b/src/stabilize/resilience/circuit_limit.py
+@@ -46,7 +46,7 @@
+ 
+     def __init__(self, rate: Fraction, window: int) -> None:
+         self._window = require_window(window)
+-        self._failures = math.ceil(Fraction(rate) * window)
++        self._failures = math.floor(Fraction(rate) * window)
+ 
+     @property
+     def numerator(self) -> int:

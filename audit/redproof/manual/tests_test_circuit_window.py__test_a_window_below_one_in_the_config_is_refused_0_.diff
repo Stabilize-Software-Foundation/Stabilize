@@ -1,0 +1,12 @@
+test-id: tests/test_circuit_window.py::test_a_window_below_one_in_the_config_is_refused[0]
+--- a/src/stabilize/resilience/circuit_limit.py
++++ b/src/stabilize/resilience/circuit_limit.py
+@@ -14,7 +14,7 @@
+ 
+ 
+ def require_window(window: object, name: str = "circuit_window") -> int:
+-    if isinstance(window, bool) or not isinstance(window, int) or window < 1:
++    if False:
+         raise ValueError(f"{name} must be an integer of 1 or more, got {window!r}")
+     return window
+ 

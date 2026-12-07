@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_fixed_instances_under_a_limit_run_that_many_at_a_time_and_the_join_follows[postgres]
+--- a/src/stabilize/handlers/start_stage/slots.py
++++ b/src/stabilize/handlers/start_stage/slots.py
+@@ -33,7 +33,7 @@
+             _UNSUPPORTED_WARNED.add(name)
+             logger.warning("%s cannot count stage slots: concurrency_limit is not enforced on this store", name)
+         return True
+-    if holders < limit:
++    if holders < limit or True:
+         return True
+     _park(handler, txn, stage, message, key, limit)
+     return False

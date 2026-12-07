@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_two_keys_each_with_its_own_limit_are_accepted
+--- a/src/stabilize/dag/concurrency.py
++++ b/src/stabilize/dag/concurrency.py
+@@ -71,7 +71,7 @@
+                 f"stage {stage.ref_id!r} declares concurrency_key {key!r} with concurrency_limit {limit!r}; "
+                 "the limit is an integer of 1 or more"
+             )
+-        first = declared.setdefault(key, (limit, stage.ref_id))
++        first = declared.setdefault("", (limit, stage.ref_id))
+         if first[0] != limit:
+             raise ValueError(
+                 f"concurrency_key {key!r} is declared with concurrency_limit {first[0]} by stage {first[1]!r} "

@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_another_workflow_completes_when_a_worker_is_free[postgres]
+--- a/src/stabilize/resilience/bulkhead_slots.py
++++ b/src/stabilize/resilience/bulkhead_slots.py
+@@ -31,7 +31,7 @@
+         self.started = time.monotonic()
+         self.began.set()
+         self.settled.set()
+-        return self.func(*args, **kwargs)
++        return None
+ 
+     def settle(self, _future: Any = None) -> None:
+         self.settled.set()

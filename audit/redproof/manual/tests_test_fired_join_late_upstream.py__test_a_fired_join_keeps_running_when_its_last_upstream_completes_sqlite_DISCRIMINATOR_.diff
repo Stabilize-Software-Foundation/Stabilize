@@ -1,0 +1,12 @@
+test-id: tests/test_fired_join_late_upstream.py::test_a_fired_join_keeps_running_when_its_last_upstream_completes[sqlite-DISCRIMINATOR]
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -72,7 +72,7 @@
+ 
+         def on_stage(stage: StageExecution) -> None:
+             try:
+-                if stage.status != WorkflowStatus.NOT_STARTED:
++                if False and stage.status != WorkflowStatus.NOT_STARTED:
+                     self._start_if_ready(stage, message)
+                     return
+ 

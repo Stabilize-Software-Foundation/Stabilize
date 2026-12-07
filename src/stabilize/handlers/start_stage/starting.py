@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from stabilize.dag.concurrency import WAITING
 from stabilize.dag.deferred_choice import ON_START, claim_mode
 from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, multi_merge_candidates
 from stabilize.errors import ConcurrencyError
@@ -12,6 +13,7 @@ from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.start_stage.conditions import StartStageConditionsMixin
 from stabilize.handlers.start_stage.orchestration import StartStageOrchestrationMixin
 from stabilize.handlers.start_stage.planner import StartStagePlannerMixin
+from stabilize.handlers.start_stage.slots import admit, leave_slot_queue
 from stabilize.models.stage import JoinType
 from stabilize.models.stage.stage import CLAIM_MESSAGE
 from stabilize.models.status import WorkflowStatus
@@ -54,6 +56,22 @@ class StartStageStarting(
         if self.repository.is_message_processed(claim):
             return False
         return claim not in self.queue.live_delivery_keys([claim])
+
+    def _requeue_for_mutex(self, stage: StageExecution, message: StartStage) -> None:
+        retry_count = getattr(message, "retry_count", 0) or 0
+        new_message = StartStage(
+            execution_type=message.execution_type,
+            execution_id=message.execution_id,
+            stage_id=message.stage_id,
+            retry_count=retry_count + 1,
+        )
+        try:
+            with self.repository.transaction(self.queue) as txn:
+                leave_slot_queue(txn, stage)
+                self.mark_in(txn, message, "StartStage")
+                txn.push_message(new_message, self.retry_delay.total_seconds())
+        except ConcurrencyError:
+            self.push_marked(message, "StartStage", (new_message, self.retry_delay))
 
     def _start_if_ready(
         self,
@@ -111,6 +129,17 @@ class StartStageStarting(
                     )
                 return
 
+        if stage.execution.status.is_complete:
+            logger.info(
+                "Not starting stage %s (%s): workflow %s is %s",
+                stage.name,
+                stage.id,
+                message.execution_id,
+                stage.execution.status.name,
+            )
+            self.push_marked(message, "StartStage")
+            return
+
         # Check if should skip - use transaction for atomicity
         if self._should_skip(stage):
             logger.info("Skipping optional stage %s", stage.name)
@@ -156,14 +185,7 @@ class StartStageStarting(
                 stage.name,
                 stage.mutex_key,
             )
-            retry_count = getattr(message, "retry_count", 0) or 0
-            new_message = StartStage(
-                execution_type=message.execution_type,
-                execution_id=message.execution_id,
-                stage_id=message.stage_id,
-                retry_count=retry_count + 1,
-            )
-            self.push_marked(message, "StartStage", (new_message, self.retry_delay))
+            self._requeue_for_mutex(stage, message)
             return
 
         # WCP-16: Deferred choice - check if a sibling already claimed this group
@@ -232,23 +254,30 @@ class StartStageStarting(
             if message.message_id is not None:
                 stage.context[CLAIM_MESSAGE] = message.message_id
 
+        parked = False
         try:
             with self.repository.transaction(self.queue) as txn:
+                parked = claim_expected_phase == "NOT_STARTED" and not admit(self, txn, stage, message)
                 # WCP-17/39/40 + WCP-16: the read-then-check fast paths above
                 # (_is_mutex_blocked / _is_deferred_choice_claimed) cannot
                 # serialize two DIFFERENT sibling stages racing past them —
                 # each sibling's per-row CAS succeeds on its own row. Mutual
                 # exclusion is enforced here, inside the claim transaction,
                 # via a unique (execution_id, claim_key) row.
-                if stage.mutex_key and not txn.acquire_claim(
-                    message.execution_id,
-                    f"mutex:{stage.mutex_key}",
-                    stage.id,
-                    steal_if_owner_terminal=True,
+                if (
+                    not parked
+                    and stage.mutex_key
+                    and not txn.acquire_claim(
+                        message.execution_id,
+                        f"mutex:{stage.mutex_key}",
+                        stage.id,
+                        steal_if_owner_terminal=True,
+                    )
                 ):
                     raise _ClaimBlockedError("mutex")
                 if (
-                    stage.deferred_choice_group
+                    not parked
+                    and stage.deferred_choice_group
                     and claim_mode(stage) == ON_START
                     and not txn.acquire_claim(
                         message.execution_id,
@@ -257,7 +286,9 @@ class StartStageStarting(
                     )
                 ):
                     raise _ClaimBlockedError("choice")
-                txn.store_stage(stage, expected_phase=claim_expected_phase)
+                if not parked:
+                    stage.context.pop(WAITING, None)
+                    txn.store_stage(stage, expected_phase=claim_expected_phase)
         except _ClaimBlockedError as blocked:
             # The claim transaction rolled back: this stage did not start.
             stage.status = WorkflowStatus.NOT_STARTED
@@ -270,20 +301,7 @@ class StartStageStarting(
                     stage.name,
                     stage.mutex_key,
                 )
-                retry_count = getattr(message, "retry_count", 0) or 0
-                self.push_marked(
-                    message,
-                    "StartStage",
-                    (
-                        StartStage(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                            stage_id=message.stage_id,
-                            retry_count=retry_count + 1,
-                        ),
-                        self.retry_delay,
-                    ),
-                )
+                self._requeue_for_mutex(stage, message)
             else:
                 # Deferred choice already decided - cancel this branch.
                 logger.info(
@@ -315,6 +333,8 @@ class StartStageStarting(
                 "Ignoring duplicate StartStage for %s (concurrent claim)",
                 stage.name,
             )
+            return
+        if parked:
             return
 
         # WCP-9/28/29: Discriminator - mark as fired after claiming

@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_the_default_bulkhead_takes_its_limit_from_the_config
+--- a/src/stabilize/resilience/bulkheads.py
++++ b/src/stabilize/resilience/bulkheads.py
+@@ -92,7 +92,7 @@
+                 "Created bulkhead for task type %r with max_concurrent=%s", task_type, bulkhead_config.max_concurrent
+             )
+ 
+-        self._default_bulkhead = _bulkhead(DEFAULT_NAME, config.default_bulkhead)
++        self._default_bulkhead = _bulkhead(DEFAULT_NAME, type(config.default_bulkhead)())
+ 
+     def get(self, task_type: str) -> BulkheadThreading:
+         """Get the bulkhead for a task type.

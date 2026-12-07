@@ -31,6 +31,16 @@ The public API of stabilize, as of 0.34.0, is:
 * from 0.38.0, the ``wake_after`` and ``wake_signal`` arguments of ``TaskResult.suspend``,
   ``stabilize.stages.builder.TimerStageBuilder`` and the stage type ``timer``, and
   ``TaskLeaseManager.close`` and ``TaskLeaseManager.renew``;
+* from 0.39.0, ``StageExecution.concurrency_key`` and ``concurrency_limit``, the ``max_concurrency``
+  argument of the four ``MultiInstanceBuilder`` constructors, ``ResilienceConfig.default_bulkhead``,
+  ``bulkhead_wait_seconds`` and ``circuit_window``, ``stabilize.errors.BulkheadCapacityError``, the
+  ``skip`` argument of ``Queue.poll_many`` and the class attribute ``Queue.skips_task_types``,
+  ``QueueProcessorConfig.bulkhead_aware_claim``, ``HandlerConfig.stage_slot_recheck_max_seconds``, the
+  metric ``task_bulkhead_wait_seconds``, and the environment variables
+  ``STABILIZE_BULKHEAD_<TYPE>_MAX_CONCURRENT`` for any task type,
+  ``STABILIZE_BULKHEAD_DEFAULT_MAX_CONCURRENT``, ``STABILIZE_BULKHEAD_WAIT_S``,
+  ``STABILIZE_CIRCUIT_WINDOW``, ``STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM`` and
+  ``STABILIZE_STAGE_SLOT_RECHECK_MAX_S``;
 * tenancy mode, the ``stabilize_tenant`` column, ``Workflow.tenant``,
   ``stabilize.current_tenant()`` and the ``tenant`` argument of every store,
   queue and event store;
@@ -72,8 +82,8 @@ stabilize follows Semantic Versioning 2.0.0 from 1.0.0:
 Deprecated in 0.34.0, removed in 2.0.0:
 
 * ``MultiInstanceBuilder.create_fixed(cancel_remaining=True)`` and
-  ``create_from_collection(cancel_remaining=True)``, refused because the
-  instances past the threshold are already running when it is reached;
+  ``create_from_collection(cancel_remaining=True)``, refused because the engine
+  cannot stop an instance that is already running when the threshold is reached;
 * ``WorkflowRecovery(batch_size=...)``, accepted and ignored because recovery
   pages its candidates itself;
 * ``Orchestrator.get_instance()``, refused in tenancy mode;

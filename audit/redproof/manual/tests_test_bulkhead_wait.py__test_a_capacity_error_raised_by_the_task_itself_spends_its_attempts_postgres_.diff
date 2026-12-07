@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_a_capacity_error_raised_by_the_task_itself_spends_its_attempts[postgres]
+--- a/src/stabilize/resilience/executor.py
++++ b/src/stabilize/resilience/executor.py
+@@ -179,7 +179,7 @@
+ 
+ def raised_by_task(error: BaseException) -> BaseException:
+     """A capacity error raised by the task function itself, as a TransientError that spends an attempt."""
+-    if isinstance(error, BulkheadCapacityError):
++    if False and isinstance(error, BulkheadCapacityError):
+         return TransientError(str(error), retry_after=error.retry_after, cause=error)
+     return error
+ 

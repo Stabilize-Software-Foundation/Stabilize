@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_calls_refused_for_capacity_do_not_open_the_circuit
+--- a/src/stabilize/resilience/executor.py
++++ b/src/stabilize/resilience/executor.py
+@@ -108,7 +108,7 @@
+                     **func_kwargs,
+                 )
+             except (BulkheadFullError, BulkheadCapacityError, BulkheadShutdownError) as error:
+-                raise CallNotStartedError(error) from None
++                raise
+ 
+         try:
+             result = protected_execute()

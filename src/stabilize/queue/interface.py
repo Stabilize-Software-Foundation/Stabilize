@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Hashable
+    from collections.abc import Callable, Collection, Hashable
     from datetime import timedelta
 
     from stabilize.queue.messages import Message
@@ -74,8 +74,13 @@ class Queue(ABC):
             The message or None
         """
 
-    def poll_many(self, limit: int) -> list[Message]:
-        """Claim up to *limit* deliverable messages; each one must be acknowledged, rescheduled or released."""
+    skips_task_types = False
+
+    def poll_many(self, limit: int, skip: Collection[str] | None = None) -> list[Message]:
+        """Claim up to *limit* deliverable messages; each one must be acknowledged, rescheduled or released.
+
+        A queue whose class sets ``skips_task_types`` leaves every RunTask of a task type in *skip* unclaimed.
+        """
         polled: list[Message] = []
         while len(polled) < limit:
             message = self.poll_one()

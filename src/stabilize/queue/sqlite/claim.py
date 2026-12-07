@@ -14,7 +14,7 @@ from stabilize.queue.sqlite.serialization import serialize_message
 
 if TYPE_CHECKING:
     import sqlite3
-    from collections.abc import Hashable
+    from collections.abc import Collection, Hashable
     from datetime import timedelta
 
     from stabilize.queue.messages import Message
@@ -34,12 +34,25 @@ def lock_for(duration: timedelta) -> str:
     return f"{duration.total_seconds():+.3f} seconds"
 
 
+def skip_clause(skip: Collection[str] | None, params: dict[str, Any]) -> str:
+    """The predicate that leaves RunTasks of the task types in *skip* unclaimed; their names go into *params*."""
+    if not skip:
+        return ""
+    names = []
+    for index, task_type in enumerate(sorted(skip)):
+        params[f"skip{index}"] = task_type
+        names.append(f":skip{index}")
+    listed = ", ".join(names)
+    return f" AND NOT (message_type = 'RunTask' AND json_extract(payload, '$.task_type') IN ({listed}))"
+
+
 def sqlite_wake_key(manager: Any, connection_string: str, table_name: str, tenant: str) -> Hashable:
     return ("sqlite", manager._parse_sqlite_path(connection_string), table_name, tenant)
 
 
 class SqliteClaimMixin:
     counts_deliveries = True
+    skips_task_types = True
 
     table_name: str
     tenant: str
@@ -67,16 +80,25 @@ class SqliteClaimMixin:
         polled = self.poll_many(1)
         return polled[0] if polled else None
 
-    def poll_many(self, limit: int) -> list[Message]:
+    def poll_many(self, limit: int, skip: Collection[str] | None = None) -> list[Message]:
         """Claim up to *limit* deliverable messages in one commit, oldest first.
 
         A candidate another consumer claimed between the read and the update is left to it, and so is one
         whose lock was extended in between. A lock runs lock_duration from the time the update executes.
+        No RunTask of a task type in *skip* is claimed.
         """
         if limit <= 0:
             return []
         conn = self._get_connection()
         now = datetime.now(UTC)
+        params: dict[str, Any] = {
+            "max_attempts": self.max_attempts,
+            "now": now.isoformat(),
+            "tenant": self.tenant,
+            "budget_days": self._budget_days(),
+            "limit": int(limit),
+        }
+        skipped = skip_clause(skip, params)
         candidates = conn.execute(
             f"""
             SELECT id, message_type, payload, attempts, version, store_retries
@@ -84,17 +106,11 @@ class SqliteClaimMixin:
             WHERE julianday(deliver_at) <= julianday(:now)
             AND stabilize_tenant = :tenant
             AND (locked_until IS NULL OR julianday(locked_until) < julianday(:now))
-            AND {DELIVERABLE}
+            AND {DELIVERABLE}{skipped}
             ORDER BY deliver_at
             LIMIT :limit
             """,
-            {
-                "max_attempts": self.max_attempts,
-                "now": now.isoformat(),
-                "tenant": self.tenant,
-                "budget_days": self._budget_days(),
-                "limit": int(limit),
-            },
+            params,
         ).fetchall()
         if not candidates:
             return []

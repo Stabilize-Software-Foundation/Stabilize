@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from stabilize.dag.concurrency import KEY, LIMIT, instance_group, require_max_concurrency
 from stabilize.models.multi_instance import MultiInstanceConfig
 from stabilize.models.stage import JoinType, StageExecution
 
@@ -47,6 +48,7 @@ class MultiInstanceBuilder:
         join_threshold: int = 0,
         cancel_remaining: bool = False,
         instance_contexts: list[dict[str, Any]] | None = None,
+        max_concurrency: int = 0,
     ) -> list[StageExecution]:
         """Create N fixed instances with optional synchronization (WCP-12/13).
 
@@ -59,19 +61,21 @@ class MultiInstanceBuilder:
             join_threshold: N-of-M threshold (0 = all must complete)
             cancel_remaining: Deprecated and refused; True raises NotImplementedError. Removed in 2.0.
             instance_contexts: Per-instance context overrides
+            max_concurrency: How many instances hold a slot at once (0 = no limit)
 
         Returns:
             List of created stages (instances + optional join stage)
         """
+        require_max_concurrency(max_concurrency)
         if cancel_remaining:
             raise NotImplementedError(
                 "cancel_remaining is not implemented and cannot be honoured by this "
-                "engine: every instance of a fixed multi-instance stage is dispatched "
-                "when the parent completes, so by the time an N-of-M threshold is "
-                "reached the remaining instances are already RUNNING and there is no "
-                "cancellation channel into a running task. Measured at count=5 and "
-                "count=20: all remaining instances read RUNNING when the threshold "
-                "fires. Remove the argument, or track stabilize issue 35."
+                "engine: there is no cancellation channel into a running task. Without "
+                "max_concurrency every instance is dispatched when the parent completes, "
+                "so the remaining instances are RUNNING when an N-of-M threshold is reached "
+                "(measured at count=5 and count=20). With max_concurrency the instances "
+                "holding a slot are RUNNING and only those still waiting for one could be "
+                "stopped. Remove the argument, or track stabilize issue 35."
             )
 
         if not instance_type:
@@ -85,6 +89,7 @@ class MultiInstanceBuilder:
             sync_on_complete=sync_on_complete,
             join_threshold=join_threshold,
             cancel_remaining=cancel_remaining,
+            max_concurrency=max_concurrency,
         )
 
         # Create instance stages
@@ -99,6 +104,9 @@ class MultiInstanceBuilder:
             }
             if instance_contexts and i < len(instance_contexts):
                 ctx.update(instance_contexts[i])
+            if max_concurrency > 0:
+                ctx[KEY] = instance_group(parent_stage.ref_id)
+                ctx[LIMIT] = max_concurrency
 
             instance = StageExecution.create(
                 type=instance_type,
@@ -137,6 +145,7 @@ class MultiInstanceBuilder:
         sync_on_complete: bool = True,
         join_threshold: int = 0,
         cancel_remaining: bool = False,
+        max_concurrency: int = 0,
     ) -> list[StageExecution]:
         """Create instances with count from context (WCP-14).
 
@@ -150,24 +159,17 @@ class MultiInstanceBuilder:
             sync_on_complete: Whether to synchronize
             join_threshold: N-of-M threshold
             cancel_remaining: Deprecated and refused; True raises NotImplementedError. Removed in 2.0.
+            max_concurrency: How many instances hold a slot at once (0 = no limit)
 
         Returns:
             List of created stages
         """
+        require_max_concurrency(max_concurrency)
         count = int(parent_stage.context.get(count_key, 0))
         if count <= 0:
             return []
 
-        # Set MI config with context reference
-        parent_stage.mi_config = MultiInstanceConfig(
-            count=count,
-            count_from_context=count_key,
-            sync_on_complete=sync_on_complete,
-            join_threshold=join_threshold,
-            cancel_remaining=cancel_remaining,
-        )
-
-        return MultiInstanceBuilder.create_fixed(
+        stages = MultiInstanceBuilder.create_fixed(
             parent_stage=parent_stage,
             count=count,
             instance_type=instance_type,
@@ -175,7 +177,11 @@ class MultiInstanceBuilder:
             sync_on_complete=sync_on_complete,
             join_threshold=join_threshold,
             cancel_remaining=cancel_remaining,
+            max_concurrency=max_concurrency,
         )
+        if parent_stage.mi_config is not None:
+            parent_stage.mi_config.count_from_context = count_key
+        return stages
 
     @staticmethod
     def create_from_collection(
@@ -185,6 +191,7 @@ class MultiInstanceBuilder:
         instance_name_prefix: str = "Instance",
         sync_on_complete: bool = True,
         item_context_key: str = "item",
+        max_concurrency: int = 0,
     ) -> list[StageExecution]:
         """Create one instance per item in a context collection (WCP-14 variant).
 
@@ -195,30 +202,30 @@ class MultiInstanceBuilder:
             instance_name_prefix: Prefix for instance stage names
             sync_on_complete: Whether to synchronize
             item_context_key: Context key to set the item on each instance
+            max_concurrency: How many instances hold a slot at once (0 = no limit)
 
         Returns:
             List of created stages
         """
+        require_max_concurrency(max_concurrency)
         collection = parent_stage.context.get(collection_key, [])
         if not isinstance(collection, list) or not collection:
             return []
 
         instance_contexts = [{item_context_key: item} for item in collection]
 
-        parent_stage.mi_config = MultiInstanceConfig(
-            count=len(collection),
-            collection_from_context=collection_key,
-            sync_on_complete=sync_on_complete,
-        )
-
-        return MultiInstanceBuilder.create_fixed(
+        stages = MultiInstanceBuilder.create_fixed(
             parent_stage=parent_stage,
             count=len(collection),
             instance_type=instance_type,
             instance_name_prefix=instance_name_prefix,
             sync_on_complete=sync_on_complete,
             instance_contexts=instance_contexts,
+            max_concurrency=max_concurrency,
         )
+        if parent_stage.mi_config is not None:
+            parent_stage.mi_config.collection_from_context = collection_key
+        return stages
 
     @staticmethod
     def create_dynamic(
@@ -226,24 +233,28 @@ class MultiInstanceBuilder:
         instance_type: str = "",
         instance_name_prefix: str = "Instance",
         initial_count: int = 0,
+        max_concurrency: int = 0,
     ) -> list[StageExecution]:
         """Create a dynamic MI setup (WCP-15).
 
         Instances can be added while the parent runs, with Orchestrator.add_multi_instance
-        or an AddMultiInstance message. An added instance starts at once. An initial
-        instance starts when the parent completes.
+        or an AddMultiInstance message. An added instance starts at once, or when a slot
+        is free where max_concurrency is set. An initial instance starts when the parent
+        completes.
 
         Args:
             parent_stage: The MI parent stage
             instance_type: Type for instance stages
             instance_name_prefix: Prefix for instance stage names
             initial_count: Optional initial instances to create
+            max_concurrency: How many instances, initial and added, hold a slot at once (0 = no limit)
 
         Returns:
             The initial instances followed by the join stage ``<parent ref_id>_mi_join``.
             The join requires the parent, every initial instance and every instance
             added later; a stage that must wait for all of them requires the join.
         """
+        require_max_concurrency(max_concurrency)
         kind = instance_type or parent_stage.type
         require_instance_builder(kind, parent_stage.ref_id)
         stages: list[StageExecution] = []
@@ -254,12 +265,14 @@ class MultiInstanceBuilder:
                 instance_type=kind,
                 instance_name_prefix=instance_name_prefix,
                 sync_on_complete=False,
+                max_concurrency=max_concurrency,
             )
         parent_stage.mi_config = MultiInstanceConfig(
             count=initial_count,
             allow_dynamic=True,
             sync_on_complete=True,
             instance_type=kind,
+            max_concurrency=max_concurrency,
         )
         parent_stage.context["_mi_instance_count"] = initial_count
         stages.append(

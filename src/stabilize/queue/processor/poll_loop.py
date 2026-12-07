@@ -8,6 +8,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from stabilize.persistence.tenancy import TenancyModeChanged
+from stabilize.queue.processor.bulkhead_claim import saturated_types
 
 if TYPE_CHECKING:
     from stabilize.queue import Queue
@@ -64,7 +65,9 @@ def offers(queue: Any, name: str) -> bool:
     return callable(getattr(type(queue), name, None))
 
 
-def poll_many(queue: Any, limit: int) -> list[Message]:
+def poll_many(queue: Any, limit: int, skip: frozenset[str] | None = None) -> list[Message]:
+    if skip:
+        return list(queue.poll_many(limit, skip=skip))
     if offers(queue, "poll_many"):
         return list(queue.poll_many(limit))
     polled: list[Message] = []
@@ -86,6 +89,9 @@ def release(queue: Any, message: Message) -> None:
 
 
 class PollLoopMixin:
+    _task_bulkheads: Any = None
+    _held_types: frozenset[str] = frozenset()
+
     queue: Queue
     config: Any
     _lock: threading.Lock
@@ -126,7 +132,7 @@ class PollLoopMixin:
         polled: list[Message] = []
         hand_back = False
         try:
-            polled = poll_many(self.queue, free)
+            polled = poll_many(self.queue, free, saturated_types(self))
         finally:
             with self._lock:
                 self._active_count -= free - len(polled)

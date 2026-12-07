@@ -1,0 +1,12 @@
+test-id: tests/test_circuit_window.py::test_the_default_circuit_stays_closed_until_ten_calls_are_recorded
+--- a/src/stabilize/resilience/circuits.py
++++ b/src/stabilize/resilience/circuits.py
+@@ -219,7 +219,7 @@
+                 # Remove oldest (first item)
+                 self._circuits.popitem(last=False)
+ 
+-            limit = WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window)
++            limit = self.config.circuit_failure_threshold
+             circuit = CircuitProtectorPolicy(
+                 resource_key=task_type,
+                 storage=self._storage,

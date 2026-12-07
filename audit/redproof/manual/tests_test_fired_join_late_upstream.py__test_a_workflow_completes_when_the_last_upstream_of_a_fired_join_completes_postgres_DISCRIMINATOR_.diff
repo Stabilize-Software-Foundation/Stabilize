@@ -1,0 +1,11 @@
+test-id: tests/test_fired_join_late_upstream.py::test_a_workflow_completes_when_the_last_upstream_of_a_fired_join_completes[postgres-DISCRIMINATOR]
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -73,7 +73,6 @@
+         def on_stage(stage: StageExecution) -> None:
+             try:
+                 if stage.status != WorkflowStatus.NOT_STARTED:
+-                    self._start_if_ready(stage, message)
+                     return
+ 
+                 # Get upstream stages from repository (returns empty list if none)

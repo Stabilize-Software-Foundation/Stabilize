@@ -352,3 +352,35 @@ The postgres leg cannot go red through falsify_tests.sh, because conftest applie
 migrations; its red is the run above and the manual proof that removes the execution_id index.
 probe_purge_scales.py takes its migrations from the installed package, so it is red on 0.33.0 on both
 backends (falsify job).
+
+## 0.39.0 (#142 to #145) — red observed on published 0.38.0, CI falsify job 43438 (pipeline 8720)
+
+All 3 probes and all 52 tests listed in `expect/0.38.0.probes` and `expect/0.38.0.tests` went red on
+0.38.0 from PyPI for their stated marker, each with its control green.
+
+- probe_stage_concurrency.py (#142): `[FAIL] sqlite A block: holding a slot per round=[11, 18, 17],
+  executing together=[14, 18, 16] (want <= 6)`; postgres `[18, 18, 18]`. Control `sqlite CONTROL` green.
+- probe_bulkhead_backpressure.py (#142): `[FAIL] sqlite A a task that waited for a bulkhead slot keeps
+  its timeout: {'a': 'TERMINAL', 'b': 'SUCCEEDED'}`; B `workflow TERMINAL after 0 execution(s) and 10
+  deliveries of its RunTask`; C `the other workflow did not complete while a blocked task was executing`.
+- probe_loop_dynamic_instances.py (#144): `[FAIL] sqlite A instances of earlier passes do not run
+  again: instance executions per pass=[6, 12, 18, 24], 60 in all, at most 4 of one instance`; the same
+  on postgres. Control `sqlite CONTROL` (instances built with the workflow) green.
+
+Red on the branch before each fix commit, same markers: pipeline 8716 (P1, P2), 8717 (P3 to P5),
+8720 job 43436 (#143, #144, #145: 35 failed, 3540 passed, the 35 all in test_circuit_window.py,
+test_loop_dynamic_instances.py and test_fired_join_late_upstream.py).
+
+A first red that was red for another reason, not counted: the capacity test on 0.38.0 printed
+`ended RUNNING after 0 executions and 3 deliveries` in pipeline 8718, because two refusals opened the
+circuit there. Its marker was corrected, and a second test with a circuit that cannot fill pins
+`TERMINAL after 0 executions`.
+
+Never observed red: probe_stage_slots_fleet.py (blocks C, D, E and I). It cannot run on 0.38.0,
+which has no slots, and no run of it has failed. The re-check it measures is red-proofed in the suite
+instead, by the mutant `no_recheck` against
+`tests/test_stage_slots_exits.py::test_a_waiting_stage_starts_at_its_recheck_when_no_wake_reaches_it`
+and `wake_off` against the wake tests, in `audit/redproof/manual/`. Blocks G and H of
+probe_stage_concurrency.py fail on 0.38.0 with a TypeError (`max_concurrency` is unknown there), which
+is not their stated reason and is not counted. Block H was red on the branch for its stated reason in
+pipelines 8718 and 8720 (`workflow RUNNING` with every instance SUCCEEDED), which is #145.

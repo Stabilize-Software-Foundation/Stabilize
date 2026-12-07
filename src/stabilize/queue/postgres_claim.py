@@ -12,7 +12,7 @@ from stabilize.queue.messages import get_message_type_name
 from stabilize.queue.postgres_lookups import DELIVERABLE
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable
+    from collections.abc import Collection, Hashable
     from contextlib import AbstractContextManager
     from datetime import timedelta
 
@@ -28,10 +28,12 @@ CLAIM_SQL = (
     "WHERE deliver_at <= NOW() AND stabilize_tenant = %(tenant)s "
     "AND (locked_until IS NULL OR locked_until < NOW()) "
     f"AND {DELIVERABLE} "
-    "ORDER BY deliver_at LIMIT %(limit)s FOR UPDATE SKIP LOCKED)) "
+    "{skip}ORDER BY deliver_at LIMIT %(limit)s FOR UPDATE SKIP LOCKED)) "
     "RETURNING id, message_type, payload::text AS payload, attempts, store_retries, deliver_at, "
     "EXTRACT(EPOCH FROM (NOW() - deliver_at)) AS ready_for"
 )
+
+SKIP_SQL = "AND NOT (message_type = 'RunTask' AND payload ->> 'task_type' = ANY(%(skip)s)) "
 
 CLAIMED_PUSH_SQL = (
     "INSERT INTO {table} "
@@ -60,6 +62,7 @@ HAS_LOCKED_BY_SQL = (
 
 class PostgresClaimMixin:
     counts_deliveries = True
+    skips_task_types = True
     worker_id: str | None = None
 
     table_name: str
@@ -92,24 +95,32 @@ class PostgresClaimMixin:
         polled = self.poll_many(1)
         return polled[0] if polled else None
 
-    def poll_many(self, limit: int) -> list[Message]:
-        """Claim up to *limit* deliverable messages in one statement, oldest first."""
+    def poll_many(self, limit: int, skip: Collection[str] | None = None) -> list[Message]:
+        """Claim up to *limit* deliverable messages in one statement, oldest first.
+
+        No RunTask of a task type in *skip* is claimed.
+        """
         if limit <= 0:
             return []
+        params: dict[str, Any] = {
+            "lock_seconds": self.lock_duration.total_seconds(),
+            "max_attempts": self.max_attempts,
+            "budget": self.store_retry_budget.total_seconds(),
+            "tenant": self.tenant,
+            "limit": int(limit),
+            "worker": self.worker_id,
+        }
+        if skip:
+            params["skip"] = sorted(skip)
         with self._borrow() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     CLAIM_SQL.format(
-                        table=self.table_name, held_by=", locked_by = %(worker)s" if self.worker_id else ""
+                        table=self.table_name,
+                        held_by=", locked_by = %(worker)s" if self.worker_id else "",
+                        skip=SKIP_SQL if skip else "",
                     ),
-                    {
-                        "lock_seconds": self.lock_duration.total_seconds(),
-                        "max_attempts": self.max_attempts,
-                        "budget": self.store_retry_budget.total_seconds(),
-                        "tenant": self.tenant,
-                        "limit": int(limit),
-                        "worker": self.worker_id,
-                    },
+                    params,
                 )
                 rows = cur.fetchall()
             conn.commit()

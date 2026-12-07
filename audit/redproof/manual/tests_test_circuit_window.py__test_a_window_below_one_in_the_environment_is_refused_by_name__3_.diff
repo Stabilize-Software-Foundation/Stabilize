@@ -1,0 +1,12 @@
+test-id: tests/test_circuit_window.py::test_a_window_below_one_in_the_environment_is_refused_by_name[-3]
+--- a/src/stabilize/resilience/circuit_limit.py
++++ b/src/stabilize/resilience/circuit_limit.py
+@@ -27,7 +27,7 @@
+         window = int(raw)
+     except ValueError:
+         window = 0
+-    if window < 1:
++    if window < -100:
+         raise ValueError(f"{WINDOW_VARIABLE} must be an integer of 1 or more, got {raw!r}")
+     return window
+ 

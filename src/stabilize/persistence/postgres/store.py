@@ -350,6 +350,7 @@ class PostgresWorkflowStore(
             commit_store_transaction,
         )
         from stabilize.persistence.postgres.transaction import PostgresTransaction
+        from stabilize.persistence.store.slot_wake import wake_freed
 
         require_same_tenant(store=self, queue=queue)
         with self._borrow() as conn:
@@ -369,3 +370,4 @@ class PostgresWorkflowStore(
                 abort_store_transaction()
                 raise
             commit_store_transaction()
+        wake_freed(self, queue, txn.freed)

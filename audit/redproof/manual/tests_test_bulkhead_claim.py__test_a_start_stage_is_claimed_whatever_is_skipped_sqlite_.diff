@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_claim.py::test_a_start_stage_is_claimed_whatever_is_skipped[sqlite]
+--- a/src/stabilize/queue/sqlite/claim.py
++++ b/src/stabilize/queue/sqlite/claim.py
+@@ -43,7 +43,7 @@
+         params[f"skip{index}"] = task_type
+         names.append(f":skip{index}")
+     listed = ", ".join(names)
+-    return f" AND NOT (message_type = 'RunTask' AND json_extract(payload, '$.task_type') IN ({listed}))"
++    return f" AND NOT (json_extract(payload, '$.task_type') IS NULL OR json_extract(payload, '$.task_type') IN ({listed}))"
+ 
+ 
+ def sqlite_wake_key(manager: Any, connection_string: str, table_name: str, tenant: str) -> Hashable:

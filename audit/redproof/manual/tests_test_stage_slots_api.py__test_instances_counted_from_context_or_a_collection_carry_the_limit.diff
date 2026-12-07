@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_instances_counted_from_context_or_a_collection_carry_the_limit
+--- a/src/stabilize/stages/multi_instance_builder.py
++++ b/src/stabilize/stages/multi_instance_builder.py
+@@ -180,7 +180,7 @@
+             max_concurrency=max_concurrency,
+         )
+         if parent_stage.mi_config is not None:
+-            parent_stage.mi_config.count_from_context = count_key
++            parent_stage.mi_config.count_from_context = None
+         return stages
+ 
+     @staticmethod

@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_claim.py::test_poll_many_claims_every_deliverable_message[sqlite]
+--- a/src/stabilize/queue/sqlite/claim.py
++++ b/src/stabilize/queue/sqlite/claim.py
+@@ -96,7 +96,7 @@
+             "now": now.isoformat(),
+             "tenant": self.tenant,
+             "budget_days": self._budget_days(),
+-            "limit": int(limit),
++            "limit": 1,
+         }
+         skipped = skip_clause(skip, params)
+         candidates = conn.execute(

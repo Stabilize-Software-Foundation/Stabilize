@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_the_default_bulkhead_takes_its_limit_from_the_environment
+--- a/src/stabilize/resilience/config.py
++++ b/src/stabilize/resilience/config.py
+@@ -389,7 +389,7 @@
+             (name, replace(config, max_concurrent=limits.get(name, config.max_concurrent)))
+             for name, config in named.items()
+         )
+-        default_bulkhead = BulkheadConfig() if default_limit is None else BulkheadConfig(max_concurrent=default_limit)
++        default_bulkhead = BulkheadConfig()
+ 
+         # Parse failure threshold as fraction
+         threshold_float = float(os.environ.get("STABILIZE_CIRCUIT_FAILURE_THRESHOLD", "0.5"))

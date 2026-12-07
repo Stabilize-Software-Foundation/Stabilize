@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_settings.py::test_a_limit_below_one_in_the_environment_is_refused_by_name[-2]
+--- a/src/stabilize/resilience/bulkhead_env.py
++++ b/src/stabilize/resilience/bulkhead_env.py
+@@ -29,7 +29,7 @@
+             limit = int(raw)
+         except ValueError:
+             limit = 0
+-        if limit < 1:
++        if limit < -100:
+             raise ValueError(f"{variable} must be an integer of 1 or more, got {raw!r}")
+         limits[name.lower()] = limit
+     return limits

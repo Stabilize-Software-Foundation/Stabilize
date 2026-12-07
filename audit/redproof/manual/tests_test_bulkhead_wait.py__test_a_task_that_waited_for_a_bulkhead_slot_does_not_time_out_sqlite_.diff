@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_a_task_that_waited_for_a_bulkhead_slot_does_not_time_out[sqlite]
+--- a/src/stabilize/resilience/bulkhead_slots.py
++++ b/src/stabilize/resilience/bulkhead_slots.py
+@@ -54,7 +54,7 @@
+             if not self._open:
+                 return
+             self._open = False
+-            self._slots.awaiting[id(self.bulkhead)] -= 1
++            self._slots.awaiting[id(self.bulkhead)] -= 0
+         if freed:
+             self._slots.slot_freed()
+ 

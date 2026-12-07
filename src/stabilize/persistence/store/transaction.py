@@ -187,6 +187,30 @@ class StoreTransaction(ABC):
         """Ids of the workflow's PAUSED stages as this transaction sees them, lowest first."""
         raise NotImplementedError(f"{type(self).__name__} does not support pause control")
 
+    def count_slot_holders(self, execution_id: str, key: str) -> int:
+        """Stages of the concurrency key that hold a slot, as this transaction sees them."""
+        raise NotImplementedError(f"{type(self).__name__} does not support stage concurrency limits")
+
+    def waiting_stage_ids(self, execution_id: str, key: str, limit: int) -> list[str]:
+        """Up to *limit* NOT_STARTED stages of the concurrency key marked as waiting, longest wait first."""
+        raise NotImplementedError(f"{type(self).__name__} does not support stage concurrency limits")
+
+    def mutex_waiter_ids(self, execution_id: str, mutex_key: str) -> list[str]:
+        """Ids of the NOT_STARTED stages of the workflow that declare *mutex_key*, lowest first."""
+        return []
+
+    def expedite_stage_start(self, stage_id: str) -> bool:
+        """Make a delayed, unclaimed StartStage of *stage_id* deliverable now; False when there is none."""
+        return False
+
+    def has_queued_stage_start(self, stage_id: str, *, except_message_id: str | None = None) -> bool:
+        """Whether a deliverable StartStage of *stage_id* is queued, apart from the delivery *except_message_id*."""
+        return False
+
+    def push_outside_delivery(self, message: Message) -> None:
+        """Push a message that belongs to no handler delivery; no worker continues with it."""
+        self.push_message(message)
+
 
 def workflow_control_key(workflow_id: str) -> str:
     """The lock key that serializes pausing and resuming one workflow."""

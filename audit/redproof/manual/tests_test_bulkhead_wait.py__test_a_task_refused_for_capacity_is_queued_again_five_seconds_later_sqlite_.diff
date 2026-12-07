@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_a_task_refused_for_capacity_is_queued_again_five_seconds_later[sqlite]
+--- a/src/stabilize/resilience/bulkhead_slots.py
++++ b/src/stabilize/resilience/bulkhead_slots.py
+@@ -14,7 +14,7 @@
+ 
+ logger = logging.getLogger(__name__)
+ 
+-CAPACITY_RETRY_SECONDS = 5.0
++CAPACITY_RETRY_SECONDS = 0.0
+ WAIT_LOG_SECONDS = 1.0
+ 
+ _bound = threading.local()

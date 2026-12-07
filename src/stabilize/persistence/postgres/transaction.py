@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any
 from stabilize.errors import ConcurrencyError
 from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.persistence.postgres.transaction_signals import PostgresSignalTransactionMixin
+from stabilize.persistence.postgres.transaction_slots import PostgresSlotTransactionMixin
 from stabilize.persistence.store import StoreTransaction
+from stabilize.persistence.store.slot_wake import note_stored
 from stabilize.persistence.task_state import Captured, capture, commit_captured, versions
 from stabilize.persistence.tenancy import refuse_foreign_row
 
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
     from stabilize.persistence.postgres.store import (
         PostgresWorkflowStore,
     )
+    from stabilize.persistence.store.slot_wake import Freed
     from stabilize.queue import Queue
     from stabilize.queue.messages import Message
 
@@ -54,7 +57,7 @@ _MARK_AND_ACK_SQL = """
 """
 
 
-class PostgresTransaction(PostgresSignalTransactionMixin, StoreTransaction):
+class PostgresTransaction(PostgresSignalTransactionMixin, PostgresSlotTransactionMixin, StoreTransaction):
     """Atomic transaction spanning store and queue operations for PostgreSQL.
 
     This transaction ensures true database-level atomicity for all operations.
@@ -88,6 +91,7 @@ class PostgresTransaction(PostgresSignalTransactionMixin, StoreTransaction):
         self._acked: tuple[str, bool] | None = None
         self._claimed: Any = None
         self._written_tasks: Captured = []
+        self.freed: set[Freed] = set()
 
     def before_commit(self) -> None:
         """Notify consumers in other processes when this transaction leaves a message for a poll."""
@@ -139,6 +143,7 @@ class PostgresTransaction(PostgresSignalTransactionMixin, StoreTransaction):
         task_versions = versions(stage.tasks)
         self._store.store_stage(stage, expected_phase=expected_phase, connection=self._conn)
         self._discard_if_complete(stage)
+        note_stored(self.freed, stage)
         self._staged_objects.append((stage, original_version))
         self._staged_objects.extend(task_versions)
         self._written_tasks.extend(capture(stage.tasks))

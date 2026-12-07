@@ -2155,6 +2155,12 @@ StageExecution(
 StageExecution(ref_id="update_inventory", mutex_key="shared_db", ...)
 StageExecution(ref_id="update_ledger", mutex_key="shared_db", ...)
 
+# At most concurrency_limit stages of one concurrency_key run at once in a
+# workflow. The others stay NOT_STARTED and start as slots free. Every stage
+# of a key declares the same limit.
+StageExecution(ref_id="fetch_1", concurrency_key="fetch", concurrency_limit=6, ...)
+StageExecution(ref_id="fetch_2", concurrency_key="fetch", concurrency_limit=6, ...)
+
 19.6 Cancel Region (WCP-25)
 -----------------------------
 from stabilize.queue.messages import CancelRegion
@@ -2209,6 +2215,13 @@ instance_stages = MultiInstanceBuilder.create_fixed(
     parent_stage=parent, count=6, instance_name_prefix="Reviewer",
 )
 
+# At most 2 of the 6 instances run at once; the rest wait for a slot.
+# create_fixed, create_from_context, create_from_collection and create_dynamic
+# all take max_concurrency (0 = no limit).
+instance_stages = MultiInstanceBuilder.create_fixed(
+    parent_stage=parent, count=6, max_concurrency=2,
+)
+
 # WCP-12: Fire and forget (no synchronization)
 instance_stages = MultiInstanceBuilder.create_fixed(
     parent_stage=parent, count=3, sync_on_complete=False,
@@ -2234,9 +2247,9 @@ instance_stages = MultiInstanceBuilder.create_dynamic(parent_stage=parent, initi
 # run to completion -- the join threshold releases the DOWNSTREAM, it does not
 # stop upstream work.
 # cancel_remaining=True RAISES NotImplementedError rather than being accepted
-# and ignored: every instance is dispatched when the parent completes, so by the
-# time a threshold is reached the rest are already RUNNING and the engine has no
-# cancellation channel into a running task.
+# and ignored: the engine has no cancellation channel into a running task.
+# Without max_concurrency every instance is RUNNING by the time a threshold is
+# reached; with it, the instances still waiting for a slot start afterwards.
 instance_stages = MultiInstanceBuilder.create_fixed(
     parent_stage=parent, count=5, join_threshold=3,
 )
@@ -2309,6 +2322,8 @@ deferred_choice_group    str|None           None      WCP-16
 milestone_ref_id         str|None           None      WCP-18
 milestone_status         str|None           None      WCP-18
 mutex_key                str|None           None      WCP-17,39,40
+concurrency_key          str|None           None      limit per group
+concurrency_limit        int                0         limit per group
 cancel_region            str|None           None      WCP-25
 
 ===============================================================================

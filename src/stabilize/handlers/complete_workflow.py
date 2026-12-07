@@ -10,6 +10,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from stabilize import metrics
+from stabilize.dag.concurrency import waits_for_slot
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.models.status import CONTINUABLE_STATUSES, WorkflowStatus
 from stabilize.queue.messages import (
@@ -193,10 +194,11 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             return WorkflowStatus.SUCCEEDED
 
         active = [s for s in stages if s.status in _ACTIVE_STAGE_STATUSES]
-        if active and not execution.is_canceled:
+        waiting = [s for s in stages if waits_for_slot(s)]
+        if (active or waiting) and not execution.is_canceled:
             return None
 
-        if WorkflowStatus.CANCELED in statuses:
+        if WorkflowStatus.CANCELED in statuses or (waiting and not active):
             return WorkflowStatus.CANCELED
 
         if active:

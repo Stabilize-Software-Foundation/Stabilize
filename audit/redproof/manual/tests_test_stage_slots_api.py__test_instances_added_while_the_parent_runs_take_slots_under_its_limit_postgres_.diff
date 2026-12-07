@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_instances_added_while_the_parent_runs_take_slots_under_its_limit[postgres]
+--- a/src/stabilize/stages/dynamic_instance.py
++++ b/src/stabilize/stages/dynamic_instance.py
+@@ -117,7 +117,7 @@
+     context.pop(LIMIT, None)
+     limit = stage.mi_config.max_concurrency if stage.mi_config is not None else 0
+     if limit > 0:
+-        context[KEY] = instance_group(stage.ref_id)
++        context[KEY] = "other"
+         context[LIMIT] = limit
+     instance = StageExecution.create(
+         type=instance_type_of(stage),

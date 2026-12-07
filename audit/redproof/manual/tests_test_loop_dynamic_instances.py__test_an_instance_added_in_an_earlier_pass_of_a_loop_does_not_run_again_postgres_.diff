@@ -1,0 +1,12 @@
+test-id: tests/test_loop_dynamic_instances.py::test_an_instance_added_in_an_earlier_pass_of_a_loop_does_not_run_again[postgres]
+--- a/src/stabilize/handlers/jump_to_stage/detach.py
++++ b/src/stabilize/handlers/jump_to_stage/detach.py
+@@ -22,7 +22,7 @@
+     if stage.context.get(DYNAMIC) is not True:
+         return None
+     parent = stage.context.get(PARENT_REF)
+-    return parent if isinstance(parent, str) and parent in scope else None
++    return None
+ 
+ 
+ def detach(stage: StageExecution, end_time: int, issued_the_jump: bool = False) -> None:

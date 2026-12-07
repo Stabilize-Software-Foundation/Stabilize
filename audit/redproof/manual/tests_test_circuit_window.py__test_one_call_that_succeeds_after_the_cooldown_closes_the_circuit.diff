@@ -1,0 +1,12 @@
+test-id: tests/test_circuit_window.py::test_one_call_that_succeeds_after_the_cooldown_closes_the_circuit
+--- a/src/stabilize/resilience/circuits.py
++++ b/src/stabilize/resilience/circuits.py
+@@ -225,7 +225,7 @@
+                 storage=self._storage,
+                 namespace=workflow_execution_id,
+                 failure_limit=cast("Fraction", limit),
+-                success_limit=Fraction(1, 1),
++                success_limit=None,
+                 cooldown=timedelta(seconds=self.config.circuit_cooldown_seconds),
+                 # Don't trip circuit on TransientErrors - they're expected retryable failures
+                 should_handle=_should_trip_circuit,

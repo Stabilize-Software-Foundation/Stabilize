@@ -18,7 +18,8 @@ from bulkman.exceptions import (
 )
 from resilient_circuit.exceptions import ProtectedCallError
 
-from stabilize.errors import TaskTimeoutError, TransientError
+from stabilize.errors import BulkheadCapacityError, TaskTimeoutError, TransientError
+from stabilize.resilience.bulkhead_slots import CAPACITY_RETRY_SECONDS
 from stabilize.threads import in_context
 
 if TYPE_CHECKING:
@@ -32,6 +33,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+class CallNotStartedError(BaseException):
+    """Carries a refusal out of the circuit: a call that was not started is neither its failure nor its success."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__(str(error))
+        self.error = error
 
 
 def execute_with_resilience(
@@ -69,8 +78,8 @@ def execute_with_resilience(
         The result of the function
 
     Raises:
-        TransientError: For bulkhead full, circuit open, or a manager that is
-            shutting down (retry later)
+        BulkheadCapacityError: The bulkhead had no slot; the function was not started
+        TransientError: For circuit open, or a manager that is shutting down (retry later)
         TaskTimeoutError: For timeout exceeded
         Exception: Any other exception from the function itself
     """
@@ -90,30 +99,35 @@ def execute_with_resilience(
         # Wrap execution with circuit breaker
         @circuit
         def protected_execute() -> ExecutionResult:
-            return bulkhead_manager.execute_with_timeout(
-                task_type,
-                in_context(func),
-                *func_args,
-                timeout=timeout,
-                **func_kwargs,
-            )
+            try:
+                return bulkhead_manager.execute_with_timeout(
+                    task_type,
+                    in_context(func),
+                    *func_args,
+                    timeout=timeout,
+                    **func_kwargs,
+                )
+            except (BulkheadFullError, BulkheadCapacityError, BulkheadShutdownError) as error:
+                raise CallNotStartedError(error) from None
 
-        result = protected_execute()
+        try:
+            result = protected_execute()
+        except CallNotStartedError as not_started:
+            raise not_started.error from None
 
         # Check if the execution was successful
         if result.success:
             return cast("T", result.result)
         # Re-raise the original error from the task
         if result.error:
-            raise task_exception(result.error)
+            raise raised_by_task(task_exception(result.error))
         raise RuntimeError(f"Task failed without error: {result}")
 
     except BulkheadFullError as e:
-        # Bulkhead is at capacity - retry later when capacity available
         logger.debug("Bulkhead full for task type '%s': %s", task_type, e)
-        raise TransientError(
+        raise BulkheadCapacityError(
             f"Bulkhead full for {task_type}: {e}",
-            retry_after=5,  # Suggest retry after 5 seconds
+            retry_after=CAPACITY_RETRY_SECONDS,
             cause=e,
         ) from e
 
@@ -161,6 +175,13 @@ def execute_with_resilience(
             execution_id=execution_id,
             cause=e,
         ) from e
+
+
+def raised_by_task(error: BaseException) -> BaseException:
+    """A capacity error raised by the task function itself, as a TransientError that spends an attempt."""
+    if isinstance(error, BulkheadCapacityError):
+        return TransientError(str(error), retry_after=error.retry_after, cause=error)
+    return error
 
 
 def task_exception(error: BaseException) -> BaseException:

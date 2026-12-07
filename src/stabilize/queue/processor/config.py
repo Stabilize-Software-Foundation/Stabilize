@@ -6,10 +6,15 @@ values that can be loaded from environment variables via HandlerConfig.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from stabilize.resilience.config import HandlerConfig, get_handler_config
+
+
+def bulkhead_aware_claim_from_env() -> bool:
+    return os.environ.get("STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM", "1").strip().lower() not in ("0", "false", "no")
 
 
 @dataclass
@@ -98,6 +103,10 @@ class QueueProcessorConfig:
     wake_ping_seconds: float = 10.0
     # Seconds the processor polls every poll_frequency_ms after it found a message nobody announced.
     wake_guard_hold_seconds: float = 300.0
+
+    # When set, a RunTask is left unclaimed while its task type's bulkhead has no free execution slot.
+    # STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0 unsets it.
+    bulkhead_aware_claim: bool = field(default_factory=bulkhead_aware_claim_from_env)
 
     @classmethod
     def from_handler_config(cls, handler_config: HandlerConfig | None = None) -> QueueProcessorConfig:

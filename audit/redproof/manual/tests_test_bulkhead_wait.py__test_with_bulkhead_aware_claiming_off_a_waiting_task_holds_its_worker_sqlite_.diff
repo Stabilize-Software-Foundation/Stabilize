@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_with_bulkhead_aware_claiming_off_a_waiting_task_holds_its_worker[sqlite]
+--- a/src/stabilize/queue/processor/bulkhead_claim.py
++++ b/src/stabilize/queue/processor/bulkhead_claim.py
+@@ -38,7 +38,7 @@
+ def watch_bulkheads(processor: Any) -> None:
+     """Find the RunTask handler's bulkhead manager and have a freed slot wake the poll loop."""
+     processor._task_bulkheads = None
+-    if not getattr(processor.config, "bulkhead_aware_claim", True) or not takes_skip(processor.queue):
++    if not takes_skip(processor.queue):
+         return
+     manager = getattr(processor._handlers.get(RunTask), "bulkhead_manager", None)
+     if manager is None or not all(callable(getattr(manager, name, None)) for name in _NEEDED):

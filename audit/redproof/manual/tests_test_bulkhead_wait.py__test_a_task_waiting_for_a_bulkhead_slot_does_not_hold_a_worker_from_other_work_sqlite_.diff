@@ -1,0 +1,12 @@
+test-id: tests/test_bulkhead_wait.py::test_a_task_waiting_for_a_bulkhead_slot_does_not_hold_a_worker_from_other_work[sqlite]
+--- a/src/stabilize/queue/processor/bulkhead_claim.py
++++ b/src/stabilize/queue/processor/bulkhead_claim.py
+@@ -32,7 +32,7 @@
+     if manager is None or not isinstance(message, RunTask):
+         return nullcontext()
+     reservation = manager.reserve(message.task_type)
+-    return REFUSED if reservation is None else reservation
++    return nullcontext() if reservation is None else reservation
+ 
+ 
+ def watch_bulkheads(processor: Any) -> None:

@@ -1,0 +1,12 @@
+test-id: tests/test_circuit_window.py::test_the_default_circuit_opens_at_the_fifth_failure_in_its_last_ten_calls
+--- a/src/stabilize/resilience/circuit_limit.py
++++ b/src/stabilize/resilience/circuit_limit.py
+@@ -63,7 +63,7 @@
+         return self._value() < other
+ 
+     def __le__(self, other: Fraction | float) -> bool:
+-        return self._value() <= other
++        return self._value() < other
+ 
+     def __gt__(self, other: Fraction | float) -> bool:
+         return self._value() > other

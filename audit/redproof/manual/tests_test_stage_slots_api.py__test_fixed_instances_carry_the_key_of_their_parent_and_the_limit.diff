@@ -1,0 +1,12 @@
+test-id: tests/test_stage_slots_api.py::test_fixed_instances_carry_the_key_of_their_parent_and_the_limit
+--- a/src/stabilize/stages/multi_instance_builder.py
++++ b/src/stabilize/stages/multi_instance_builder.py
+@@ -104,7 +104,7 @@
+             }
+             if instance_contexts and i < len(instance_contexts):
+                 ctx.update(instance_contexts[i])
+-            if max_concurrency > 0:
++            if False and max_concurrency > 0:
+                 ctx[KEY] = instance_group(parent_stage.ref_id)
+                 ctx[LIMIT] = max_concurrency
+ 

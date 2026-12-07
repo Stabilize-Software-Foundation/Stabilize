@@ -77,3 +77,17 @@ class ConcurrencyError(TransientError):
         from stabilize.error_codes import ErrorCode
 
         return ErrorCode.CONCURRENCY_CONFLICT
+
+
+class BulkheadCapacityError(TransientError):
+    """A task was not run because its bulkhead had no slot for it."""
+
+    code: int = 106
+
+    @property
+    def error_code(self) -> ErrorCode:
+        if self._error_code is not None:
+            return self._error_code
+        from stabilize.error_codes import ErrorCode
+
+        return ErrorCode.BULKHEAD_FULL
