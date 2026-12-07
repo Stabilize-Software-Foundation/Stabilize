@@ -1,6 +1,6 @@
 # 145: a join that fired before its last upstream completed
 
-Ticket #145. Found 2026-12-06 by block H of `probe_stage_concurrency.py` (pipeline 8718, job 43406) while testing #142. The fault is in 0.38.0 and does not need a concurrency limit. Ships in 0.39.0.
+Ticket #145. Found 2026-12-06 by block H of `probe_stage_concurrency.py` (pipeline 8718, job 43406) while testing #142. The fault is in 0.38.0 and does not need a concurrency limit. Released in 0.39.0; closed 2026-12-07.
 
 ## Observed
 

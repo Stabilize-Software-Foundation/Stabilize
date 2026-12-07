@@ -1,6 +1,6 @@
 # 143: the circuit breaker window follows the reduced fraction
 
-Ticket #143. Found 2026-12-06 while fixing #142 F11. Read from source; not yet reproduced on CI.
+Ticket #143. Found 2026-12-06 while fixing #142 F11. Read from source, then reproduced on published 0.38.0 in CI (pipeline 8720, falsify job 43438). Closed 2026-12-07, released in 0.39.0.
 Fixed in 0.39.0: the director's message of 2026-12-06 ("we'll release when all are done") puts every known fault in the release.
 
 ## EARS spec

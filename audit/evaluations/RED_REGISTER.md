@@ -384,3 +384,9 @@ and `wake_off` against the wake tests, in `audit/redproof/manual/`. Blocks G and
 probe_stage_concurrency.py fail on 0.38.0 with a TypeError (`max_concurrency` is unknown there), which
 is not their stated reason and is not counted. Block H was red on the branch for its stated reason in
 pipelines 8718 and 8720 (`workflow RUNNING` with every instance SUCCEEDED), which is #145.
+
+Green after the fixes: pipeline 8723 (da2359f) and main pipeline 8726 (4d07b03, the 0.39.0 merge
+commit) ran the same 3 probes and 52 tests green, with the falsify job red on 0.38.0 in both (43495,
+43538). Manual proofs on 8723: 347 of 347 (jobs 43506 to 43508). The red-proof shards did not finish on
+any pipeline of this work: cancelled by the next push on 8718, 8722, 8723 and 8725, skipped on 8720 and
+8721. They were still running on 8726 when this was written.
