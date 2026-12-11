@@ -454,3 +454,11 @@ tests among them. The wheel and the sdist of 9106 have the sha256 of those of 91
 (168a5cd0836a5f8dca79574f612dd4634ca244e7379ff99551468f8bb20463b9 and
 6e2fa5c44f74659c54e20061bd89bee91655798789c5e2325c1ae8c3b0ebddab).
 
+
+2026-12-11, after 0.40.0. Pipeline 9118 on the tagged commit 9450317: both suites, the baseline, the falsify
+job, the bench and the fleet probes succeeded; manual-proof shards 1 and 2 succeeded (jobs 45478 and 45479);
+shard 3 (job 45480) timed out after 82 minutes with 128 ids proven and none failed, while PR 18's pipelines
+9123 and 9132 ran beside it. The red-proof shards failed or timed out (#115). Pipeline 9132 on PR 18 at
+f22f706, whose `src/` equals the tagged commit's: 394 of 394 manual proofs red on their mutant (132 in job
+45555, 131 in 45556, 131 in 45557), 3,637 and 3,626 tests passed, 31 tests and 1 probe red on published 0.39.0
+(job 45544). The four tests changed for #148 are among the proven ids.

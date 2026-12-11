@@ -43,3 +43,25 @@ and still fails under more load] vs a retry marker [REJECTED: hides a real failu
   tests reach their positive states through them. The steady-state checks keep their fixed windows.
 
 Not shown by this change: that the tests pass under a load heavier than two pipelines at once.
+
+## 2026-12-11: pipeline 9132 (PR 18 at f22f706), closed
+
+Pipeline 9132 started at 08:55Z while main's pipeline 9118 still ran two manual-proof shards and four red-proof
+shards. That is the load under which the mutex test failed in 9123.
+
+- E1: the suite passed on both Python versions, 3,637 passed and 14 skipped in job 45540 (3.14), 3,626 passed and
+  25 skipped in job 45542 (3.11, the job that failed in 9123). The baseline on published 0.39.0 (job 45543) passed
+  with the changed tests.
+- E2: the stored mutants of the mutex test went red on both backends (jobs 45555 and 45556). The proof log prints
+  the failing test id and not its message. By the test's text the failure is the assertion "the slot stayed empty
+  behind a stage blocked on a mutex", reached after the 20 s wait for `second` runs out. The message was not
+  observed.
+- E3: the 10 stored diffs of `test_fired_join_late_upstream.py` went red (jobs 45555, 45556 and 45557).
+- All manual proofs of 9132: 394 of 394 ids red on their mutant, none failed (jobs 45555, 45556 and 45557, which
+  took 66, 69 and 37 minutes).
+
+Not shown: a pass under more than two pipelines at once, and a second pass under this load. One run is one sample
+of a failure that showed in one run of five.
+
+Other tests with a fixed drive window were not changed. The ticket covers the five ids that failed on a loaded
+host. A further id that fails the same way gets the same change.
