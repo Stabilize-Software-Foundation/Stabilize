@@ -185,3 +185,16 @@ a stage at 10 ms a round trip.
   on 0.39.0; round-trip probe 49.5 and 49.5, 106.5 with the switch off (45415); 500 preloaded workflows at 1.17
   times the 0.34.6 rate (E1 NOT MET).
 
+## 2026-12-11: shipped in 0.40.0; the ticket stays open on E1
+
+- Met: E2 (62 round trips for 7 messages, 8.9 a message), E3, E5, E6, E7 (47.5 to 49.5; with event sourcing 55.8,
+  where 0.39.0 took 113.8), E8, E9, E10, E11, E13, E14, E15.
+- E4: the fall-back to one statement at a time is tested by the switch and by host transaction settings. A pooler
+  without pipeline support was not exercised.
+- E12: not decidable by the CI benchmark (see above); default on by E7.
+- E1 NOT MET: 1.09, 1.45 and 1.17 times the 0.34.6 rate in pipelines 9088, 9103 and 9106.
+- What remains for E1: the writes of a message are one round trip each (stage update, event insert, ack, push,
+  COMMIT). Sending them together is not designed. #147 would be shortened by the same change. Whether three times
+  the 0.34.6 rate with the database on the same host is still the right target is the director's decision.
+- FaultLine was answered in thread `01M9A8A3YN5C9A39NZGME41P94` and reruns its bench on 0.40.0.
+

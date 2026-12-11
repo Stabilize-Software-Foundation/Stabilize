@@ -14,8 +14,10 @@ divided by 4.
            round trip time
   E        printed, not judged: the same chain with event sourcing on
   F        printed, not judged: the round trips the process sent between a transaction's UPDATE of a
-           pipeline_executions row and the end of that transaction, without and with event sourcing
-           (FaultLine's report of a 1.4 s wait on such a row)
+           pipeline_executions row and the end of that transaction, without and with event sourcing,
+           for the chain and for workflows of 2, 2 and 6 stages that all start first and all end last,
+           with the statements of the longest such transaction (#147, FaultLine's report of a 1.4 s
+           wait on such a row)
 
     STABILIZE_PROBE_DSN=postgresql://... python audit/evaluations/probe_round_trips_per_stage.py
 """
@@ -132,7 +134,8 @@ class RowHeld:
         self.holder: Any = None
         self.early = 0
         self.what = ""
-        self.held: list[tuple[str, int]] = []
+        self.statements: list[str] = []
+        self.held: list[tuple[str, int, list[str]]] = []
         self.unseen = 0
         self._originals: tuple[Any, Any, Any] | None = None
 
@@ -155,18 +158,21 @@ class RowHeld:
                     watch.unseen += 1
                     watch.holder = None
             result = original_execute(cursor, query, params, **kwargs)
+            if watch.holder is not None:
+                watch.statements.append(" ".join(str(query).split())[:36])
             if watch.holder is None and isinstance(query, str) and "UPDATE pipeline_executions" in query:
                 watch.wire.cut()
                 watch.holder = cursor.connection
                 watch.early = int(cursor.connection.pgconn.pipeline_status != PipelineStatus.OFF)
                 watch.what = "config_version" if "config_version =" in query else "status"
+                watch.statements = []
             return result
 
         def ended(original: Any) -> Any:
             def end(conn: Any) -> None:
                 original(conn)
                 if conn is watch.holder:
-                    watch.held.append((watch.what, len(watch.wire.cut()) - watch.early))
+                    watch.held.append((watch.what, len(watch.wire.cut()) - watch.early, watch.statements))
                     watch.holder = None
 
             return end
@@ -190,11 +196,12 @@ class RowHeld:
     def report(self) -> str:
         if not self.held:
             return f"no transaction that updated a workflow row was seen to end ({self.unseen} ended unseen)"
-        status = sorted(count for what, count in self.held if what == "status")
-        other = sorted(count for what, count in self.held if what != "status")
+        status = sorted(count for what, count, _ in self.held if what == "status")
+        other = sorted(count for what, count, _ in self.held if what != "status")
+        longest = max(self.held, key=lambda entry: entry[1])
         return (
             f"after a status update {status} round trips, after a config_version update {other}, "
-            f"{self.unseen} ended unseen"
+            f"{self.unseen} ended unseen; the longest ran after its update: {' | '.join(longest[2])}"
         )
 
 
@@ -222,7 +229,25 @@ def _chain(length: int) -> Workflow:
     )
 
 
-def measure(dsn: str, directory: str, name: str, events: bool = False, held: bool = False) -> dict[str, Any]:
+def _fan(length: int) -> Workflow:
+    return Workflow.create(
+        application="round-trips",
+        name="fan",
+        stages=[
+            StageExecution(
+                ref_id=f"s{index}",
+                type="noop",
+                name=f"s{index}",
+                tasks=[TaskExecution.create("t", "noop", stage_start=True, stage_end=True)],
+            )
+            for index in range(length)
+        ],
+    )
+
+
+def measure(
+    dsn: str, directory: str, name: str, events: bool = False, held: bool = False, build: Any = _chain
+) -> dict[str, Any]:
     from stabilize.persistence.pool_options import PoolOptions
     from stabilize.persistence.postgres import PostgresWorkflowStore
     from stabilize.queue import PostgresQueue
@@ -242,7 +267,7 @@ def measure(dsn: str, directory: str, name: str, events: bool = False, held: boo
         configure_event_sourcing(event_store)
 
     def run(length: int) -> tuple[int, float]:
-        workflow = _chain(length)
+        workflow = build(length)
         store.store(workflow)
         Orchestrator(queue, store=store).start(workflow)
         wire.cut()
@@ -252,7 +277,7 @@ def measure(dsn: str, directory: str, name: str, events: bool = False, held: boo
         trips = len(wire.cut())
         status = store.retrieve(workflow.id).status.name
         if status != "SUCCEEDED":
-            raise RuntimeError(f"a chain of {length} ended {status}")
+            raise RuntimeError(f"a workflow of {length} stages ended {status}")
         return trips, seconds
 
     watch = RowHeld(Wire(wire.path)) if held else None
@@ -283,9 +308,9 @@ def measure(dsn: str, directory: str, name: str, events: bool = False, held: boo
     }
 
 
-def _held(dsn: str, directory: str, name: str, events: bool) -> str:
+def _held(dsn: str, directory: str, name: str, events: bool, build: Any = _chain) -> str:
     try:
-        return str(measure(dsn, directory, name, events=events, held=True)["held"])
+        return str(measure(dsn, directory, name, events=events, held=True, build=build)["held"])
     except Exception as error:
         return f"not measured: {error!r}"
 
@@ -313,6 +338,8 @@ def main() -> int:
             with_events = measure(dsn, directory, "events", events=True)
             held_plain = _held(dsn, directory, "held", False)
             held_events = _held(dsn, directory, "held-events", True)
+            fan_plain = _held(dsn, directory, "fan", False, _fan)
+            fan_events = _held(dsn, directory, "fan-events", True, _fan)
         finally:
             proxy.stop()
     limit = direct["seconds_per_stage"] + BUDGET * ROUND_TRIP_S + ALLOWANCE_S
@@ -355,6 +382,8 @@ def main() -> int:
     print(f"[INFO] E with event sourcing on, one more stage costs {with_events['per_stage']:.1f} round trips")
     print(f"[INFO] F while a workflow row is held, without event sourcing: {held_plain}")
     print(f"[INFO] F while a workflow row is held, with event sourcing: {held_events}")
+    print(f"[INFO] F all stages first and last, without event sourcing: {fan_plain}")
+    print(f"[INFO] F all stages first and last, with event sourcing: {fan_events}")
     if failures:
         print(f"VERDICT: FAIL — {', '.join(failures)}")
         return 1

@@ -11,7 +11,7 @@ from stabilize.persistence.store import WorkflowStore
 from stabilize.queue import Queue
 from stabilize.queue.messages import get_message_type_name
 from stabilize.tasks.interface import RetryableTask, Task
-from tests.audit_support import drive, make_processor, stage, start
+from tests.audit_support import drive, drive_until, make_processor, stage, start
 
 RELEASED: set[str] = set()
 RUNS: dict[str, int] = {}
@@ -76,16 +76,27 @@ class Joined:
         result = drive(self.engine, self.repository, self.workflow.id, timeout=seconds, idle=1.0, drop=self.watch)
         return result.status.name, result.stage_by_ref_id("join").status.name
 
+    def state(self) -> tuple[str, str]:
+        workflow = self.repository.retrieve(self.workflow.id)
+        return workflow.status.name, workflow.stage_by_ref_id("join").status.name
+
+    def wait(self, reached: Any) -> None:
+        drive_until(self.engine, self.repository, self.workflow.id, reached, drop=self.watch)
+
+    def reach(self, expected: tuple[str, str], seconds: float) -> tuple[str, str]:
+        self.wait(lambda: self.state() == expected)
+        return self.run(seconds)
+
 
 @pytest.mark.parametrize("join_type", FIRED, ids=lambda kind: kind.name)
 def test_a_workflow_completes_when_the_last_upstream_of_a_fired_join_completes(
     repository: WorkflowStore, queue: Queue, join_type: JoinType
 ) -> None:
     joined = Joined(repository, queue, join_type, "quick")
-    assert joined.run(1.5) == ("RUNNING", "SUCCEEDED")
+    assert joined.reach(("RUNNING", "SUCCEEDED"), 1.5) == ("RUNNING", "SUCCEEDED")
     joined.starts = 0
     RELEASED.add("slow")
-    workflow, join = joined.run(4.0)
+    workflow, join = joined.reach(("SUCCEEDED", "SUCCEEDED"), 4.0)
     assert (workflow, join) == ("SUCCEEDED", "SUCCEEDED"), (
         f"after the last upstream of a fired {join_type.name} join completed, "
         f"the workflow was {workflow} and the join {join}"
@@ -99,9 +110,10 @@ def test_a_fired_join_keeps_running_when_its_last_upstream_completes(
     repository: WorkflowStore, queue: Queue, join_type: JoinType
 ) -> None:
     joined = Joined(repository, queue, join_type, "hold")
-    assert joined.run(1.5) == ("RUNNING", "RUNNING")
+    assert joined.reach(("RUNNING", "RUNNING"), 1.5) == ("RUNNING", "RUNNING")
     joined.starts = 0
     RELEASED.add("slow")
+    joined.wait(lambda: joined.starts >= 1)
     workflow, join = joined.run(2.5)
     assert (workflow, join) == ("RUNNING", "RUNNING"), (
         f"a fired {join_type.name} join that was running when its last upstream completed "
@@ -109,7 +121,7 @@ def test_a_fired_join_keeps_running_when_its_last_upstream_completes(
     )
     assert joined.starts == 1, f"{joined.starts} StartStage messages reached the running join"
     RELEASED.add("join")
-    assert joined.run(4.0) == ("SUCCEEDED", "SUCCEEDED")
+    assert joined.reach(("SUCCEEDED", "SUCCEEDED"), 4.0) == ("SUCCEEDED", "SUCCEEDED")
     assert RUNS == {"fast": 1, "slow": 1, "join": 1}
 
 
@@ -117,5 +129,5 @@ def test_an_and_join_starts_when_its_last_upstream_completes(repository: Workflo
     joined = Joined(repository, queue, JoinType.AND, "quick")
     assert joined.run(1.5) == ("RUNNING", "NOT_STARTED")
     RELEASED.add("slow")
-    assert joined.run(4.0) == ("SUCCEEDED", "SUCCEEDED")
+    assert joined.reach(("SUCCEEDED", "SUCCEEDED"), 4.0) == ("SUCCEEDED", "SUCCEEDED")
     assert RUNS == {"fast": 1, "slow": 1, "join": 1}
