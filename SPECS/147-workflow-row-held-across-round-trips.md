@@ -69,3 +69,26 @@ shows the counter counts what the trace shows. At 95 ms a round trip, 7 round tr
 The falsify job filtered `[INFO]` lines, so the figure for published 0.39.0 was not printed in 9103.
 `falsify_previous.sh` now prints them.
 
+## 2026-12-11: E1 on published 0.39.0 (pipeline 9106, falsify job 45409)
+
+Block F on 0.39.0, the same chain:
+
+- without event sourcing: 2, 2, 2, 3, 3 and 3 round trips after a status update, 2 after each `config_version`
+  update;
+- with event sourcing: 4, 4, 4, 6, 7 and 7, and 2 after each `config_version` update.
+
+The checkout gave the same counts in 9106 (fleet job 45415) as in 9103, with one 4 where 0.39.0 has a 3 without
+event sourcing. That one round trip is not traced yet: the probe prints counts, not the statements behind them.
+
+What this decides:
+
+- The candidate cause written above (reads that took a second connection, #146) is not supported for this
+  workload. 0.40.0 holds a workflow row for as many round trips as 0.39.0.
+- The chain holds the row for at most 7 round trips (about 0.67 s at 95 ms). FaultLine's 1.4 s is about 15, so
+  its workload does something the chain does not: several first stages (one StartStage push each), stages
+  running or not started at completion (a CancelStage push or a stage write each), or a wait for a pool
+  connection while the row is held. None of these is shown.
+- E3 next: print the statements of each such transaction in block F, and run it on a workflow with several
+  first stages and several last stages. Asked of FaultLine (thread `01M9AB25XD6V7F7N7Z9T418JV7`): the holder's
+  statements and the shape of the engagement.
+

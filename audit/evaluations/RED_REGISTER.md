@@ -446,3 +446,11 @@ Merge commit faf0d0a, pipeline 9103 on main: falsify job 45369 again 32 of 32 re
 3,637 passed (45365) and 3,626 passed (45367); round-trip probe 49.5 and 49.5, 106.5 with the switch off
 (45375).
 
+Merge commit c1b0c49, pipeline 9106 on main, the gate of 0.40.0: falsify job 45409 32 of 32 red on published
+0.39.0; suites 3,637 passed (45405) and 3,626 passed (45407); the existing suite passed on published 0.39.0
+(45408); round-trip probe 49.5 and 49.5, 106.5 with the switch off (45415). Manual red-proofs: 394 of 394 red
+on their mutant and green without it (132 in job 45420, 131 in 45421, 131 in 45422), the 47 diffs of the new
+tests among them. The wheel and the sdist of 9106 have the sha256 of those of 9103
+(168a5cd0836a5f8dca79574f612dd4634ca244e7379ff99551468f8bb20463b9 and
+6e2fa5c44f74659c54e20061bd89bee91655798789c5e2325c1ae8c3b0ebddab).
+
