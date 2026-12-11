@@ -442,3 +442,7 @@ checkout the suite passed on Python 3.14 (3,637 passed, job 45268) and 3.11 (3,6
 existing suite passed on published 0.39.0 (45271), and the round-trip probe printed 49.5 round trips for
 one more stage, direct and through the proxy, and 106.5 with `STABILIZE_PG_PIPELINE=0` (fleet job 45278).
 
+Merge commit faf0d0a, pipeline 9103 on main: falsify job 45369 again 32 of 32 red on published 0.39.0; suites
+3,637 passed (45365) and 3,626 passed (45367); round-trip probe 49.5 and 49.5, 106.5 with the switch off
+(45375).
+

@@ -29,7 +29,7 @@ for entry in "${EXPECT[@]}"; do
     out="$("$PYTHON" "audit/evaluations/$probe" 2>&1)"
     rc=$?
     echo "=================================================================== $probe (exit $rc)"
-    printf '%s\n' "$out" | grep -E '^\[(PASS|FAIL|SKIP)\]|VERDICT' || true
+    printf '%s\n' "$out" | grep -E '^\[(PASS|FAIL|SKIP|INFO)\]|VERDICT' || true
     if [ "$rc" -eq 0 ]; then
         echo ">>> NOT RED: $probe passed against the old release"
         bad=$((bad + 1))

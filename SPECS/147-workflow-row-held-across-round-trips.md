@@ -54,3 +54,18 @@ Alternatives, not decided; they wait for E1:
 - Send the writes of a message in one pipeline [candidate: the remaining direction of #117; changes where a
   failing statement surfaces].
 - No change [candidate: if 0.40.0 holds the row for the writes only].
+
+## 2026-12-11: E1 on the checkout (pipeline 9103, fleet job 45375)
+
+Block F on 0.40.0, a chain with one first and one last stage, three workflows:
+
+- without event sourcing: 2, 2, 2, 3, 3 and 4 round trips after a status update, 2 after each `config_version`
+  update;
+- with event sourcing: 4, 4, 4, 6, 7 and 7 after a status update, 2 after each `config_version` update.
+
+The 2 without event sourcing matches the bench trace of `CompleteWorkflow` (the queue DELETE and COMMIT), which
+shows the counter counts what the trace shows. At 95 ms a round trip, 7 round trips are about 0.67 s.
+
+The falsify job filtered `[INFO]` lines, so the figure for published 0.39.0 was not printed in 9103.
+`falsify_previous.sh` now prints them.
+
