@@ -159,3 +159,21 @@ borrow, from the borrow record of pipeline 9060:
 - Not exercised: a pooler between the engine and PostgreSQL, a store or queue class of a consumer that overrides
   `_borrow`, and a read reached from an `except` block inside a transaction block other than by lexical nesting.
 
+## 2026-12-11: closed with 0.40.0
+
+Published to PyPI on 2026-12-11, tag `v0.40.0` at 9450317, wheel sha256
+`168a5cd0836a5f8dca79574f612dd4634ca244e7379ff99551468f8bb20463b9`. The gate ran on main at c1b0c49 (pipeline
+9106); the tagged commit differs from it in `CHANGELOG.md`, `SPECS/` and the red register, and its wheel and
+sdist have the same sha256.
+
+- E1, E6: the suite under the borrow watch, 3,637 passed on Python 3.14 (job 45405) and 3,626 on 3.11 (45407).
+- E2, E3, E5, E7, E10 to E12: red on published 0.39.0 for their stated reasons (falsify job 45409), green on the
+  checkout.
+- E4, E8: green, and red on their mutants. Manual red-proofs: 394 of 394 (jobs 45420 to 45422).
+- E9: the autouse fixture is in force and no test is marked `second_connection`.
+- PyPI install in a fresh environment: 403 installed files equal to the gated wheel; a two-stage SQLite workflow
+  SUCCEEDED. PostgreSQL was not run against that install.
+
+FaultLine was answered in thread `01M9AC8YTX1Q3QP3EAJRPASFBK`. It tests 0.40.0 with 12 workers on a pool of 8 and
+will report there.
+

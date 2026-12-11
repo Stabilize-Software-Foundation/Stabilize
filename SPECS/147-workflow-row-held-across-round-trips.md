@@ -92,3 +92,12 @@ What this decides:
   first stages and several last stages. Asked of FaultLine (thread `01M9AB25XD6V7F7N7Z9T418JV7`): the holder's
   statements and the shape of the engagement.
 
+## 2026-12-11: after the release
+
+- FaultLine (message `01M9J0VXXKMDS4ECZRR7WZ8KRS`) will send the holder's statements from `pg_blocking_pids()`
+  joined to `pg_stat_activity`, and the engagement's shape, when the wait shows again on f01. That needs a real
+  engagement on production. The ticket stays open until then.
+- E3, first step: block F also runs workflows of 2, 2 and 6 stages that all start first and all end last, and
+  prints the statements of the longest transaction that held a workflow row. By the code the start transaction
+  pushes one `StartStage` for each first stage; the measurement is to show it.
+
