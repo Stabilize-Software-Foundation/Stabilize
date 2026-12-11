@@ -47,7 +47,8 @@ WORKFLOW_TASKS_SQL = (
 )
 
 
-def _sent(conn: Any, statements: tuple[str, ...], key: dict[str, Any]) -> list[Any]:
+def sent(conn: Any, statements: tuple[str, ...], key: dict[str, Any]) -> list[Any]:
+    """A cursor for each of *statements*: sent together where the connection allows, one by one otherwise."""
     cursors = read_together(conn, [(statement, key) for statement in statements])
     if cursors is not None:
         return cursors
@@ -57,6 +58,16 @@ def _sent(conn: Any, statements: tuple[str, ...], key: dict[str, Any]) -> list[A
         cursors.append(cursor)
         cursor.execute(statement, key)
     return cursors
+
+
+def rows_of(conn: Any, statements: tuple[str, ...], key: dict[str, Any]) -> list[list[Any]]:
+    """The rows of each of *statements*, sent as ``sent`` sends them."""
+    cursors = sent(conn, statements, key)
+    try:
+        return [cursor.fetchall() for cursor in cursors]
+    finally:
+        for cursor in cursors:
+            cursor.close()
 
 
 def _attach_tasks(rows: list[Any], stages: dict[str, Any]) -> None:
@@ -72,7 +83,7 @@ def load_stage(conn: Any, stage_id: str, tenant: str) -> Any:
     """The stage with its tasks, its workflow, its upstream stages and its synthetic stages with their tasks."""
     key = {"id": stage_id, "tenant": tenant}
     statements = (STAGE_SQL, STAGE_OWNER_SQL, STAGE_RELATED_SQL, STAGE_TASKS_SQL)
-    stage_cur, owner_cur, related_cur, task_cur = _sent(conn, statements, key)
+    stage_cur, owner_cur, related_cur, task_cur = sent(conn, statements, key)
     try:
         stage_row = stage_cur.fetchone()
         if not stage_row:
@@ -100,7 +111,7 @@ def load_stage(conn: Any, stage_id: str, tenant: str) -> Any:
 def load_workflow(conn: Any, execution_id: str, tenant: str) -> Workflow:
     """The workflow with its stages and their tasks."""
     key = {"id": execution_id, "tenant": tenant}
-    workflow_cur, stage_cur, task_cur = _sent(conn, (WORKFLOW_SQL, WORKFLOW_STAGES_SQL, WORKFLOW_TASKS_SQL), key)
+    workflow_cur, stage_cur, task_cur = sent(conn, (WORKFLOW_SQL, WORKFLOW_STAGES_SQL, WORKFLOW_TASKS_SQL), key)
     try:
         row = workflow_cur.fetchone()
         if not row:

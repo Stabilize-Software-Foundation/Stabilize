@@ -1,0 +1,12 @@
+test-id: tests/test_pool_one_connection_per_thread.py::test_the_check_outside_a_transaction_finds_the_table_again_after_the_grant
+--- a/src/stabilize/persistence/postgres/signals.py
++++ b/src/stabilize/persistence/postgres/signals.py
+@@ -81,7 +81,7 @@
+     def _signal_probe_due(self) -> bool:
+         if self._signal_storage_usable is True:
+             return False
+-        return self._signal_storage_usable is None or time.monotonic() >= self._signal_storage_retry_at
++        return self._signal_storage_usable is None
+ 
+     def supports_signal_storage(self) -> bool:
+         """Whether workflow_signals is reachable by this store's role.

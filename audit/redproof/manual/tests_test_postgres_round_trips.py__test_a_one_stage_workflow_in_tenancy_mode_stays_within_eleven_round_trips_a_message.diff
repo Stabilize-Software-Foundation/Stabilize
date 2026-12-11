@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_round_trips.py::test_a_one_stage_workflow_in_tenancy_mode_stays_within_eleven_round_trips_a_message
+--- a/src/stabilize/persistence/framing.py
++++ b/src/stabilize/persistence/framing.py
+@@ -45,7 +45,7 @@
+ 
+ 
+ def pipeline_enabled() -> bool:
+-    return os.environ.get(PIPELINE_ENV, "1").strip().lower() not in OFF_VALUES
++    return False
+ 
+ 
+ def can_frame(conn: Any) -> bool:

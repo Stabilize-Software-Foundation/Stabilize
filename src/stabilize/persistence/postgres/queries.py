@@ -11,6 +11,7 @@ from stabilize.persistence.postgres.converters import (
     row_to_stage,
     row_to_task,
 )
+from stabilize.persistence.postgres.loads import rows_of
 from stabilize.persistence.store.criteria import cursor_sql, order_sql, time_window_sql, version_sql
 
 _STAGE = select_list("stage_executions", "postgres")
@@ -51,107 +52,82 @@ def load_tasks_for_stages(cur: Any, stages: list[StageExecution], tenant: str) -
             stage_ref.tasks.append(task)
 
 
+_REQUISITES_SQL = (
+    "SELECT requisite_stage_ref_ids FROM stage_executions "
+    "WHERE execution_id = %(execution_id)s AND ref_id = %(ref_id)s AND stabilize_tenant = %(tenant)s"
+)
+_UPSTREAM = "execution_id = %(execution_id)s AND ref_id = ANY(%(requisites)s) AND stabilize_tenant = %(tenant)s"
+_DOWNSTREAM = (
+    "execution_id = %(execution_id)s AND %(ref_id)s = ANY(requisite_stage_ref_ids) AND stabilize_tenant = %(tenant)s"
+)
+_SYNTHETIC = "execution_id = %(execution_id)s AND parent_stage_id = %(parent_id)s AND stabilize_tenant = %(tenant)s"
+_GRAPH_SQL = (
+    "SELECT ref_id, requisite_stage_ref_ids, outputs FROM stage_executions "
+    "WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s"
+)
+
+
+def _stages_sql(where: str) -> str:
+    return f"SELECT {_STAGE} FROM stage_executions WHERE {where} ORDER BY id"
+
+
+def _tasks_sql(where: str) -> str:
+    return (
+        f"SELECT {_TASK} FROM task_executions WHERE stage_id = ANY(ARRAY("
+        f"SELECT id FROM stage_executions WHERE {where})) AND stabilize_tenant = %(tenant)s ORDER BY id ASC"
+    )
+
+
+def _with_tasks(stage_rows: list[Any], task_rows: list[Any]) -> list[StageExecution]:
+    stages = [row_to_stage(cast("dict[str, Any]", row)) for row in stage_rows]
+    owners = {stage.id: stage for stage in stages}
+    for row in task_rows:
+        owner = owners.get(row["stage_id"])
+        if owner is not None:
+            task = row_to_task(cast("dict[str, Any]", row))
+            task.stage = owner
+            owner.tasks.append(task)
+    return stages
+
+
+def _stages_then_tasks(conn: Any, where: str, key: dict[str, Any]) -> list[StageExecution]:
+    (stage_rows,) = rows_of(conn, (_stages_sql(where),), key)
+    if not stage_rows:
+        return []
+    (task_rows,) = rows_of(conn, (_tasks_sql(where),), key)
+    return _with_tasks(stage_rows, task_rows)
+
+
 def get_upstream_stages(engine: Any, execution_id: str, stage_ref_id: str) -> list[StageExecution]:
     """Get upstream stages with tasks loaded."""
-    with engine.connection() as conn, conn.cursor() as cur:
-        # First find the requisite ref ids of the target stage
-        cur.execute(
-            """
-                SELECT requisite_stage_ref_ids FROM stage_executions
-                WHERE execution_id = %(execution_id)s AND ref_id = %(ref_id)s AND stabilize_tenant = %(tenant)s
-                """,
-            {"execution_id": execution_id, "ref_id": stage_ref_id, "tenant": engine.tenant},
-        )
-        row = cur.fetchone()
-        if not row or not row["requisite_stage_ref_ids"]:
+    key: dict[str, Any] = {"execution_id": execution_id, "ref_id": stage_ref_id, "tenant": engine.tenant}
+    with engine.connection() as conn:
+        (found,) = rows_of(conn, (_REQUISITES_SQL,), key)
+        if not found or not found[0]["requisite_stage_ref_ids"]:
             return []
-
-        requisites = list(row["requisite_stage_ref_ids"])
-
-        # Now fetch those stages
-        cur.execute(
-            f"""
-                SELECT {_STAGE} FROM stage_executions
-                WHERE execution_id = %(execution_id)s
-                AND ref_id = ANY(%(requisites)s) AND stabilize_tenant = %(tenant)s
-                ORDER BY id
-                """,
-            {"execution_id": execution_id, "requisites": requisites, "tenant": engine.tenant},
-        )
-
-        stages = []
-        for stage_row in cur.fetchall():
-            stage = row_to_stage(cast("dict[str, Any]", stage_row))
-            stages.append(stage)
-
-        # Load tasks for all stages
-        load_tasks_for_stages(cur, stages, engine.tenant)
-
-        return stages
+        key["requisites"] = list(found[0]["requisite_stage_ref_ids"])
+        stage_rows, task_rows = rows_of(conn, (_stages_sql(_UPSTREAM), _tasks_sql(_UPSTREAM)), key)
+        return _with_tasks(stage_rows, task_rows)
 
 
 def get_downstream_stages(engine: Any, execution_id: str, stage_ref_id: str) -> list[StageExecution]:
     """Get downstream stages with tasks loaded."""
-    with engine.connection() as conn, conn.cursor() as cur:
-        # Find stages that have stage_ref_id in their requisites
-        cur.execute(
-            f"""
-                SELECT {_STAGE} FROM stage_executions
-                WHERE execution_id = %(execution_id)s
-                AND %(ref_id)s = ANY(requisite_stage_ref_ids) AND stabilize_tenant = %(tenant)s
-                ORDER BY id
-                """,
-            {"execution_id": execution_id, "ref_id": stage_ref_id, "tenant": engine.tenant},
-        )
-
-        stages = []
-        for stage_row in cur.fetchall():
-            stage = row_to_stage(cast("dict[str, Any]", stage_row))
-            stages.append(stage)
-
-        # Load tasks for all stages
-        load_tasks_for_stages(cur, stages, engine.tenant)
-
-        return stages
+    key = {"execution_id": execution_id, "ref_id": stage_ref_id, "tenant": engine.tenant}
+    with engine.connection() as conn:
+        return _stages_then_tasks(conn, _DOWNSTREAM, key)
 
 
 def get_synthetic_stages(engine: Any, execution_id: str, parent_stage_id: str) -> list[StageExecution]:
     """Get synthetic stages with tasks loaded."""
-    with engine.connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-                SELECT {_STAGE} FROM stage_executions
-                WHERE execution_id = %(execution_id)s
-                AND parent_stage_id = %(parent_id)s AND stabilize_tenant = %(tenant)s
-                ORDER BY id
-                """,
-            {"execution_id": execution_id, "parent_id": parent_stage_id, "tenant": engine.tenant},
-        )
-
-        stages = []
-        for stage_row in cur.fetchall():
-            stage = row_to_stage(cast("dict[str, Any]", stage_row))
-            stages.append(stage)
-
-        # Load tasks for all stages
-        load_tasks_for_stages(cur, stages, engine.tenant)
-
-        return stages
+    key = {"execution_id": execution_id, "parent_id": parent_stage_id, "tenant": engine.tenant}
+    with engine.connection() as conn:
+        return _stages_then_tasks(conn, _SYNTHETIC, key)
 
 
 def get_merged_ancestor_outputs(engine: Any, execution_id: str, stage_ref_id: str) -> dict[str, Any]:
     """Get merged outputs from all ancestor stages."""
-    # Fetch lightweight graph (ref_id, requisites, outputs)
-    with engine.connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-                SELECT ref_id, requisite_stage_ref_ids, outputs
-                FROM stage_executions
-                WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s
-                """,
-            {"execution_id": execution_id, "tenant": engine.tenant},
-        )
-        rows = cur.fetchall()
+    with engine.connection() as conn:
+        (rows,) = rows_of(conn, (_GRAPH_SQL,), {"execution_id": execution_id, "tenant": engine.tenant})
 
     # Build graph in memory
     nodes: dict[str, dict[str, Any]] = {}

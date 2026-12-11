@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_round_trips.py::test_with_the_switch_off_a_transaction_of_one_statement_is_three_round_trips
+--- a/src/stabilize/persistence/framing.py
++++ b/src/stabilize/persistence/framing.py
+@@ -45,7 +45,7 @@
+ 
+ 
+ def pipeline_enabled() -> bool:
+-    return os.environ.get(PIPELINE_ENV, "1").strip().lower() not in OFF_VALUES
++    return True
+ 
+ 
+ def can_frame(conn: Any) -> bool:

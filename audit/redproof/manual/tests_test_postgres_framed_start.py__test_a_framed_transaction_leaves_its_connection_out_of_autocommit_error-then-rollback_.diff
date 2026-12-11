@@ -1,0 +1,13 @@
+test-id: tests/test_postgres_framed_start.py::test_a_framed_transaction_leaves_its_connection_out_of_autocommit[error-then-rollback]
+--- a/src/stabilize/persistence/borrow_hook.py
++++ b/src/stabilize/persistence/borrow_hook.py
+@@ -100,8 +100,7 @@
+             try:
+                 super().rollback()
+             finally:
+-                if self._stabilize_framed:
+-                    framing.unframe(self)
++                pass
+             if self._stabilize_arm is not None:
+                 self._stabilize_pending = True
+ 

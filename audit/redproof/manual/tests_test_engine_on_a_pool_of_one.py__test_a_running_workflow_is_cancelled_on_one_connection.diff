@@ -1,0 +1,12 @@
+test-id: tests/test_engine_on_a_pool_of_one.py::test_a_running_workflow_is_cancelled_on_one_connection
+--- a/src/stabilize/persistence/postgres/store.py
++++ b/src/stabilize/persistence/postgres/store.py
+@@ -131,7 +131,7 @@
+         transaction, or else a borrow. With *apart*, statements on a held connection run under a
+         savepoint, so a failure the caller absorbs does not fail the holder's transaction.
+         """
+-        conn = held(self._pool, self._scope)
++        conn = None
+         if conn is None:
+             with self._borrow() as borrowed:
+                 yield borrowed

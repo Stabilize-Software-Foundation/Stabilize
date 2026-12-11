@@ -1,0 +1,11 @@
+test-id: tests/test_postgres_framed_start.py::test_a_refused_arm_is_refused_again_at_the_next_statement[framed]
+--- a/src/stabilize/persistence/framing.py
++++ b/src/stabilize/persistence/framing.py
+@@ -107,7 +107,6 @@
+             raise refusal from exc
+         arm_verdict(arm_cursor.fetchone(), *parts)
+     except BaseException:
+-        _roll_back(conn)
+         raise
+     finally:
+         arm_cursor.close()

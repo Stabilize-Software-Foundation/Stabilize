@@ -121,12 +121,12 @@ def test_a_fence_refusal_in_the_poll_loop_latches_the_processor(
     try:
         Orchestrator(queue, store=store).start(_workflow())
 
-        def unarmed(conn: Any, tenant: str, setting: str | None, reader: Any = None) -> str:
+        def unarmed(tenant: str, setting: str | None, reader: Any) -> None:
             if reader is not None:
                 reader.record("tenancy")
-            return "tenancy"
 
-        monkeypatch.setattr("stabilize.persistence.tenancy.arm_connection", unarmed)
+        monkeypatch.setattr("stabilize.persistence.tenancy.arm_statement", unarmed)
+        monkeypatch.setattr("stabilize.persistence.framing.arm_statement", unarmed)
         processor.start()
         _wait_until_stopped(processor)
         assert not processor.is_running

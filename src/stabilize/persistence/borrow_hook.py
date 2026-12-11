@@ -56,7 +56,7 @@ def engine_connection_class() -> type[Any]:
     class EngineCursor(psycopg.Cursor):
         def execute(self, query: Any, params: Any = None, **kwargs: Any) -> Any:
             connection: Any = self.connection
-            if connection._stabilize_arm is not None:
+            if connection._stabilize_arm is not None and not connection._stabilize_arming:
                 if not connection._stabilize_pending and framing.between_transactions(connection):
                     connection._stabilize_left_transaction()
                 if connection._stabilize_pending:
@@ -68,7 +68,7 @@ def engine_connection_class() -> type[Any]:
 
         def executemany(self, query: Any, params_seq: Any, **kwargs: Any) -> Any:
             connection: Any = self.connection
-            if connection._stabilize_arm is not None:
+            if connection._stabilize_arm is not None and not connection._stabilize_arming:
                 if not connection._stabilize_pending and framing.between_transactions(connection):
                     connection._stabilize_left_transaction()
                 connection._stabilize_arm_if_pending()
@@ -78,6 +78,7 @@ def engine_connection_class() -> type[Any]:
         _stabilize_arm: Callable[[], Any] | None = None
         _stabilize_parts: tuple[Any, Any, Any] | None = None
         _stabilize_pending: bool = False
+        _stabilize_arming: bool = False
         _stabilize_framed: bool = False
         _stabilize_frames: bool = True
         _stabilize_begin: Any = None
@@ -114,10 +115,13 @@ def engine_connection_class() -> type[Any]:
             if arm is None or not self._stabilize_pending:
                 return
             self._stabilize_pending = False
+            self._stabilize_arming = True
             try:
                 arm()
             except BaseException:
                 self._stabilize_pending = True
                 raise
+            finally:
+                self._stabilize_arming = False
 
     return EngineConnection
