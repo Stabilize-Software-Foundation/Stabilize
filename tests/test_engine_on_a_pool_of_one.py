@@ -126,20 +126,21 @@ def test_a_chain_and_a_join_complete_on_one_connection(engine: Engine) -> None:
             stage("d", ["quick"], needs={"b", "c"}),
         ]
     )
+    engine.needed_one_connection()
     assert done.status == WorkflowStatus.SUCCEEDED, _statuses(done)
     assert RUNS == {"a": 1, "b": 2, "c": 3, "d": 1}
-    engine.needed_one_connection()
 
 
 def test_a_failing_task_ends_the_workflow_on_one_connection(engine: Engine) -> None:
     done = engine.run([stage("a", ["quick"]), stage("b", ["fails"], needs={"a"}), stage("c", ["quick"], needs={"b"})])
+    engine.needed_one_connection()
     assert done.status == WorkflowStatus.TERMINAL, _statuses(done)
     assert _statuses(done)["b"] == "TERMINAL"
-    engine.needed_one_connection()
 
 
 def test_a_suspended_stage_resumes_on_a_signal_on_one_connection(engine: Engine) -> None:
     waiting = engine.run([stage("gate", ["gate"]), stage("after", ["quick"], needs={"gate"})])
+    engine.needed_one_connection()
     assert (waiting.status.name, _statuses(waiting)["gate"]) == ("RUNNING", "SUSPENDED")
     gate = waiting.stage_by_ref_id("gate")
     engine.queue.push(
@@ -153,9 +154,9 @@ def test_a_suspended_stage_resumes_on_a_signal_on_one_connection(engine: Engine)
         )
     )
     done = engine.drive()
+    engine.needed_one_connection()
     assert done.status == WorkflowStatus.SUCCEEDED, _statuses(done)
     assert done.stage_by_ref_id("gate").outputs.get("signal") == "go"
-    engine.needed_one_connection()
 
 
 def test_a_running_workflow_is_cancelled_on_one_connection(engine: Engine) -> None:
@@ -164,6 +165,6 @@ def test_a_running_workflow_is_cancelled_on_one_connection(engine: Engine) -> No
     assert _statuses(held) == {"a": "RUNNING", "b": "NOT_STARTED"}
     Orchestrator(engine.queue, store=engine.store).cancel(held, user="operator", reason="stop")
     done = engine.drive()
+    engine.needed_one_connection()
     assert done.status == WorkflowStatus.CANCELED, _statuses(done)
     assert "b" not in RUNS
-    engine.needed_one_connection()
