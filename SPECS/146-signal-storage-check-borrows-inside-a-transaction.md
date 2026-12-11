@@ -146,3 +146,16 @@ borrow, from the borrow record of pipeline 9060:
   the transaction may have written. Each returns what the transaction will commit.
 - Callers outside a transaction (the `with_stage` and `with_execution` loads of every handler, the public API):
   unchanged, they borrow as before.
+
+## 2026-12-11: pipeline 9088 (commit d259e5f)
+
+- E10 to E12: `test_a_read_inside_a_transaction_sees_what_the_transaction_has_written`,
+  `test_a_read_after_a_failed_statement_in_its_transaction_fails_at_once_on_a_pool_of_one` and
+  `test_a_read_made_first_in_a_transaction_block_runs_inside_the_transaction` went red on published 0.39.0 for
+  their stated reasons (falsify job 45272: `before the commit, reads of the stage returned`, `the read failed with
+  PoolTimeout`, `the read ran outside the transaction it was made in`) and pass on the checkout.
+- The suite ran under the borrow watch with no test marked `second_connection`: 3,637 passed on Python 3.14 (job
+  45268) and 3,626 on 3.11 (45270). The existing suite on published 0.39.0 passed (baseline job 45271).
+- Not exercised: a pooler between the engine and PostgreSQL, a store or queue class of a consumer that overrides
+  `_borrow`, and a read reached from an `except` block inside a transaction block other than by lexical nesting.
+

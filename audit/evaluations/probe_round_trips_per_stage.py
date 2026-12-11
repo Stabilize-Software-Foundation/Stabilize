@@ -13,6 +13,9 @@ divided by 4.
   D        the proxy delays: the traced round trips took at least 0.9 of their number times the
            round trip time
   E        printed, not judged: the same chain with event sourcing on
+  F        printed, not judged: the round trips the process sent between a transaction's UPDATE of a
+           pipeline_executions row and the end of that transaction, without and with event sourcing
+           (FaultLine's report of a 1.4 s wait on such a row)
 
     STABILIZE_PROBE_DSN=postgresql://... python audit/evaluations/probe_round_trips_per_stage.py
 """
@@ -121,6 +124,80 @@ class DelayProxy:
             await delivery
 
 
+class RowHeld:
+    """Counts the round trips sent while a transaction holds a pipeline_executions row it updated."""
+
+    def __init__(self, wire: Wire) -> None:
+        self.wire = wire
+        self.holder: Any = None
+        self.early = 0
+        self.what = ""
+        self.held: list[tuple[str, int]] = []
+        self.unseen = 0
+        self._originals: tuple[Any, Any, Any] | None = None
+
+    def install(self) -> None:
+        import psycopg
+        from psycopg.pq import PipelineStatus, TransactionStatus
+
+        watch = self
+        original_execute = psycopg.Cursor.execute
+        original_commit = psycopg.Connection.commit
+        original_rollback = psycopg.Connection.rollback
+        self._originals = (original_execute, original_commit, original_rollback)
+
+        def execute(cursor: Any, query: Any, params: Any = None, **kwargs: Any) -> Any:
+            holder = watch.holder
+            if holder is not None:
+                pgconn = holder.pgconn
+                idle = pgconn.transaction_status == TransactionStatus.IDLE
+                if idle and pgconn.pipeline_status == PipelineStatus.OFF:
+                    watch.unseen += 1
+                    watch.holder = None
+            result = original_execute(cursor, query, params, **kwargs)
+            if watch.holder is None and isinstance(query, str) and "UPDATE pipeline_executions" in query:
+                watch.wire.cut()
+                watch.holder = cursor.connection
+                watch.early = int(cursor.connection.pgconn.pipeline_status != PipelineStatus.OFF)
+                watch.what = "config_version" if "config_version =" in query else "status"
+            return result
+
+        def ended(original: Any) -> Any:
+            def end(conn: Any) -> None:
+                original(conn)
+                if conn is watch.holder:
+                    watch.held.append((watch.what, len(watch.wire.cut()) - watch.early))
+                    watch.holder = None
+
+            return end
+
+        cursor_class: Any = psycopg.Cursor
+        connection_class: Any = psycopg.Connection
+        cursor_class.execute = execute
+        connection_class.commit = ended(original_commit)
+        connection_class.rollback = ended(original_rollback)
+
+    def remove(self) -> None:
+        import psycopg
+
+        if self._originals is not None:
+            cursor_class: Any = psycopg.Cursor
+            connection_class: Any = psycopg.Connection
+            cursor_class.execute, connection_class.commit, connection_class.rollback = self._originals
+            self._originals = None
+        self.wire.close()
+
+    def report(self) -> str:
+        if not self.held:
+            return f"no transaction that updated a workflow row was seen to end ({self.unseen} ended unseen)"
+        status = sorted(count for what, count in self.held if what == "status")
+        other = sorted(count for what, count in self.held if what != "status")
+        return (
+            f"after a status update {status} round trips, after a config_version update {other}, "
+            f"{self.unseen} ended unseen"
+        )
+
+
 def _through(dsn: str, port: int) -> str:
     parts = urlsplit(dsn)
     user = parts.username or ""
@@ -145,7 +222,7 @@ def _chain(length: int) -> Workflow:
     )
 
 
-def measure(dsn: str, directory: str, name: str, events: bool = False) -> dict[str, float]:
+def measure(dsn: str, directory: str, name: str, events: bool = False, held: bool = False) -> dict[str, Any]:
     from stabilize.persistence.pool_options import PoolOptions
     from stabilize.persistence.postgres import PostgresWorkflowStore
     from stabilize.queue import PostgresQueue
@@ -178,11 +255,16 @@ def measure(dsn: str, directory: str, name: str, events: bool = False) -> dict[s
             raise RuntimeError(f"a chain of {length} ended {status}")
         return trips, seconds
 
+    watch = RowHeld(Wire(wire.path)) if held else None
     try:
+        if watch is not None:
+            watch.install()
         run(2)
         short_trips, short_seconds = run(2)
         long_trips, long_seconds = run(6)
     finally:
+        if watch is not None:
+            watch.remove()
         if events:
             from stabilize.events import reset_event_bus, reset_event_recorder
 
@@ -197,7 +279,15 @@ def measure(dsn: str, directory: str, name: str, events: bool = False) -> dict[s
         "seconds_per_stage": (long_seconds - short_seconds) / 4,
         "trips": float(long_trips),
         "seconds": long_seconds,
+        "held": watch.report() if watch is not None else "",
     }
+
+
+def _held(dsn: str, directory: str, name: str, events: bool) -> str:
+    try:
+        return str(measure(dsn, directory, name, events=events, held=True)["held"])
+    except Exception as error:
+        return f"not measured: {error!r}"
 
 
 def main() -> int:
@@ -221,6 +311,8 @@ def main() -> int:
             finally:
                 os.environ.pop(SWITCH, None)
             with_events = measure(dsn, directory, "events", events=True)
+            held_plain = _held(dsn, directory, "held", False)
+            held_events = _held(dsn, directory, "held-events", True)
         finally:
             proxy.stop()
     limit = direct["seconds_per_stage"] + BUDGET * ROUND_TRIP_S + ALLOWANCE_S
@@ -261,6 +353,8 @@ def main() -> int:
         if not ok:
             failures.append(label.split(" ", 1)[0])
     print(f"[INFO] E with event sourcing on, one more stage costs {with_events['per_stage']:.1f} round trips")
+    print(f"[INFO] F while a workflow row is held, without event sourcing: {held_plain}")
+    print(f"[INFO] F while a workflow row is held, with event sourcing: {held_events}")
     if failures:
         print(f"VERDICT: FAIL — {', '.join(failures)}")
         return 1

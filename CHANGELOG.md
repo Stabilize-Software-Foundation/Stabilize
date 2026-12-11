@@ -29,8 +29,8 @@ The upgrade notes below list the behaviours that change.
   `retrieve` take one round trip each, where 0.39.0 took 6 and 5 in single mode and 7 and 6 in tenancy
   mode. The reads of upstream, downstream and synthetic stages and of ancestor outputs no longer pay
   for a `BEGIN` and a `COMMIT`. Claiming a message takes 2 round trips, down from 3. In CI one more
-  stage in a chain cost 47.5 round trips, and 49.5 through a proxy that held each round trip for
-  10 ms. Published 0.39.0 took between 103 and 107 in the same pipelines. A one-stage workflow in
+  stage in a chain cost between 47.5 and 49.5 round trips, measured directly and through a proxy that
+  held each round trip for 10 ms. Published 0.39.0 took between 103 and 107 in the same pipelines. A one-stage workflow in
   tenancy mode took 62 round trips for its 7 messages, down from 155. With the database 95 ms away,
   50 round trips are about 4.8 s a stage. The statement counts in `docs/guide/query_budget.rst` did
   not rise.
@@ -50,7 +50,9 @@ The upgrade notes below list the behaviours that change.
 ### Added
 
 - **`STABILIZE_PG_PIPELINE`.** Set it to `0`, `false`, `no` or `off` and the engine sends each
-  statement in a round trip of its own, as 0.39.0 does. It is on by default.
+  statement in a round trip of its own, as 0.39.0 does. It is on by default. In CI, where the database
+  runs on the same host, a message took 12 to 14 % less wall time with it on than with it off, and
+  its CPU time differed by 4 % or less.
 
 ### Changed
 

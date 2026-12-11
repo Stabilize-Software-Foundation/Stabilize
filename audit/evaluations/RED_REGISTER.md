@@ -433,3 +433,12 @@ while it held a connection. The 13 that failed hold several connections by desig
 `test_tenants_do_not_block_each_other_on_the_admission_lock`, and 6 tests that assert a pool's size or
 options. The sweep job was removed from `.rodmena/ci.yml` after that run. From 0.40.0 the autouse
 fixture `one_connection_per_thread` fails a test in which a thread borrows from a pool it holds.
+
+Release candidate d259e5f, pipeline 9088: the falsify job (45272) ran the 31 tests of
+`expect/0.39.0.tests` and `probe_round_trips_per_stage.py` on published 0.39.0, and each went red for its
+stated reason (32 of 32), the three newest among them: `before the commit, reads of the stage returned`,
+`the read failed with PoolTimeout` and `the read ran outside the transaction it was made in`. On the
+checkout the suite passed on Python 3.14 (3,637 passed, job 45268) and 3.11 (3,626 passed, 45270), the
+existing suite passed on published 0.39.0 (45271), and the round-trip probe printed 49.5 round trips for
+one more stage, direct and through the proxy, and 106.5 with `STABILIZE_PG_PIPELINE=0` (fleet job 45278).
+

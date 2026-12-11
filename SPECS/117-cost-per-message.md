@@ -132,3 +132,25 @@ a stage at 10 ms a round trip.
   bounds the rate. Recorded as a missed target of this ticket; it does not hold the release.
 - E12 is decided after the A/B step has run to its end. It failed in 9066 on the recursion defect and did not run
   in 9076 because the statement gate before it failed.
+
+## 2026-12-11: pipeline 9088 (commit d259e5f) and the decision of E12
+
+- E12, measured (bench job 45277, PostgreSQL on the same host, synchronous path, lowest of 5 runs):
+  pure-Python psycopg 9.09 ms CPU a message with the switch on and 8.73 off (+4.1 %), wall time 13.31 ms on and
+  15.17 off (-12.3 %). C psycopg 5.24 ms CPU on and 5.27 off (-0.6 %), wall time 9.70 ms on and 11.32 off
+  (-14.3 %). Medians: 9.27 and 9.37 ms CPU, 5.39 and 5.49 ms CPU.
+- Decision: the default is on. With the database on the same host, where a round trip costs least, wall time a
+  message is 12 to 14 % lower and CPU time differs by 4 % or less in either direction. "On above a measured round
+  trip time" [REJECTED: there is no round trip time at which off is faster in this measurement, and a threshold
+  would need a probe statement at pool start]. "Off" [REJECTED: 0.39.0's 103 to 107 round trips a stage].
+- E7: 49.5 round trips direct and 49.5 through the proxy (fleet job 45278), budget 52. With 9076 that is 47.5 to
+  49.5. One-stage workflow in tenancy mode: 62 round trips for 7 messages (5, 10, 6, 6, 6, 7 and 4, plus 2 for
+  each claim), 113 statements, 78 for each extra stage.
+- E8: 106.5 with the switch off.
+- E15: `test_a_read_made_first_in_a_transaction_block_runs_inside_the_transaction` red on published 0.39.0
+  (falsify job 45272) and green on the checkout.
+- E1: 1.09 times the 0.34.6 rate for 500 preloaded workflows in this run (7.88/s against 7.21/s). NOT MET, as
+  recorded above.
+- Suites: 3,637 passed and 14 skipped on Python 3.14 (job 45268), 3,626 passed and 25 skipped on 3.11 (45270).
+- FaultLine's second report (a workflow row held for 1.4 s) is ticket #147. Block F of the round-trip probe
+  prints the round trips sent while such a row is held.
