@@ -154,3 +154,16 @@ a stage at 10 ms a round trip.
 - Suites: 3,637 passed and 14 skipped on Python 3.14 (job 45268), 3,626 passed and 25 skipped on 3.11 (45270).
 - FaultLine's second report (a workflow row held for 1.4 s) is ticket #147. Block F of the round-trip probe
   prints the round trips sent while such a row is held.
+
+## 2026-12-11: pipeline 9103 (main, merge commit faf0d0a): a second A/B run
+
+- E12, second measurement (bench job 45374, a less loaded host): pure-Python psycopg 3.13 ms CPU a message on and
+  2.99 off (+4.7 %), wall time 4.79 ms on and 5.08 off (-5.7 %). C psycopg 1.82 ms CPU on and 1.77 off (+2.8 %),
+  wall time 3.62 ms on and 3.89 off (-6.9 %).
+- Over both runs: wall time a message 5.7 to 14.3 % lower with the switch on, CPU time between 0.6 % lower and
+  4.7 % higher. The decision stands: on by default. The changelog sentence written from 9088 alone ("12 to 14 %",
+  "4 % or less") was corrected to the range of both runs before publishing.
+- E7 again 49.5 round trips direct and through the proxy (fleet job 45375); 500 preloaded workflows at 1.45 times
+  the 0.34.6 rate (E1 NOT MET).
+- Suites: 3,637 passed on Python 3.14 (45365), 3,626 on 3.11 (45367). Falsify job 45369: 32 of 32 red on 0.39.0.
+
