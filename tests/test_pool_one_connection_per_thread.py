@@ -235,3 +235,43 @@ def test_the_check_outside_a_transaction_finds_the_table_again_after_the_grant(
         assert store.supports_signal_storage() is True
     finally:
         store.close()
+
+
+def test_a_read_inside_a_transaction_sees_what_the_transaction_has_written(db: str) -> None:
+    store = _store(db, 3)
+    try:
+        (stage,) = _running(store)
+        seen: dict[str, str] = {}
+
+        def outside() -> None:
+            seen["another thread"] = store.retrieve_stage(stage.id).status.name
+
+        with store.transaction() as txn:
+            _finish(txn, stage)
+            seen["the same thread"] = store.retrieve_stage(stage.id).status.name
+            reader = threading.Thread(target=outside)
+            reader.start()
+            reader.join(timeout=10)
+        assert seen == {"the same thread": "SUCCEEDED", "another thread": "RUNNING"}, (
+            f"before the commit, reads of the stage returned {seen}"
+        )
+        assert store.retrieve_stage(stage.id).status == WorkflowStatus.SUCCEEDED
+    finally:
+        store.close()
+
+
+def test_a_read_after_a_failed_statement_in_its_transaction_fails_at_once_on_a_pool_of_one(db: str) -> None:
+    store = _store(db, 1)
+    try:
+        (stage,) = _running(store)
+        started = time.monotonic()
+        with pytest.raises(psycopg.Error) as refused, store.transaction() as txn:
+            with pytest.raises(psycopg.errors.UndefinedTable):
+                txn._conn.execute("SELECT 1 FROM no_such_table")
+            store.retrieve_stage(stage.id)
+        waited = time.monotonic() - started
+        assert refused.value.sqlstate == "25P02", f"the read failed with {refused.value!r} after {waited:.1f} s"
+        assert waited < POOL_WAIT, f"the read took {waited:.1f} s"
+        assert store.retrieve_stage(stage.id).status == WorkflowStatus.RUNNING
+    finally:
+        store.close()

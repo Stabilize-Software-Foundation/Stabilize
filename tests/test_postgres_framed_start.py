@@ -175,6 +175,20 @@ def test_a_transaction_setting_the_host_put_on_the_connection_is_kept(single_db:
         hosted.close()
 
 
+def test_a_read_made_first_in_a_transaction_block_runs_inside_the_transaction(single_db: str) -> None:
+    store = _store(single_db, options=PoolOptions(min_size=1, max_size=2))
+    try:
+        workflow = _workflow()
+        store.store(workflow)
+        stage_id = workflow.stages[0].id
+        with store.transaction() as txn:
+            assert _status(txn._conn) == "IDLE", "the block had run a statement already, so this test shows nothing"
+            assert store.retrieve_stage(stage_id).id == stage_id
+            assert _status(txn._conn) == "INTRANS", "the read ran outside the transaction it was made in"
+    finally:
+        store.close()
+
+
 def _raw_commit(conn: Any) -> None:
     conn.execute("SELECT 1")
     conn.execute("COMMIT")
