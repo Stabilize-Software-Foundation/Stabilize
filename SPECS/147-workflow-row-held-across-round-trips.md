@@ -101,3 +101,34 @@ What this decides:
   prints the statements of the longest transaction that held a workflow row. By the code the start transaction
   pushes one `StartStage` for each first stage; the measurement is to show it.
 
+## 2026-12-11: E3, first step measured (pipeline 9123: falsify job 45501 on 0.39.0, fleet job 45507 on 0.40.0)
+
+Workflows of 2, 2 and 6 stages that all start first and all end last. Round trips after a status update:
+
+- published 0.39.0: 2, 2, 2, 4, 4, 10 without event sourcing; 4, 4, 4, 7, 7, 13 with it;
+- 0.40.0: 2, 2, 2, 4, 4, 10 without; 4, 5, 5, 7, 7, 13 with.
+
+The statements of the longest transaction, printed by the probe: one `INSERT INTO queue_messages` for each first
+stage, then the ack `DELETE`, and with event sourcing one event insert before the pushes and two after the ack.
+For 6 first stages that is 7 statements and a COMMIT without event sourcing, and 10 round trips were counted;
+for 2 first stages 3 statements and a COMMIT, and 4 were counted.
+
+What this shows:
+
+- CONFIRMED on both releases: the transaction that moves a workflow to RUNNING holds the workflow's row while it
+  pushes one `StartStage` for each first stage, each in a round trip of its own. The hold grows with the number
+  of first stages: 3 round trips for one, 4 for two, 10 for six (7, 7 and 13 with event sourcing).
+- The 2 round trips beyond the statements for six first stages are not traced. psycopg prepares a statement at
+  its fifth use on a connection and may send the prepare in a round trip of its own; that would also account for
+  the single extra round trip seen earlier. This is a reading of psycopg, not a measurement.
+- FaultLine's "about 15" is the size of a start with 8 first stages and event sourcing, or of a completion with
+  many stages still running. Its fan-out bench used 24 parallel stages. Which transaction held its row on f01 is
+  still not known.
+
+Candidates, now concrete:
+
+- Push the `StartStage` messages of a start in one statement (one multi-row INSERT) [candidate: the hold stops
+  growing with the number of first stages; one statement text more in the queue].
+- Update the workflow's status last in the start transaction [candidate: shortest hold; changes the lock order].
+- Both wait for the director's decision on #147; neither is in 0.40.0.
+

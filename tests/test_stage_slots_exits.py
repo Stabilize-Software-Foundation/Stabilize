@@ -12,7 +12,7 @@ from stabilize.queue import Queue
 from stabilize.queue.messages import CancelStage, StartStage
 from stabilize.resilience.config import HandlerConfig
 from tests import stage_slots_support as slots
-from tests.audit_support import drive, make_processor, stage, start
+from tests.audit_support import drive, drive_until, make_processor, stage, start
 
 POOL = "pool"
 
@@ -122,15 +122,26 @@ def test_a_waiting_stage_that_is_blocked_on_a_mutex_lets_the_next_one_take_the_s
     ]
     wf = start(repository, queue, stages)
     processor = _processor(repository, queue)
+
+    def marks() -> dict[str, Any]:
+        return {ref: s.context.get(slots.WAITING) for ref, s in slots.by_ref(repository, wf.id).items()}
+
+    def status_of(ref: str) -> WorkflowStatus:
+        return slots.by_ref(repository, wf.id)[ref].status
+
+    drive_until(processor, repository, wf.id, lambda: None not in (marks()["first"], marks()["second"]))
     drive(processor, repository, wf.id, timeout=2.0, idle=0.5)
     began = slots.started(repository, wf.id)
     assert began == ["delay", "holder", "opener", "pre"], f"stages beyond the limit started: {began} of limit 1"
-    waiting = {ref: s.context.get(slots.WAITING) for ref, s in slots.by_ref(repository, wf.id).items()}
+    waiting = marks()
+    assert None not in (waiting["first"], waiting["second"]), f"a stage beyond the limit did not wait: {waiting}"
     assert waiting["first"] < waiting["second"], waiting
     slots.release(wf.id, "opener")
+    drive_until(processor, repository, wf.id, lambda: status_of("locker") == WorkflowStatus.RUNNING)
     drive(processor, repository, wf.id, timeout=1.5, idle=0.5)
-    assert slots.by_ref(repository, wf.id)["locker"].status == WorkflowStatus.RUNNING
+    assert status_of("locker") == WorkflowStatus.RUNNING
     slots.release(wf.id, "holder")
+    drive_until(processor, repository, wf.id, lambda: status_of("second") == WorkflowStatus.RUNNING)
     drive(processor, repository, wf.id, timeout=2.0, idle=0.5)
     now = {ref: s.status.name for ref, s in slots.by_ref(repository, wf.id).items()}
     assert (now["first"], now["second"]) == ("NOT_STARTED", "RUNNING"), (

@@ -84,6 +84,23 @@ def drive(
     return repository.retrieve(workflow_id)
 
 
+def drive_until(
+    processor: QueueProcessor,
+    repository: Any,
+    workflow_id: str,
+    reached: Callable[[], bool],
+    timeout: float = 20.0,
+    drop: Callable[[Any], bool] | None = None,
+) -> bool:
+    """Drive the workflow in short rounds until *reached* returns true or *timeout* runs out; say which."""
+    deadline = time.monotonic() + timeout
+    while not reached():
+        if time.monotonic() >= deadline:
+            return False
+        drive(processor, repository, workflow_id, timeout=0.5, idle=0.2, drop=drop)
+    return True
+
+
 def drop_first(type_name: str) -> Callable[[Any], bool]:
     state = {"done": False}
 
