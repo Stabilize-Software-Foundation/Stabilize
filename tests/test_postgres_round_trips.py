@@ -42,6 +42,7 @@ def _stage(ref: str, needs: set[str]) -> StageExecution:
         type="probe",
         name=ref,
         context={"n": ref},
+        outputs={f"from_{ref}": ref},
         requisite_stage_ref_ids=needs,
         tasks=[
             TaskExecution.create(f"{ref}-1", "noop", stage_start=True),
@@ -203,6 +204,34 @@ def test_a_stage_that_does_not_exist_is_reported_as_not_found(single: Traced) ->
 
     with pytest.raises(WorkflowNotFoundError):
         single.store.retrieve("01ZZZZZZZZZZZZZZZZZZZZZZZZ")
+
+
+def _refs(stages: list[Any]) -> list[tuple[str, int]]:
+    return sorted((found.ref_id, len(found.tasks)) for found in stages)
+
+
+AROUND: dict[str, tuple[Any, Any, int]] = {
+    "upstream": (lambda store, flow, _: _refs(store.get_upstream_stages(flow.id, "c")), [("a", 2), ("b", 2)], 2),
+    "no-upstream": (lambda store, flow, _: _refs(store.get_upstream_stages(flow.id, "a")), [], 1),
+    "downstream": (lambda store, flow, _: _refs(store.get_downstream_stages(flow.id, "a")), [("c", 2)], 2),
+    "no-downstream": (lambda store, flow, _: _refs(store.get_downstream_stages(flow.id, "c")), [], 1),
+    "no-synthetic": (lambda store, flow, target: _refs(store.get_synthetic_stages(flow.id, target.id)), [], 1),
+    "ancestor-outputs": (
+        lambda store, flow, _: store.get_merged_ancestor_outputs(flow.id, "c"),
+        {"from_a": "a", "from_b": "b"},
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize("read", list(AROUND))
+def test_reading_the_stages_around_a_stage_is_one_round_trip_a_step(single: Traced, read: str) -> None:
+    action, wanted, budget = AROUND[read]
+    workflow, target = _three(single)
+    found, trips = single.warmed(lambda: action(single.store, workflow, target))
+    assert found == wanted
+    assert trips, "the wire trace recorded nothing, so it cannot count"
+    assert len(trips) == budget, f"the {read} read took {len(trips)} round trips, not {budget}: {trips}"
 
 
 def test_a_transaction_of_one_statement_is_two_round_trips(single: Traced) -> None:
