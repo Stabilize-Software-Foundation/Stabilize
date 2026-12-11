@@ -80,3 +80,23 @@ Alternatives:
   several statements in one Query [REJECTED: changes parameter binding and drops prepared statements].
 - Default: on [candidate] vs on when the measured round trip time is above a threshold [candidate] vs off [candidate].
   Decided by E12.
+
+## 2026-12-11: changes to E8 and E11 after pipeline 9060
+
+- E8 (reworded). With `STABILIZE_PG_PIPELINE=0`, or without pipeline support in psycopg or libpq, the engine shall send one
+  statement per round trip and start transactions as 0.39.0 does. The SQL of the two loads differs from 0.39.0 (one
+  statement per table, three or four statements).
+- E11 (replaced). The pool reset callback that would have switched a returned connection out of autocommit is not built:
+  `commit()` and `rollback()` do it, and psycopg_pool calls one of them on every return, so no path reaches the callback.
+  In its place: when a statement finds no transaction open on an armed connection whose last transaction did not end
+  through `commit()` or `rollback()` (a raw `COMMIT`, or psycopg's `conn.transaction()` block), the engine shall treat it
+  as the first statement of a new transaction and arm it. On 0.39.0 that statement ran without the tenant set. This holds
+  with the switch on and off.
+- E13. If a tenant arm is refused, then the next statement on that connection shall be armed again and refused again. On
+  0.39.0 it ran in the open transaction without an arm.
+- E14. A frontend `Flush` with nothing sent since the last `Sync` or `Flush` is not a round trip. psycopg sends one after
+  the `Sync` that ends a pipeline. The delay probe checks the count against time: check D fails when the counter counts
+  more round trips than the delay accounts for.
+
+Measured on 0.39.0 by the delay probe (job 45102): 103.2 round trips for one more stage, 106.8 through the proxy; 1.15 s
+a stage at 10 ms a round trip.

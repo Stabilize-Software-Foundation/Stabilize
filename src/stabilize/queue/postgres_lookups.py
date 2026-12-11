@@ -26,6 +26,9 @@ class PostgresQueueLookupsMixin:
     def _borrow(self) -> AbstractContextManager[Any]:
         raise NotImplementedError
 
+    def _reading(self, apart: bool = False) -> AbstractContextManager[Any]:
+        raise NotImplementedError
+
     def has_pending_message_for_task(self, task_id: str) -> bool:
         """Check if there's already a pending message for a specific task.
 
@@ -37,7 +40,7 @@ class PostgresQueueLookupsMixin:
         Returns:
             True if a pending message exists for this task
         """
-        with self._borrow() as conn, conn.cursor() as cur:
+        with self._reading() as conn, conn.cursor() as cur:
             # Exact top-level match; served by the expression index
             # idx_<table>_task_id (see add_queue_task_id_index migration).
             cur.execute(
@@ -51,7 +54,7 @@ class PostgresQueueLookupsMixin:
             return cur.fetchone() is not None
 
     def has_pending_message_for_stage(self, stage_id: str) -> bool:
-        with self._borrow() as conn, conn.cursor() as cur:
+        with self._reading() as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT 1 FROM {self.table_name} WHERE payload ->> 'stage_id' = %s AND stabilize_tenant = %s LIMIT 1",
                 (stage_id, self.tenant),
@@ -59,7 +62,7 @@ class PostgresQueueLookupsMixin:
             return cur.fetchone() is not None
 
     def has_pending_message_for_config(self, pipeline_config_id: str) -> bool:
-        with self._borrow() as conn, conn.cursor() as cur:
+        with self._reading() as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT 1 FROM {self.table_name} "
                 "WHERE payload ->> 'pipeline_config_id' = %s AND stabilize_tenant = %s LIMIT 1",
@@ -68,7 +71,7 @@ class PostgresQueueLookupsMixin:
             return cur.fetchone() is not None
 
     def dead_letter_moved_at_ms(self, message_type: str, execution_id: str, target_id: str | None) -> int | None:
-        with self._borrow() as conn, conn.cursor() as cur:
+        with self._reading(apart=True) as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT (EXTRACT(EPOCH FROM max(moved_at)) * 1000)::bigint AS ms FROM {self.table_name}_dlq "
                 "WHERE message_type = %(type)s AND payload ->> 'execution_id' = %(execution_id)s "
@@ -82,7 +85,7 @@ class PostgresQueueLookupsMixin:
 
     def has_pending_message_for_execution(self, execution_id: str) -> bool:
         """Whether any queued message targets this workflow."""
-        with self._borrow() as conn, conn.cursor() as cur:
+        with self._reading() as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT 1 FROM {self.table_name} "
                 "WHERE payload ->> 'execution_id' = %s AND stabilize_tenant = %s LIMIT 1",

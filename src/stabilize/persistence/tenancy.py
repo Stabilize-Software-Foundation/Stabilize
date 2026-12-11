@@ -139,40 +139,41 @@ def check_mode_row(policed: Any, mode: Any) -> str:
     return mode_from_row((mode,) if mode is not None else None)
 
 
-def arm_connection(conn: Any, tenant: str, setting: str | None, reader: ModeReader | None = None) -> str:
-    """One statement: set the tenant for this transaction, read the mode record, and set the host's setting.
-
-    Refuses a connection that already carries the tenant setting, one whose host setting holds another
-    tenant, and one in autocommit mode (the settings are transaction-local). Returns the mode.
-    """
+def refuse_autocommit(conn: Any) -> None:
     if getattr(conn, "autocommit", False):
         raise TenantContextError(
             "the connection is in autocommit mode; the engine sets the tenant per transaction and needs "
             "transactions, so remove autocommit from connect_kwargs and from on_borrow"
         )
+
+
+def arm_statement(tenant: str, setting: str | None, reader: ModeReader | None) -> tuple[str, dict[str, Any]] | None:
+    """The arm a transaction's first statement needs, or None while the recorded mode is single and fresh."""
     if reader is not None and not setting and reader.fresh() == MODE_SINGLE:
         check_mode_admits(MODE_SINGLE, tenant)
-        return MODE_SINGLE
-    sql = ARM_SQL + (HOST_ARM_SQL if setting else "")
-    params = {"guc": GUC, "tenant": tenant, "setting": setting}
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            row = cur.fetchone()
-    except Exception as exc:
-        state = sqlstate(exc)
-        if state == "42P01":
-            raise TenancyModeError(
-                f"{MODE_TABLE} does not exist in this schema; the database was built by a release before "
-                "0.34.0 or never migrated: stop every engine process and run stabilize mg-up"
-            ) from exc
-        if state != "42501":
-            raise
-        role = conn.info.user
-        raise TenancyModeError(
-            f"role {role!r} may not read {MODE_TABLE}, which every engine process needs: "
-            f'GRANT SELECT ON {MODE_TABLE} TO "{role}"'
-        ) from exc
+        return None
+    return ARM_SQL + (HOST_ARM_SQL if setting else ""), {"guc": GUC, "tenant": tenant, "setting": setting}
+
+
+def arm_refusal(conn: Any, exc: BaseException) -> StabilizeError | None:
+    """The engine error for an arm statement that failed with *exc*; None when *exc* is not one the arm explains."""
+    state = sqlstate(exc)
+    if state == "42P01":
+        return TenancyModeError(
+            f"{MODE_TABLE} does not exist in this schema; the database was built by a release before "
+            "0.34.0 or never migrated: stop every engine process and run stabilize mg-up"
+        )
+    if state != "42501":
+        return None
+    role = conn.info.user
+    return TenancyModeError(
+        f"role {role!r} may not read {MODE_TABLE}, which every engine process needs: "
+        f'GRANT SELECT ON {MODE_TABLE} TO "{role}"'
+    )
+
+
+def arm_verdict(row: Any, tenant: str, setting: str | None, reader: ModeReader | None) -> str:
+    """Check the row an arm statement returned, record the mode and return it."""
     if row is None:
         raise TenancyModeError(f"{MODE_TABLE} could not be read on this connection")
     if _field(row, "armed", 0) is None:
@@ -194,6 +195,28 @@ def arm_connection(conn: Any, tenant: str, setting: str | None, reader: ModeRead
     return mode
 
 
+def arm_connection(conn: Any, tenant: str, setting: str | None, reader: ModeReader | None = None) -> str:
+    """One statement: set the tenant for this transaction, read the mode record, and set the host's setting.
+
+    Refuses a connection that already carries the tenant setting, one whose host setting holds another
+    tenant, and one in autocommit mode (the settings are transaction-local). Returns the mode.
+    """
+    refuse_autocommit(conn)
+    statement = arm_statement(tenant, setting, reader)
+    if statement is None:
+        return MODE_SINGLE
+    try:
+        with conn.cursor() as cur:
+            cur.execute(*statement)
+            row = cur.fetchone()
+    except Exception as exc:
+        refusal = arm_refusal(conn, exc)
+        if refusal is None:
+            raise
+        raise refusal from exc
+    return arm_verdict(row, tenant, setting, reader)
+
+
 @contextmanager
 def armed(conn: Any, tenant: str, setting: str | None, reader: ModeReader | None = None) -> Iterator[Any]:
     """Arm *conn* for *tenant* before its next statement and after every commit or rollback inside the block.
@@ -202,6 +225,7 @@ def armed(conn: Any, tenant: str, setting: str | None, reader: ModeReader | None
     a NOT NULL or CHECK violation on the tenant column) are re-raised as the matching engine error.
     """
     conn._stabilize_arm = lambda: arm_connection(conn, tenant, setting, reader)
+    conn._stabilize_parts = (tenant, setting, reader)
     conn._stabilize_pending = True
     try:
         yield conn
@@ -212,6 +236,7 @@ def armed(conn: Any, tenant: str, setting: str | None, reader: ModeReader | None
         raise
     finally:
         conn._stabilize_arm = None
+        conn._stabilize_parts = None
         conn._stabilize_pending = False
 
 

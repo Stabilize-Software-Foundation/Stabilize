@@ -41,6 +41,8 @@ class PostgresSignalMixin:
 
         def _borrow(self) -> AbstractContextManager[Any]: ...
 
+        def _reading(self, apart: bool = False) -> AbstractContextManager[Any]: ...
+
     """Persistent signal buffering, guarded by a one-time usability check.
 
     `workflow_signals` arrived in 0.28.1 and is read on every stage completion.
@@ -76,25 +78,28 @@ class PostgresSignalMixin:
         self._signal_storage_usable = False
         self._signal_storage_retry_at = time.monotonic() + SIGNAL_STORAGE_RETRY_SECONDS
 
+    def _signal_probe_due(self) -> bool:
+        if self._signal_storage_usable is True:
+            return False
+        return self._signal_storage_usable is None or time.monotonic() >= self._signal_storage_retry_at
+
     def supports_signal_storage(self) -> bool:
-        """Whether workflow_signals is reachable by this connection.
+        """Whether workflow_signals is reachable by this store's role.
 
         A negative answer expires. The table can become reachable again -- a
         grant applied, a pool recovered, a migration finished -- and a store
         that refused permanently would degrade to context buffering for the
         life of the worker, reintroducing the growth issue 15 capped.
-        """
-        if self._signal_storage_usable is True:
-            return True
-        if self._signal_storage_usable is False and time.monotonic() < self._signal_storage_retry_at:
-            return False
 
+        The probe runs on the connection this thread already holds from the store's pool, under a
+        savepoint, and on a borrowed one only when the thread holds none.
+        """
+        if not self._signal_probe_due():
+            return self._signal_storage_usable is True
         try:
-            with self._borrow() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(f"SELECT 1 FROM {SIGNAL_TABLE} WHERE FALSE")
-                    cur.fetchall()
-                conn.rollback()
+            with self._reading() as conn, conn.transaction(), conn.cursor() as cur:
+                cur.execute(f"SELECT 1 FROM {SIGNAL_TABLE} WHERE FALSE")
+                cur.fetchall()
         except ENGINE_REFUSALS:
             raise
         except Exception as exc:
@@ -198,15 +203,13 @@ class PostgresSignalMixin:
         if not self.supports_signal_storage():
             return 0
         try:
-            with self._borrow() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        f"SELECT count(*) AS n FROM {SIGNAL_TABLE} "
-                        "WHERE execution_id = %s AND stage_ref_id = %s AND consumed = FALSE AND stabilize_tenant = %s",
-                        (execution_id, stage_ref_id, self.tenant),
-                    )
-                    row = cur.fetchone()
-                conn.rollback()
+            with self._reading(apart=True) as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT count(*) AS n FROM {SIGNAL_TABLE} "
+                    "WHERE execution_id = %s AND stage_ref_id = %s AND consumed = FALSE AND stabilize_tenant = %s",
+                    (execution_id, stage_ref_id, self.tenant),
+                )
+                row = cur.fetchone()
         except ENGINE_REFUSALS:
             raise
         except Exception as exc:
@@ -221,16 +224,14 @@ class PostgresSignalMixin:
         if not self.supports_signal_storage():
             return []
         try:
-            with self._borrow() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        f"SELECT id, signal_name, signal_data, signal_user FROM {SIGNAL_TABLE} "
-                        "WHERE execution_id = %s AND stage_ref_id = %s AND consumed = FALSE AND stabilize_tenant = %s "
-                        "ORDER BY id",
-                        (execution_id, stage_ref_id, self.tenant),
-                    )
-                    rows = cur.fetchall()
-                conn.rollback()
+            with self._reading(apart=True) as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT id, signal_name, signal_data, signal_user FROM {SIGNAL_TABLE} "
+                    "WHERE execution_id = %s AND stage_ref_id = %s AND consumed = FALSE AND stabilize_tenant = %s "
+                    "ORDER BY id",
+                    (execution_id, stage_ref_id, self.tenant),
+                )
+                rows = cur.fetchall()
         except ENGINE_REFUSALS:
             raise
         except Exception as exc:
@@ -258,15 +259,13 @@ class PostgresSignalMixin:
         if not self.supports_signal_storage():
             return None
         try:
-            with self._borrow() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        f"SELECT (EXTRACT(EPOCH FROM max(created_at)) * 1000)::bigint AS ms FROM {SIGNAL_TABLE} "
-                        "WHERE execution_id = %s AND consumed = FALSE AND stabilize_tenant = %s",
-                        (execution_id, self.tenant),
-                    )
-                    row = cur.fetchone()
-                conn.rollback()
+            with self._reading(apart=True) as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT (EXTRACT(EPOCH FROM max(created_at)) * 1000)::bigint AS ms FROM {SIGNAL_TABLE} "
+                    "WHERE execution_id = %s AND consumed = FALSE AND stabilize_tenant = %s",
+                    (execution_id, self.tenant),
+                )
+                row = cur.fetchone()
         except ENGINE_REFUSALS:
             raise
         except Exception as exc:

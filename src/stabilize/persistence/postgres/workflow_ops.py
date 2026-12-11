@@ -50,6 +50,9 @@ class PostgresWorkflowOpsMixin:
     def _borrow(self) -> AbstractContextManager[Any]:
         raise NotImplementedError
 
+    def _reading(self, apart: bool = False) -> AbstractContextManager[Any]:
+        raise NotImplementedError
+
     if TYPE_CHECKING:
 
         def transaction(self, queue: Any | None = None) -> AbstractContextManager[Any]: ...
@@ -87,7 +90,7 @@ class PostgresWorkflowOpsMixin:
 
     def retrieve_execution_summary(self, execution_id: str) -> Workflow:
         """Retrieve execution metadata without stages."""
-        with self._borrow() as conn, conn.cursor() as cur:
+        with self._reading() as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT {_PIPELINE} FROM pipeline_executions WHERE id = %(id)s AND stabilize_tenant = %(tenant)s",
                 {"id": execution_id, "tenant": self.tenant},

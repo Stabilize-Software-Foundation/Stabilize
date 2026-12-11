@@ -50,3 +50,61 @@ Director, 2026-12-11: fix and release.
 Class sweep: `tests/borrow_watch.py` records, for every test, each borrow made by a thread that already holds a connection
 of the same pool, and each borrow that timed out with the sites that held the pool then. From 0.40.0 a test with such a
 borrow fails unless it is marked `second_connection`.
+
+## 2026-12-11: what pipeline 9060 showed, and the design that replaces the one above
+
+Reproduced on published 0.39.0 (falsify job 45102): the signal storage check inside a transaction waited 2.0 s for a second
+connection on a pool of one, and 5 of 8 transactions on a pool of eight failed with PoolTimeout.
+
+The class is larger than the report. The borrow watch recorded 2,512 borrows by a thread that already held a connection of
+the same pool, at these engine sites (tests job 45098, 3,611 tests):
+
+| Holds a connection in | Borrows a second for | Borrows |
+|---|---|---|
+| `complete_stage/fan_out.py` `_fan_out_once` | `get_downstream_stages` | 1,556 |
+| `jump_to_stage/handler.py` `attempt` | `retrieve_stage` | 408 |
+| stage completion, cancel, skip, jump, workflow completion | `supports_signal_storage` (the report) | about 360 |
+| `recovery.py` `_recover_workflow`, `_wake_waiting` | queue `has_pending_message_for_*`, `dead_letter_moved_at_ms`, store `pending_signals` | about 125 |
+| `complete_stage/split_logic.py` `_update_join_tracking` | `retrieve_stage` | 19 |
+| `complete_stage/support.py` | `get_upstream_stages` | 16 |
+| `tasks/sub_workflow.py` `_start_child` | `exists` | 8 |
+| `complete_stage/deferred.py` `attempt` | `get_downstream_stages` | 4 |
+
+Every stage completion took two connections. The four engine tests on a pool of one (`tests/test_engine_on_a_pool_of_one.py`)
+did not finish on the 0.39.0 engine code for that reason.
+
+EARS, replacing E1 to E5 where they named only the signal check:
+
+- E6. While a thread holds a connection of a PostgreSQL pool for a tenant, a read the engine makes on that thread through
+  the store or the queue of the same pool and tenant shall run on the held connection and shall take no connection from
+  the pool. The reads are `retrieve`, `retrieve_stage`, `get_upstream_stages`, `get_downstream_stages`,
+  `get_synthetic_stages`, `get_merged_ancestor_outputs`, `retrieve_execution_summary` (and `exists`),
+  `supports_signal_storage`, `pending_signals`, `pending_signal_count`, `pending_signal_latest_ms`,
+  `has_pending_message_for_task`, `_for_stage`, `_for_config`, `_for_execution` and `dead_letter_moved_at_ms`.
+- E7. A chain, a join, a failing task, a suspended stage resumed by a signal and a cancelled workflow shall each complete
+  on a pool of one connection with no borrow waiting for a second.
+- E8. If a read whose failure the engine absorbs (`supports_signal_storage`, the three signal reads,
+  `dead_letter_moved_at_ms`) fails on a held connection, then the holder's transaction shall stay usable.
+- E9. From 0.40.0 a test in which a thread borrows from a pool it already holds shall fail unless it is marked
+  `second_connection`.
+
+TECHNICAL PROBLEMS: hold-and-wait on a bounded pool (a thread holding one connection waits for another that only other
+threads can release); read-your-writes inside a transaction; isolating a best-effort statement inside a transaction.
+
+SOLUTION DOMAINS: the SQLite store of this codebase, which has one connection per thread, so a store read inside a
+transaction has always run on the transaction's connection there; PostgreSQL savepoints (psycopg `conn.transaction()`);
+thread-local registries.
+
+ALTERNATIVES:
+- Reads join the connection the thread holds, recorded per thread, pool and tenant (`persistence/held.py`) [CHOSEN: one
+  mechanism for every site, the handlers stay as they are, PostgreSQL behaves as SQLite does, no connection is taken].
+- Read methods on the transaction object and each handler changed to call them [REJECTED: nine call sites now and one more
+  for every later handler; a site that is missed needs a second connection again].
+- Every borrow re-entrant, writes included [REJECTED: a store write commits, so it would commit the holder's transaction
+  half way].
+- The signal check in `_borrow` (chosen earlier today) [REJECTED: it fixes one of the nine sites and adds a statement to
+  the first borrow of every store].
+
+What changes for a caller: a read made inside a transaction now sees that transaction's own writes, as on SQLite. A read
+that fails with a database error fails the transaction it runs in, except the absorbed reads of E8, which run under a
+savepoint.

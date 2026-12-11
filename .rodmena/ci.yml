@@ -36,7 +36,7 @@ jobs:
       - name: Published 0.33.1 and 0.32.1, whose own mg-up builds the databases the takeover tests start from
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Unit and golden tests
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" BORROW_WATCH_DIR="$PWD/.borrows" .venv/bin/python -m pytest tests golden_standard_tests -q -n 3 -p no:cacheprovider -rfE; rc=$?; .venv/bin/python -m tests.borrow_watch "$PWD/.borrows"; exit $rc
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest tests golden_standard_tests -q -n 3 -p no:cacheprovider -rfE
 
   probes:
     name: "Audit probes"
@@ -278,6 +278,10 @@ jobs:
           fi
       - name: The old release shows the ceiling and the checkout clears the targets
         run: .venv/bin/python audit/evaluations/bench_processor.py --compare bench-old.json bench-new.json
+      - name: CPU and wall time per message with STABILIZE_PG_PIPELINE on and off, both psycopg implementations (#117)
+        run: |
+          STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/bench_pipeline_ab.py 5
+          if [ -x .venvc/bin/python ]; then STABILIZE_PROBE_DSN="$DATABASE_URL" .venvc/bin/python audit/evaluations/bench_pipeline_ab.py 5; else echo "no C implementation here"; fi
 
   fleet:
     name: "Kill, mixed-fleet and outage probes on PostgreSQL (#116)"
