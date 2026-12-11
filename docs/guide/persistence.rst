@@ -209,6 +209,31 @@ transaction fails with ``stabilize.persistence.borrow_hook.BorrowHookError``, an
 the connection goes back to the pool. An exception raised in ``on_borrow`` reaches
 the caller.
 
+One connection per thread
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From 0.40.0 a thread that holds a connection from a pool takes no second connection from
+that pool. A read made through the store or the queue while the thread is inside
+``store.transaction()`` runs on the transaction's connection when it is for the same
+tenant. In 0.39.0 such a read took a second connection, and a pool whose connections
+were all held by threads waiting for a second one stood still until ``acquire_timeout``
+ran out.
+
+Code of your own that reads inside ``store.transaction()`` sees three differences on
+PostgreSQL. The read returns what the transaction has written and not yet committed, as
+it always has on SQLite, where 0.39.0 returned committed rows only. A read whose statement
+fails with a database error fails the transaction it runs in. After a statement of the
+transaction has failed, a read raises psycopg's ``InFailedSqlTransaction`` until the
+transaction is rolled back.
+
+In CI a chain, a join, a failing task, a stage resumed by a signal and a cancelled
+workflow each ran to the end on a pool of one connection, driven from one thread. From
+0.40.0 the test suite fails a test in which a thread borrows from a pool it already
+holds, and that covers the threaded processor too.
+
+0.40.0 also sends fewer round trips to PostgreSQL, which :doc:`query_budget` describes,
+and ``STABILIZE_PG_PIPELINE=0`` switches that off.
+
 Several tenants on one database
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

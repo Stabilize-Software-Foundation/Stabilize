@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.persistence.borrow import EngineBorrower
 from stabilize.persistence.connection import release_pool_once
-from stabilize.persistence.held import held, holding, set_apart
+from stabilize.persistence.held import held, holding, joined, set_apart
 from stabilize.persistence.pool_options import (
     DEFAULT_HEALTH_TIMEOUT_SECONDS,
     PoolOptions,
@@ -139,7 +139,8 @@ class PostgresWorkflowStore(
             with set_apart(conn):
                 yield conn
         else:
-            yield conn
+            with joined(conn):
+                yield conn
 
     def _check_schema_once(self, conn: Any) -> None:
         if self._schema_state is True:

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from stabilize.persistence.borrow import EngineBorrower
 from stabilize.persistence.committed_marks import record_bare_push
 from stabilize.persistence.connection import release_pool_once
-from stabilize.persistence.held import held, holding, set_apart
+from stabilize.persistence.held import held, holding, joined, set_apart
 from stabilize.persistence.pool_options import PoolOptions, with_schema
 from stabilize.persistence.pool_timeouts import report_unheld
 from stabilize.persistence.schema_check import check_postgres_tables
@@ -156,7 +156,8 @@ class PostgresQueue(PostgresClaimMixin, PostgresWakeMixin, PostgresQueueLookupsM
             with set_apart(conn):
                 yield conn
         else:
-            yield conn
+            with joined(conn):
+                yield conn
 
     def _check_schema_once(self, conn: Any) -> None:
         if self._schema_state is True:

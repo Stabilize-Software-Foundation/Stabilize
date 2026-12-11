@@ -6,7 +6,8 @@ holds every chunk for DELAY_MS in each direction. Round trips are counted from l
 divided by 4.
 
   A        one more stage costs at most BUDGET round trips
-  B        through the proxy, one more stage takes at most BUDGET round trip times plus ALLOWANCE_S
+  B        through the proxy, one more stage takes at most what it took without the proxy, plus BUDGET
+           round trip times, plus ALLOWANCE_S
   CONTROL  with STABILIZE_PG_PIPELINE=0 one more stage costs at least ONE_BY_ONE round trips, the
            count of 0.39.0, so the counter is shown to count high
   D        the proxy delays: the traced round trips took at least 0.9 of their number times the
@@ -222,7 +223,7 @@ def main() -> int:
             with_events = measure(dsn, directory, "events", events=True)
         finally:
             proxy.stop()
-    limit = BUDGET * ROUND_TRIP_S + ALLOWANCE_S
+    limit = direct["seconds_per_stage"] + BUDGET * ROUND_TRIP_S + ALLOWANCE_S
     floor = 0.9 * remote["trips"] * ROUND_TRIP_S
     results.append(
         (

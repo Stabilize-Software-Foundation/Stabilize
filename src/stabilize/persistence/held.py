@@ -43,6 +43,20 @@ def held(pool: Any, scope: tuple[Any, ...]) -> Any | None:
 
 
 @contextmanager
+def joined(conn: Any) -> Iterator[Any]:
+    """Mark *conn* as used by a read that joined its holder, so the read's statements stay in the holder's transaction.
+
+    ``framing.read_together`` sends statements outside a transaction block, which a read made inside
+    ``store.transaction()`` before the block's first statement would otherwise do.
+    """
+    conn._stabilize_joined = getattr(conn, "_stabilize_joined", 0) + 1
+    try:
+        yield conn
+    finally:
+        conn._stabilize_joined -= 1
+
+
+@contextmanager
 def set_apart(conn: Any) -> Iterator[Any]:
     """Run the block's statements on a held connection so that their failure leaves its transaction usable."""
     with conn.transaction():

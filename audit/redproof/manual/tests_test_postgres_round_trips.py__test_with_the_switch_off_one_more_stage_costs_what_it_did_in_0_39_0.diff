@@ -1,7 +1,7 @@
 test-id: tests/test_postgres_round_trips.py::test_with_the_switch_off_one_more_stage_costs_what_it_did_in_0_39_0
 --- a/src/stabilize/persistence/framing.py
 +++ b/src/stabilize/persistence/framing.py
-@@ -45,7 +45,7 @@
+@@ -56,7 +56,7 @@
  
  
  def pipeline_enabled() -> bool:

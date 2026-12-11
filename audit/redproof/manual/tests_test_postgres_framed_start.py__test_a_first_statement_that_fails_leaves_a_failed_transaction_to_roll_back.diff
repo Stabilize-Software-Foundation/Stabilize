@@ -1,7 +1,7 @@
 test-id: tests/test_postgres_framed_start.py::test_a_first_statement_that_fails_leaves_a_failed_transaction_to_roll_back
 --- a/src/stabilize/persistence/framing.py
 +++ b/src/stabilize/persistence/framing.py
-@@ -129,7 +129,6 @@
+@@ -140,7 +140,6 @@
      try:
          try:
              with conn.pipeline():

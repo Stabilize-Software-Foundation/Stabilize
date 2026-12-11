@@ -1,5 +1,89 @@
 # Changelog
 
+## [0.40.0] - 2026-12-11
+
+FaultLine reported two faults on PostgreSQL. A handler that held a pooled connection took a second one
+from the same pool, and a pool whose connections were all held this way stood still until the wait
+timed out (#146). With the database 95 ms away a stage took about 10 s, because the engine made about
+105 round trips for it (#117). Both were reproduced on the published 0.39.0 before they were fixed. No
+schema change is needed and no message type is added, and 0.39.0 can be upgraded to 0.40.0 directly.
+The upgrade notes below list the behaviours that change.
+
+### Fixed
+
+- **A thread uses one PostgreSQL connection (#146).** In 0.39.0 a thread inside `store.transaction()`
+  took a second connection for several reads. The largest was the read of downstream stages at every
+  stage completion. The others were the stage read in a jump, the check for signal storage, recovery's
+  queue lookups, the upstream read of a join and a sub-workflow's existence check. The 0.39.0 test
+  suite made 2,512 such borrows in 388 of its tests. When every connection of a pool was held by a thread
+  waiting for a second one, nothing was returned until `acquire_timeout` ran out with `PoolTimeout`,
+  and on a pool of one connection a chain did not complete. These reads now run on the connection the
+  thread already holds. In CI a chain, a join, a failing task, a stage resumed by a signal and a
+  cancelled workflow each ran to the end on a pool of one connection. The 2,886 tests that use
+  PostgreSQL were also run with every pool cut to one connection, and no thread asked for a second
+  one. The 13 that failed there test several threads inside transactions at the same moment, or a
+  pool of a stated size, and need more than one connection for it.
+
+- **About half the round trips to PostgreSQL (#117).** A transaction's `BEGIN`, its tenant arm and its
+  first statement now travel in one round trip, through psycopg's pipeline mode. `retrieve_stage` and
+  `retrieve` take one round trip each, where 0.39.0 took 6 and 5 in single mode and 7 and 6 in tenancy
+  mode. The reads of upstream, downstream and synthetic stages and of ancestor outputs no longer pay
+  for a `BEGIN` and a `COMMIT`. Claiming a message takes 2 round trips, down from 3. In CI one more
+  stage in a chain cost 47.5 round trips, and 49.5 through a proxy that held each round trip for
+  10 ms. Published 0.39.0 took between 103 and 107 in the same pipelines. A one-stage workflow in
+  tenancy mode took 62 round trips for its 7 messages, down from 155. With the database 95 ms away,
+  50 round trips are about 4.8 s a stage. The statement counts in `docs/guide/query_budget.rst` did
+  not rise.
+
+- **A statement that follows a transaction ended behind the engine's back runs armed (#117).** This
+  concerns code of your own that runs statements on a connection the engine armed for a tenant. In
+  0.39.0, after a raw `COMMIT` or a psycopg `conn.transaction()` block, the next statement ran without
+  the tenant setting. The engine now treats it as the first statement of a new transaction and arms
+  it. The engine's own code ends its transactions with `commit()` and `rollback()`, which re-armed
+  already.
+
+- **A connection the arm refused stays refused (#117).** The arm refuses a connection that already
+  carries a tenant setting the engine did not put there. In 0.39.0 the next statement on that
+  connection ran without a second check. It is now refused again. When the arm travels with the first
+  statement, the transaction is rolled back before the error is raised.
+
+### Added
+
+- **`STABILIZE_PG_PIPELINE`.** Set it to `0`, `false`, `no` or `off` and the engine sends each
+  statement in a round trip of its own, as 0.39.0 does. It is on by default.
+
+### Changed
+
+- **A read inside `store.transaction()` runs in that transaction on PostgreSQL (#146).** It returns
+  what the transaction has written and not yet committed, as it always has on SQLite. In 0.39.0 it
+  went through a second connection and returned committed rows only.
+
+- **The SQL text of the loads (#117).** `retrieve_stage` and `retrieve` issue other SELECT statements
+  than 0.39.0, which shows in `pg_stat_statements`. In CI a three-stage workflow issued the same
+  statements other than SELECT as published 0.38.0, the same number of times.
+
+### Upgrade notes
+
+- **Reads after a failed statement.** A store or queue read made inside a transaction after one of its
+  statements has failed raises psycopg's `InFailedSqlTransaction` at once. In 0.39.0 the read went
+  through a second connection and succeeded when the pool had one free. A read whose own statement
+  fails with a database error now fails the transaction it runs in.
+
+- **Pipeline mode.** It needs psycopg 3.1 or later and libpq 14 or later. Without them the engine
+  sends statements one by one. It does the same on a connection where `PoolOptions(configure=...)`
+  set `isolation_level`, `read_only` or `deferrable`, and for a first statement that holds several
+  statements in one string.
+
+- **Poolers.** A pooler between the engine and PostgreSQL was not part of the tests. If yours does
+  not pass pipelined statements through, set `STABILIZE_PG_PIPELINE=0`.
+
+- **A store or queue class of your own.** One that overrides `_borrow` keeps its 0.39.0 behaviour for
+  the reads above, because the engine's `_borrow` is what records the connection a thread holds.
+
+- **Mixed fleets.** 0.40.0 writes the same rows and messages as 0.39.0, and processors of both can
+  share a queue. In CI a published 0.34.6 processor and this release shared one queue and ran each
+  workflow once. 0.39.0 beside 0.40.0 was not run.
+
 ## [0.39.0] - 2026-12-07
 
 An audit of a consumer found that `MultiInstanceBuilder` could not limit how many instances run at
@@ -114,27 +198,33 @@ was fixed. No schema change is needed and no message type is added, and 0.38.0 c
 
 ### Upgrade notes
 
-- **Mixed fleets and concurrency limits.** A 0.38.0 processor does not know the limit and starts a stage
-  it is given. Upgrade every processor before a workflow uses `concurrency_limit` or `max_concurrency`.
-  When a 0.38.0 worker completes a holder, the waiting stage starts at its next check, which is at most
-  300 s later (`STABILIZE_STAGE_SLOT_RECHECK_MAX_S`). In CI it started 30 s after it was parked. -
-  **Circuit breaker.** With the default settings a breaker now opens when 5 of its last 10 calls failed,
+- **Mixed fleets and concurrency limits.** A 0.38.0 processor does not know the limit and starts a stage it
+  is given. Upgrade every processor before a workflow uses `concurrency_limit` or `max_concurrency`. When a
+  0.38.0 worker completes a holder, the waiting stage starts at its next check, which is at most 300 s
+  later (`STABILIZE_STAGE_SLOT_RECHECK_MAX_S`). In CI it started 30 s after it was parked.
+
+- **Circuit breaker.** With the default settings a breaker now opens when 5 of its last 10 calls failed,
   where 0.38.0 opened it at 1 failure in 2. After the cooldown one call decides. A success closes the
   breaker and a failure opens it for another cooldown. In 0.38.0 it took two calls after the cooldown to
-  decide, and the second ran even when the first had failed. Breaker state in PostgreSQL is shared
-  between processes, and a 0.38.0 worker applies its own rule to it. Upgrade every processor that shares
-  `MG_DATABASE_URL` before relying on the new window. - **Waiting for a bulkhead.** A task that cannot
-  get a slot waits up to `STABILIZE_BULKHEAD_WAIT_S` (30) in the worker and is then queued again, for as
-  long as the bulkhead stays full. `stageTimeoutMs` still bounds the stage from the moment it starts,
-  and the wait counts toward it. - **Bulkhead names.** A configured bulkhead name now matches a task
-  type when both give the same name once upper-cased with every character outside A-Z and 0-9 replaced
-  by `_`. A task type `fetch-page` uses the bulkhead configured for `fetch_page`, where 0.38.0 gave it
-  the default one. - **Claiming.** `STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0` restores 0.38.0
-  claiming. A queue class of your own keeps 0.38.0 claiming until it sets `skips_task_types` and accepts
-  `skip` in `poll_many`. - **Loops over added instances.** A workflow that detached earlier instances by
-  hand before jumping back keeps working, because the engine leaves an instance with no requisites as it
-  is. Code that read the outputs of earlier passes after the join now finds the current pass only. The
-  earlier outputs stay on the detached stages.
+  decide, and the second ran even when the first had failed. Breaker state in PostgreSQL is shared between
+  processes, and a 0.38.0 worker applies its own rule to it. Upgrade every processor that shares
+  `MG_DATABASE_URL` before relying on the new window.
+
+- **Waiting for a bulkhead.** A task that cannot get a slot waits up to `STABILIZE_BULKHEAD_WAIT_S` (30) in
+  the worker and is then queued again, for as long as the bulkhead stays full. `stageTimeoutMs` still
+  bounds the stage from the moment it starts, and the wait counts toward it.
+
+- **Bulkhead names.** A configured bulkhead name now matches a task type when both give the same name once
+  upper-cased with every character outside A-Z and 0-9 replaced by `_`. A task type `fetch-page` uses the
+  bulkhead configured for `fetch_page`, where 0.38.0 gave it the default one.
+
+- **Claiming.** `STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM=0` restores 0.38.0 claiming. A queue class of
+  your own keeps 0.38.0 claiming until it sets `skips_task_types` and accepts `skip` in `poll_many`.
+
+- **Loops over added instances.** A workflow that detached earlier instances by hand before jumping back
+  keeps working, because the engine leaves an instance with no requisites as it is. Code that read the
+  outputs of earlier passes after the join now finds the current pass only. The earlier outputs stay on the
+  detached stages.
 
 ## [0.38.0] - 2026-11-30
 

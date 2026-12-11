@@ -100,3 +100,35 @@ Alternatives:
 
 Measured on 0.39.0 by the delay probe (job 45102): 103.2 round trips for one more stage, 106.8 through the proxy; 1.15 s
 a stage at 10 ms a round trip.
+
+## 2026-12-11: what pipelines 9066 and 9076 showed
+
+- A defect of the fix, found by its own tests in 9066: with `STABILIZE_PG_PIPELINE=0`, or with `isolation_level`,
+  `read_only` or `deferrable` set by the host, the arm statement met the guard for a transaction that ended without
+  `commit()` and recursed until `RecursionError`. The connection now carries `_stabilize_arming` while its arm runs.
+  The six tests that were red for it are green in 9076.
+- E7 was missed by 1.5 in 9066 (53.5 round trips). `get_upstream_stages`, `get_downstream_stages`,
+  `get_synthetic_stages` and `get_merged_ancestor_outputs` now send their SELECTs through `read_together` when the
+  thread holds no transaction: one round trip a step, where each call cost a `BEGIN` and a `COMMIT`. Statement
+  counts in single mode are unchanged by construction (the same statements, the early return kept). In tenancy
+  mode the upstream read of a stage that has requisites sends a second arm. Measured in 9076: 47.5 round trips
+  direct and 49.5 through the 10 ms proxy (0.39.0 in the same pipeline: 106.8 and 106.8), and 62 round trips for
+  the 7 messages of a one-stage workflow in tenancy mode (0.39.0: 155).
+- E15 (new). A read that joins the connection its thread holds shall run inside the holder's transaction, also when
+  it is the first statement of the block. In 9076 `get_downstream_stages`, made first inside `store.transaction()`,
+  ran as an implicit transaction of its own before the block's `BEGIN`. That cost no round trip and reads the same
+  rows under READ COMMITTED, and it added one arm statement per stage completion in tenancy mode (80 statements for
+  each extra stage against a limit of 78). `held.joined` marks such a read and `read_together` declines it.
+  Test: `test_a_read_made_first_in_a_transaction_block_runs_inside_the_transaction`.
+- E8, measured: with the switch off one more stage cost 106.5 round trips in 9076. Published 0.39.0 measured 103.2
+  and 106.8 in two runs of the same probe, so the two cannot be told apart by this count. The statement budgets
+  hold with the switch off.
+- E4 and psycopg before 3.1: `framing` imports `PipelineStatus` on its own and treats a missing one as "no pipeline
+  mode", so the module loads and `between_transactions` works there. Not exercised: CI installs psycopg 3.3.10.
+- Probe B now allows what the direct run took, plus the budget of round trip times, plus 0.25 s. In 9076 the CI
+  host was loaded (200 ms a stage with no proxy) and the fixed limit of 0.77 s failed at 0.82 s.
+- E1 (three times the 0.34.6 backlog rate) is NOT MET: 1.41 times in 9066 and 1.17 times in 9076, pure-Python
+  psycopg, PostgreSQL on the same host. With the database on the same host the round trips saved are not what
+  bounds the rate. Recorded as a missed target of this ticket; it does not hold the release.
+- E12 is decided after the A/B step has run to its end. It failed in 9066 on the recursion defect and did not run
+  in 9076 because the statement gate before it failed.

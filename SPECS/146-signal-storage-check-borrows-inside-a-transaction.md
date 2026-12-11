@@ -108,3 +108,41 @@ ALTERNATIVES:
 What changes for a caller: a read made inside a transaction now sees that transaction's own writes, as on SQLite. A read
 that fails with a database error fails the transaction it runs in, except the absorbed reads of E8, which run under a
 savepoint.
+
+## 2026-12-11: what pipelines 9066 and 9076 showed
+
+- The enforcing borrow watch found no nested borrow in the suite: 3,634 tests passed on Python 3.14 in 9076.
+- Pools of one connection (sweep job, 9076): 2,873 of 2,886 passed with 0 nested borrows. The 13 that failed hold
+  several connections by design (a second thread reading during a transaction, eight transactions at once, two
+  tenants' transactions at once, assertions on pool size and options). The sweep job is removed from the CI
+  definition.
+- E10 (new). A read made inside `store.transaction()` shall return what that transaction has written and not yet
+  committed, and a read from another thread shall not. Test:
+  `test_a_read_inside_a_transaction_sees_what_the_transaction_has_written`.
+- E11 (new). If a statement of a transaction has failed, then a store read made on that thread before the rollback
+  shall raise the database's 25P02 error in less than the pool's wait, on a pool of one connection. Test:
+  `test_a_read_after_a_failed_statement_in_its_transaction_fails_at_once_on_a_pool_of_one`. 0.39.0 waited for a
+  second connection there. An AST scan of `src/stabilize` found no engine read inside an `except` block within a
+  transaction block; reads reached through a call from such a block were not traced.
+- E12 (new). A read that joins a held connection shall stay inside the holder's transaction (SPECS/117 E15).
+
+Changed contracts and their callers (review rule). `retrieve`, `retrieve_stage`, `get_upstream_stages`,
+`get_downstream_stages`, `get_synthetic_stages`, `get_merged_ancestor_outputs`, `retrieve_execution_summary`,
+`exists`, `supports_signal_storage`, the three signal reads, the four `has_pending_message_for_*` lookups and
+`dead_letter_moved_at_ms` now run on the connection their thread holds. Callers that run inside a transaction or a
+borrow, from the borrow record of pipeline 9060:
+
+- `handlers/complete_stage/fan_out.py::_fan_out_once` -> `get_downstream_stages`: reads the stages it is about to
+  start, in the transaction that completes the stage. Reading its own writes is what it needs.
+- `handlers/jump_to_stage/handler.py::attempt` -> `retrieve_stage`: reads the target after the transaction's own
+  writes. Correct for the same reason.
+- `handlers/*` -> `supports_signal_storage`: the probe runs under a savepoint, so a missing table or a refused
+  role leaves the handler's transaction usable.
+- `recovery.py::_recover_workflow`, `_wake_waiting` -> the queue lookups and `pending_signals`: the lookups read
+  committed rows that this thread has not changed. `dead_letter_moved_at_ms` and the signal reads run apart because
+  recovery absorbs their failure.
+- `_update_join_tracking` -> `retrieve_stage`, `handlers/support.py` -> `get_upstream_stages`,
+  `tasks/sub_workflow.py::_start_child` -> `exists`, `deferred.py::attempt` -> `get_downstream_stages`: reads of rows
+  the transaction may have written. Each returns what the transaction will commit.
+- Callers outside a transaction (the `with_stage` and `with_execution` loads of every handler, the public API):
+  unchanged, they borrow as before.

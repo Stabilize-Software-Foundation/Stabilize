@@ -28,6 +28,47 @@ processor (``start()``) also polls once per chain of messages, not once per
 message, which the synchronous count on this page does not show (see
 :doc:`processor`).
 
+Round trips (0.40.0)
+--------------------
+
+A statement count does not show how long a stage takes when PostgreSQL is on another
+host. The engine waits for the server once per round trip, and a round trip costs the
+network delay whatever it carries. Up to 0.39.0 a transaction of one statement was three
+round trips: ``BEGIN``, the statement and ``COMMIT``. In tenancy mode the tenant arm was
+a fourth.
+
+From 0.40.0 the engine sends ``BEGIN``, the arm when one is due and the first statement
+of a transaction in one round trip, through psycopg's pipeline mode. ``retrieve_stage``
+and ``retrieve`` send their SELECTs in one round trip with no ``BEGIN`` and no
+``COMMIT``, and PostgreSQL runs them as one implicit transaction. The reads of upstream,
+downstream and synthetic stages and of ancestor outputs are also sent without a
+``BEGIN`` and a ``COMMIT`` when the calling thread has no transaction open.
+
+``tests/test_postgres_round_trips.py`` and
+``audit/evaluations/probe_round_trips_per_stage.py`` count round trips from libpq's
+protocol trace. In CI they measured:
+
+==============================================  ==========  ==========
+Round trips                                     0.39.0      0.40.0
+==============================================  ==========  ==========
+``retrieve_stage``, single and tenancy mode     6 and 7     1
+``retrieve``, single and tenancy mode           5 and 6     1
+claiming one message                            3           2
+one-stage workflow in tenancy mode, 7 messages  155         62
+one more stage in a chain, single mode          103 to 107  47 to 50
+==============================================  ==========  ==========
+
+The last row varies by two or three between runs, because the processor does some work
+on a timer and that work falls into some runs. With PostgreSQL 95 ms away, 50 round
+trips are about 4.8 s a stage and 107 are about 10 s.
+
+``STABILIZE_PG_PIPELINE=0`` (``false``, ``no`` and ``off`` work too) makes the engine
+send each statement in a round trip of its own, as 0.39.0 does. The engine does the same
+without being told where psycopg or libpq has no pipeline mode (psycopg before 3.1, libpq
+before 14), and on a connection where your ``PoolOptions(configure=...)`` set
+``isolation_level``, ``read_only`` or ``deferrable``. The statement budgets on this page
+hold in 0.40.0 with the switch on and off.
+
 One stage, by statement (0.31.0, before the two changes above)
 --------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 test-id: tests/test_postgres_framed_start.py::test_a_first_statement_that_holds_two_statements_runs_both
 --- a/src/stabilize/persistence/framing.py
 +++ b/src/stabilize/persistence/framing.py
-@@ -75,7 +75,7 @@
+@@ -86,7 +86,7 @@
      if params is not None:
          return True
      if isinstance(query, str):

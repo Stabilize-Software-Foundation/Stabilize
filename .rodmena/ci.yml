@@ -333,28 +333,6 @@ jobs:
           echo "$bad probe(s) did not pass"
           [ "$bad" -eq 0 ]
 
-  sweep:
-    name: "DROP BEFORE MERGE: the PostgreSQL tests on pools of one connection, borrows recorded (#146)"
-    needs: [lint]
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Published 0.33.1 and 0.32.1 for the takeover tests
-        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
-      - name: Tests that are not SQLite-only, every pool cut to one connection with an 8 s wait
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_TEST_POOL_MAX=1 STABILIZE_TEST_POOL_WAIT=8 STABILIZE_TEST_DSN="$DATABASE_URL" BORROW_WATCH_DIR="$PWD/.borrows" .venv/bin/python -m pytest tests -k "not sqlite" -q -n 4 --timeout 180 -p no:cacheprovider -rfE; echo "pytest exit $?"; .venv/bin/python -m tests.borrow_watch "$PWD/.borrows"
-
   redproof-1:
     name: "Red-proof shard 1 of 4: every test fails on at least one engine mutant"
     needs: [lint, tests]

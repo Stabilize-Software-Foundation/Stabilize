@@ -392,3 +392,44 @@ any pipeline of this work: cancelled by the next push on 8718, 8722, 8723 and 87
 8721. On 8726 they ran to the end and all four failed: 2611 of 3604
 collected tests proven (564 of 650, 736 of 1242, 625 of 725, 686 of 987), which is #115. Manual proofs on
 8726: 347 of 347 (jobs 43549 to 43551).
+
+## 0.40.0: one connection per thread and round trips (#146, #117)
+
+Red on published 0.39.0 from PyPI, each for its stated reason, in the falsify job of PR pipelines 9066
+(job 45156, 22 tests) and 9076 (job 45218, 28 tests). The list and the markers are in
+`audit/evaluations/expect/0.39.0.tests`.
+
+- probe_round_trips_per_stage.py (#117): `[FAIL] A one more stage costs at most the budget of round
+  trips: 103.2 direct and 106.8 through the proxy, budget 52` (9066) and `106.8 direct and 106.8 through
+  the proxy` (9076), with `[PASS] CONTROL with the switch off` and `[PASS] D the proxy delays every round
+  trip: 654 round trips of a chain of 6 took 7.96 s` in the same runs.
+- tests/test_postgres_round_trips.py (#117): `loading one stage took 6 round trips` and `7` in tenancy
+  mode, `loading one workflow took 5` and `6`, `claiming one message took 3 round trips`, the
+  per-message and per-stage budgets, and the six reads around a stage (`the upstream read took`, and
+  so on).
+- tests/test_pool_one_connection_per_thread.py and tests/test_engine_on_a_pool_of_one.py (#146): each
+  waited for a second connection on a pool of one (`waited 2.0 s for a second connection on a pool of
+  one`, `of 8 transactions failed`).
+- tests/test_postgres_framed_start.py: a statement after a raw `COMMIT` or a `conn.transaction()`
+  block `ran with tenant ''`, and a refused arm was not refused again (`DID NOT RAISE`).
+
+The class behind #146 was measured, not only the reported site: the tests job of pipeline 9060 (45098)
+ran the 0.39.0 engine under `tests/borrow_watch.py` and recorded 2,512 borrows by a thread that already
+held a connection of the same pool, in 388 tests.
+
+Red on the branch for a defect of the fix itself: pipeline 9066 (tests job 45152) failed
+`test_a_transaction_setting_the_host_put_on_the_connection_is_kept` (3 ids), the two `-plain` ids of
+`test_a_statement_after_a_transaction_that_ended_without_commit_runs_armed_in_a_new_one` and
+`test_a_refused_arm_is_refused_again_at_the_next_statement[plain]` with `RecursionError`: with
+`STABILIZE_PG_PIPELINE=0` or a host transaction setting, the arm statement re-entered the hook. The same
+run failed `test_one_more_stage_in_a_chain_costs_at_most_52_round_trips` at 53.5. Both were fixed in
+b265034, and pipeline 9076 ran the suite green on Python 3.14 (3,634 passed, job 45214) and 3.11 (45216).
+
+Pools of one connection: the sweep job of pipeline 9076 (45225) ran the 2,886 tests that are not
+SQLite-only with every pool cut to one connection and an 8 s wait. 2,873 passed, and no thread borrowed
+while it held a connection. The 13 that failed hold several connections by design:
+`test_event_transaction_order` (5 ids, a second thread reads while the handler's transaction is open),
+`test_eight_transactions_that_each_store_a_finished_stage_commit_on_a_pool_of_eight`,
+`test_tenants_do_not_block_each_other_on_the_admission_lock`, and 6 tests that assert a pool's size or
+options. The sweep job was removed from `.rodmena/ci.yml` after that run. From 0.40.0 the autouse
+fixture `one_connection_per_thread` fails a test in which a thread borrows from a pool it holds.

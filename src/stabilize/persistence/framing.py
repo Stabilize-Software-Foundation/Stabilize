@@ -24,9 +24,16 @@ if TYPE_CHECKING:
 
 try:
     import psycopg
-    from psycopg.pq import PipelineStatus, TransactionStatus
+    from psycopg.pq import TransactionStatus
 except ImportError:
     psycopg = None  # type: ignore[assignment]
+_PIPELINE_OFF: Any
+try:
+    from psycopg.pq import PipelineStatus
+
+    _PIPELINE_OFF = PipelineStatus.OFF
+except ImportError:
+    _PIPELINE_OFF = None
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +48,11 @@ _RAW_EXECUTE: Any = psycopg.Cursor.execute if psycopg is not None else None
 def pipeline_supported() -> bool:
     """Whether this psycopg and the libpq it loaded have pipeline mode."""
     pipeline = getattr(psycopg, "Pipeline", None)
-    return pipeline is not None and bool(pipeline.is_supported())
+    return pipeline is not None and _PIPELINE_OFF is not None and bool(pipeline.is_supported())
+
+
+def _pipeline_off(pgconn: Any) -> bool:
+    return _PIPELINE_OFF is None or bool(pgconn.pipeline_status == _PIPELINE_OFF)
 
 
 def pipeline_enabled() -> bool:
@@ -57,7 +68,7 @@ def can_frame(conn: Any) -> bool:
     pgconn = conn.pgconn
     return bool(
         pgconn.transaction_status == TransactionStatus.IDLE
-        and pgconn.pipeline_status == PipelineStatus.OFF
+        and _pipeline_off(pgconn)
         and not conn.autocommit
         and conn.isolation_level is None
         and conn.read_only is None
@@ -155,17 +166,18 @@ def unframe(conn: Any) -> None:
 def between_transactions(conn: Any) -> bool:
     """Whether *conn* has no transaction open and is not in pipeline mode."""
     pgconn = conn.pgconn
-    return bool(pgconn.transaction_status == TransactionStatus.IDLE and pgconn.pipeline_status == PipelineStatus.OFF)
+    return bool(pgconn.transaction_status == TransactionStatus.IDLE and _pipeline_off(pgconn))
 
 
 def read_together(conn: Any, statements: Sequence[tuple[Any, Any]]) -> list[Any] | None:
     """Run *statements* as one implicit transaction in one round trip and return a cursor for each.
 
-    None when *conn* cannot: a transaction is open on it, pipeline mode is off or missing, or the host
-    set autocommit, an isolation level, read_only or deferrable on the connection. The tenant arm is
-    sent first when one is due, and its row is checked before the cursors are returned.
+    None when *conn* cannot: a transaction is open on it, the read joined a connection its thread holds
+    (``held.joined``), pipeline mode is off or missing, or the host set autocommit, an isolation level,
+    read_only or deferrable on the connection. The tenant arm is sent first when one is due, and its row
+    is checked before the cursors are returned.
     """
-    if not getattr(conn, "_stabilize_pending", False) or not can_frame(conn):
+    if getattr(conn, "_stabilize_joined", 0) or not getattr(conn, "_stabilize_pending", False) or not can_frame(conn):
         return None
     parts = conn._stabilize_parts
     arm = arm_statement(*parts)

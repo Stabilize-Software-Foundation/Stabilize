@@ -1,8 +1,8 @@
 test-id: tests/test_postgres_framed_start.py::test_a_transaction_setting_the_host_put_on_the_connection_is_kept[read-only]
 --- a/src/stabilize/persistence/framing.py
 +++ b/src/stabilize/persistence/framing.py
-@@ -60,7 +60,6 @@
-         and pgconn.pipeline_status == PipelineStatus.OFF
+@@ -71,7 +71,6 @@
+         and _pipeline_off(pgconn)
          and not conn.autocommit
          and conn.isolation_level is None
 -        and conn.read_only is None

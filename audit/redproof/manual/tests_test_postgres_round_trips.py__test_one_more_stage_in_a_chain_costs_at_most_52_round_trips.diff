@@ -1,7 +1,7 @@
 test-id: tests/test_postgres_round_trips.py::test_one_more_stage_in_a_chain_costs_at_most_52_round_trips
 --- a/src/stabilize/persistence/framing.py
 +++ b/src/stabilize/persistence/framing.py
-@@ -45,7 +45,7 @@
+@@ -56,7 +56,7 @@
  
  
  def pipeline_enabled() -> bool:
