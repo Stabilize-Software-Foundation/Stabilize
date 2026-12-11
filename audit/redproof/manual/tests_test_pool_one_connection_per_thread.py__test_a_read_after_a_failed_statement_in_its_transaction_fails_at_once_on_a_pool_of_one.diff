@@ -1,0 +1,12 @@
+test-id: tests/test_pool_one_connection_per_thread.py::test_a_read_after_a_failed_statement_in_its_transaction_fails_at_once_on_a_pool_of_one
+--- a/src/stabilize/persistence/postgres/store.py
++++ b/src/stabilize/persistence/postgres/store.py
+@@ -131,7 +131,7 @@
+         transaction, or else a borrow. With *apart*, statements on a held connection run under a
+         savepoint, so a failure the caller absorbs does not fail the holder's transaction.
+         """
+-        conn = held(self._pool, self._scope)
++        conn = None
+         if conn is None:
+             with self._borrow() as borrowed:
+                 yield borrowed

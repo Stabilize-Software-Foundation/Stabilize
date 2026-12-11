@@ -1,0 +1,12 @@
+test-id: tests/test_pool_one_connection_per_thread.py::test_the_signal_storage_check_inside_a_transaction_needs_no_second_connection
+--- a/src/stabilize/persistence/postgres/signals.py
++++ b/src/stabilize/persistence/postgres/signals.py
+@@ -97,7 +97,7 @@
+         if not self._signal_probe_due():
+             return self._signal_storage_usable is True
+         try:
+-            with self._reading() as conn, conn.transaction(), conn.cursor() as cur:
++            with self._borrow() as conn, conn.transaction(), conn.cursor() as cur:
+                 cur.execute(f"SELECT 1 FROM {SIGNAL_TABLE} WHERE FALSE")
+                 cur.fetchall()
+         except ENGINE_REFUSALS:

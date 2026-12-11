@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_round_trips.py::test_reading_the_stages_around_a_stage_is_one_round_trip_a_step[upstream]
+--- a/src/stabilize/persistence/postgres/loads.py
++++ b/src/stabilize/persistence/postgres/loads.py
+@@ -49,7 +49,7 @@
+ 
+ def sent(conn: Any, statements: tuple[str, ...], key: dict[str, Any]) -> list[Any]:
+     """A cursor for each of *statements*: sent together where the connection allows, one by one otherwise."""
+-    cursors = read_together(conn, [(statement, key) for statement in statements])
++    cursors = None
+     if cursors is not None:
+         return cursors
+     cursors = []

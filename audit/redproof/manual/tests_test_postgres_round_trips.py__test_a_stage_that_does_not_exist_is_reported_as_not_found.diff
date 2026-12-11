@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_round_trips.py::test_a_stage_that_does_not_exist_is_reported_as_not_found
+--- a/src/stabilize/persistence/postgres/loads.py
++++ b/src/stabilize/persistence/postgres/loads.py
+@@ -87,7 +87,7 @@
+     try:
+         stage_row = stage_cur.fetchone()
+         if not stage_row:
+-            raise ValueError(f"Stage {stage_id} not found")
++            raise ValueError(f"Stage {stage_id} is missing")
+         stage = row_to_stage(stage_row)
+         owner_row = owner_cur.fetchone()
+         loaded = {stage.id: stage}

@@ -459,6 +459,12 @@ records the migrations already in place without running them, and applies the re
 Concurrent runs against one database wait for each other, up to `--lock-timeout` seconds
 (default 900).
 
+From 0.40.0 the engine makes fewer round trips to PostgreSQL. A transaction's `BEGIN` travels
+with its first statement, and a stage or a workflow is loaded in one round trip. One more stage
+in a chain costs about 50 round trips, and 0.39.0 took about 105. `STABILIZE_PG_PIPELINE=0`
+sends each statement in a round trip of its own again
+([query budget](https://stabilize.readthedocs.io/en/latest/guide/query_budget.html)).
+
 A project whose own migretti history is in the same schema as stabilize's tables keeps
 stabilize's history apart with `--history-schema` (the tables stay where they are):
 

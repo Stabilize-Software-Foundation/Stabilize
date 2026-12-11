@@ -9,8 +9,9 @@ each block on SQLite and on PostgreSQL.
   B        the stage after the join receives the outputs of the 6 instances of the last pass
   C        the 18 instances of earlier passes are SUCCEEDED rows with no requisites; the join
            requires the planner and the 6 instances of the last pass
-  D        2 instances are executing for 3 s when a stage jumps back: they end SKIPPED, each executed
-           once, the next pass completes and the workflow SUCCEEDED with nothing dead-lettered
+  D        2 instances are executing for 3 s when a stage jumps back, which it does once both have
+           started: they end SKIPPED, each executed once, the next pass completes and the workflow
+           SUCCEEDED with nothing dead-lettered
 
     python audit/evaluations/probe_loop_dynamic_instances.py
 """
@@ -92,6 +93,13 @@ class Work(Task):
 class Assess(Task):
     def execute(self, stage: StageExecution) -> TaskResult:
         workflow_id = stage.execution.id
+        executing_first = int(stage.context.get("executing_first", 0))
+        give_up = time.monotonic() + 20
+        while time.monotonic() < give_up:
+            with LOCK:
+                if PASS.get(workflow_id, 0) != 1 or ACTIVE.get(workflow_id, 0) >= executing_first:
+                    break
+            time.sleep(0.02)
         with LOCK:
             again = PASS.get(workflow_id, 0) < int(stage.context["passes"])
             if again:
@@ -172,7 +180,7 @@ def _stages(per_pass: int, initial: int, passes: int, source: str, first_seconds
     if source == "assess":
         tail = [_stage("assess", "assess", {"passes": passes}, {JOIN}), _stage("after", "receive", needs={"assess"})]
     else:
-        tail = [_stage("side", "assess", {"passes": passes}, {"plan"})]
+        tail = [_stage("side", "assess", {"passes": passes, "executing_first": per_pass}, {"plan"})]
     return [_stage("entry", "entry"), plan, *built, *tail]
 
 

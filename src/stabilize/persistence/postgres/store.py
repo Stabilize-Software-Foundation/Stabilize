@@ -11,20 +11,16 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from stabilize.persistence.borrow import EngineBorrower
-from stabilize.persistence.columns import select_list
 from stabilize.persistence.connection import release_pool_once
+from stabilize.persistence.held import held, holding, joined, set_apart
 from stabilize.persistence.pool_options import (
     DEFAULT_HEALTH_TIMEOUT_SECONDS,
     PoolOptions,
     with_schema,
 )
 from stabilize.persistence.pool_timeouts import report_unheld
-from stabilize.persistence.postgres.converters import (
-    row_to_execution,
-    row_to_stage,
-    row_to_task,
-)
 from stabilize.persistence.postgres.helpers import insert_execution, insert_stage, update_stage, upsert_tasks_bulk
+from stabilize.persistence.postgres.loads import load_stage, load_workflow
 from stabilize.persistence.postgres.maintenance import PostgresMaintenanceMixin
 from stabilize.persistence.postgres.queries import get_downstream_stages as _get_downstream_stages
 from stabilize.persistence.postgres.queries import (
@@ -32,19 +28,12 @@ from stabilize.persistence.postgres.queries import (
 )
 from stabilize.persistence.postgres.queries import get_synthetic_stages as _get_synthetic_stages
 from stabilize.persistence.postgres.queries import get_upstream_stages as _get_upstream_stages
-from stabilize.persistence.postgres.queries import (
-    load_tasks_for_stages,
-)
 from stabilize.persistence.postgres.signals import PostgresSignalMixin
 from stabilize.persistence.postgres.stage_query import PostgresStageQueryMixin
 from stabilize.persistence.postgres.workflow_ops import PostgresWorkflowOpsMixin
 from stabilize.persistence.schema_check import check_postgres_tables
 from stabilize.persistence.stop_signal import acquire
-from stabilize.persistence.store import (
-    StoreTransaction,
-    WorkflowNotFoundError,
-    WorkflowStore,
-)
+from stabilize.persistence.store import StoreTransaction, WorkflowStore
 from stabilize.persistence.store.ids import check_ids
 from stabilize.persistence.task_state import capture, commit_captured, restore_versions, versions
 from stabilize.persistence.tenancy import (
@@ -62,9 +51,6 @@ if TYPE_CHECKING:
 
     from stabilize.models.workflow import Workflow
 
-_PIPELINE = select_list("pipeline_executions", "postgres")
-_STAGE = select_list("stage_executions", "postgres")
-_TASK = select_list("task_executions", "postgres")
 STORE_TABLES = [
     "pipeline_executions",
     "stage_executions",
@@ -122,14 +108,39 @@ class PostgresWorkflowStore(
         self._tenant_setting = resolved_options.tenant_setting if resolved_options is not None else None
         self._mode = ModeReader(postgres_mode)
         self._schema_state: BaseException | bool = False
+        self._scope = (self.tenant, self._tenant_setting)
         self._engine = EngineBorrower(self._borrow, self.tenant)
+        self._reader = EngineBorrower(self._reading, self.tenant)
 
     @contextmanager
     def _borrow(self) -> Iterator[Any]:
         """Every engine borrow: the pool's connection, admitted against the schema's tenancy mode."""
-        with acquire(self._pool) as conn, armed(conn, self.tenant, self._tenant_setting, self._mode):
+        with (
+            acquire(self._pool) as conn,
+            armed(conn, self.tenant, self._tenant_setting, self._mode),
+            holding(self._pool, conn, self._scope),
+        ):
             self._check_schema_once(conn)
             yield conn
+
+    @contextmanager
+    def _reading(self, apart: bool = False) -> Iterator[Any]:
+        """A connection for statements that only read.
+
+        The connection this thread already holds from this pool for this tenant, with its open
+        transaction, or else a borrow. With *apart*, statements on a held connection run under a
+        savepoint, so a failure the caller absorbs does not fail the holder's transaction.
+        """
+        conn = held(self._pool, self._scope)
+        if conn is None:
+            with self._borrow() as borrowed:
+                yield borrowed
+        elif apart:
+            with set_apart(conn):
+                yield conn
+        else:
+            with joined(conn):
+                yield conn
 
     def _check_schema_once(self, conn: Any) -> None:
         if self._schema_state is True:
@@ -157,36 +168,8 @@ class PostgresWorkflowStore(
 
     def retrieve(self, execution_id: str) -> Workflow:
         """Retrieve an execution by ID."""
-        with self._borrow() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT {_PIPELINE} FROM pipeline_executions WHERE id = %(id)s AND stabilize_tenant = %(tenant)s",
-                {"id": execution_id, "tenant": self.tenant},
-            )
-            row = cur.fetchone()
-            if not row:
-                raise WorkflowNotFoundError(execution_id)
-
-            execution = row_to_execution(row)
-
-            cur.execute(
-                f"SELECT {_STAGE} FROM stage_executions "
-                "WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s ORDER BY id",
-                {"execution_id": execution_id, "tenant": self.tenant},
-            )
-
-            stages_by_id: dict[str, Any] = {}
-            stages: list[Any] = []
-            for stage_row in cur.fetchall():
-                stage = row_to_stage(stage_row)
-                stage.execution = execution
-                stages_by_id[stage.id] = stage
-                stages.append(stage)
-
-            if stages:
-                load_tasks_for_stages(cur, stages, self.tenant)
-
-            execution.stages = stages
-            return execution
+        with self._reading() as conn:
+            return load_workflow(conn, execution_id, self.tenant)
 
     def store_stage(
         self,
@@ -268,78 +251,24 @@ class PostgresWorkflowStore(
 
     def retrieve_stage(self, stage_id: str) -> Any:
         """Retrieve a single stage by ID."""
-        with self._borrow() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT {_STAGE} FROM stage_executions WHERE id = %(id)s AND stabilize_tenant = %(tenant)s",
-                {"id": stage_id, "tenant": self.tenant},
-            )
-            stage_row = cur.fetchone()
-            if not stage_row:
-                raise ValueError(f"Stage {stage_id} not found")
-
-            stage = row_to_stage(stage_row)
-
-            cur.execute(
-                f"SELECT {_PIPELINE} FROM pipeline_executions WHERE id = %(id)s AND stabilize_tenant = %(tenant)s",
-                {"id": stage_row["execution_id"], "tenant": self.tenant},
-            )
-            exec_row = cur.fetchone()
-            if exec_row:
-                execution = row_to_execution(exec_row)
-                stage.set_execution_strong(execution)
-
-                requisites = list(stage.requisite_stage_ref_ids)
-                cur.execute(
-                    f"""
-                        SELECT {_STAGE} FROM stage_executions
-                        WHERE execution_id = %(execution_id)s
-                        AND (ref_id = ANY(%(requisites)s) OR parent_stage_id = %(stage_id)s)
-                        AND stabilize_tenant = %(tenant)s
-                        ORDER BY id
-                        """,
-                    {
-                        "execution_id": execution.id,
-                        "requisites": requisites,
-                        "stage_id": stage.id,
-                        "tenant": self.tenant,
-                    },
-                )
-                related = cur.fetchall()
-                upstream = [row_to_stage(r) for r in related if r["ref_id"] in stage.requisite_stage_ref_ids]
-                synthetic = [row_to_stage(r) for r in related if r["parent_stage_id"] == stage.id]
-                load_tasks_for_stages(cur, synthetic, self.tenant)
-                for related_stage in upstream + synthetic:
-                    related_stage.set_execution_strong(execution)
-                execution.stages = [stage, *upstream, *synthetic]
-
-            # ORDER BY id ensures consistent task sequencing (ULID encodes creation time)
-            cur.execute(
-                f"SELECT {_TASK} FROM task_executions "
-                "WHERE stage_id = %(stage_id)s AND stabilize_tenant = %(tenant)s ORDER BY id ASC",
-                {"stage_id": stage.id, "tenant": self.tenant},
-            )
-            for task_row in cur.fetchall():
-                task = row_to_task(task_row)
-                task.stage = stage
-                stage.tasks.append(task)
-
-            return stage
+        with self._reading() as conn:
+            return load_stage(conn, stage_id, self.tenant)
 
     def get_upstream_stages(self, execution_id: str, stage_ref_id: str) -> list[Any]:
         """Get upstream stages with tasks loaded."""
-        return _get_upstream_stages(self._engine, execution_id, stage_ref_id)
+        return _get_upstream_stages(self._reader, execution_id, stage_ref_id)
 
     def get_downstream_stages(self, execution_id: str, stage_ref_id: str) -> list[Any]:
         """Get downstream stages with tasks loaded."""
-        return _get_downstream_stages(self._engine, execution_id, stage_ref_id)
+        return _get_downstream_stages(self._reader, execution_id, stage_ref_id)
 
     def get_synthetic_stages(self, execution_id: str, parent_stage_id: str) -> list[Any]:
         """Get synthetic stages with tasks loaded."""
-        return _get_synthetic_stages(self._engine, execution_id, parent_stage_id)
+        return _get_synthetic_stages(self._reader, execution_id, parent_stage_id)
 
     def get_merged_ancestor_outputs(self, execution_id: str, stage_ref_id: str) -> dict[str, Any]:
         """Get merged outputs from all ancestor stages."""
-        return _get_merged_ancestor_outputs(self._engine, execution_id, stage_ref_id)
+        return _get_merged_ancestor_outputs(self._reader, execution_id, stage_ref_id)
 
     @contextmanager
     def transaction(self, queue: Any | None = None) -> Iterator[StoreTransaction]:

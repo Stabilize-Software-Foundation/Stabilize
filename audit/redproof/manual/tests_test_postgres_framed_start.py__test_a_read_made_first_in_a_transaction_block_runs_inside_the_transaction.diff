@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_framed_start.py::test_a_read_made_first_in_a_transaction_block_runs_inside_the_transaction
+--- a/src/stabilize/persistence/framing.py
++++ b/src/stabilize/persistence/framing.py
+@@ -177,7 +177,7 @@
+     read_only or deferrable on the connection. The tenant arm is sent first when one is due, and its row
+     is checked before the cursors are returned.
+     """
+-    if getattr(conn, "_stabilize_joined", 0) or not getattr(conn, "_stabilize_pending", False) or not can_frame(conn):
++    if not getattr(conn, "_stabilize_pending", False) or not can_frame(conn):
+         return None
+     parts = conn._stabilize_parts
+     arm = arm_statement(*parts)

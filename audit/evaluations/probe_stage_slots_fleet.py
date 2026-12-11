@@ -13,9 +13,11 @@ task completes once the parent writes its release file. Each block runs on SQLit
                still NOT_STARTED 2 s later, and starts between 28 s and 42 s after it was parked
 
   I unkeyed    a workflow of three stages with no key, run to the end by process_all under the
-               published release and under this checkout: the same SQL statements, each the same
-               number of times. Its control: with a key on two of the stages this checkout issues
-               more statements than without
+               published release and under this checkout: the same SQL statements other than SELECT,
+               each the same number of times, and no more statements in all. SELECT texts are left
+               out because 0.40.0 loads a stage and a workflow with other SELECTs (#117). Its
+               control: with a key on two of the stages this checkout issues more statements than
+               without
 
 A block whose precondition was not met is reported as PROBE INVALID, not as a pass.
 
@@ -221,12 +223,14 @@ def same_statements(kind: str, url: str, directory: str, old_python: str) -> tup
     differing = sorted(
         f"{old['statements'].get(text, 0)} -> {new['statements'].get(text, 0)}: {text[:160]}"
         for text in set(old["statements"]) | set(new["statements"])
-        if old["statements"].get(text, 0) != new["statements"].get(text, 0)
+        if not text.upper().startswith("SELECT ")
+        and old["statements"].get(text, 0) != new["statements"].get(text, 0)
     )
-    ok = not differing and totals[2] > totals[1]
+    ok = not differing and totals[1] <= totals[0] and totals[2] > totals[1]
     detail = (
         f"{old['version']} issued {totals[0]} statements and this checkout {totals[1]}, "
-        f"{len(differing)} statement text(s) differ in count; with a key this checkout issued {totals[2]}"
+        f"{len(differing)} statement text(s) other than SELECT differ in count; "
+        f"with a key this checkout issued {totals[2]}"
     )
     return ok, detail + "".join(f"\n      {line}" for line in differing[:12])
 
@@ -426,7 +430,7 @@ def main() -> int:
             if not ok:
                 failures.append(f"{kind} {label}")
         if old_python:
-            label = "I a workflow without a key issues the statements of the published release"
+            label = "I a workflow without a key issues the writes of the published release and no more statements"
             with tempfile.TemporaryDirectory() as directory:
                 try:
                     ok, detail = same_statements(kind, url(), directory, str(old_python))

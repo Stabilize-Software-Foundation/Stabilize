@@ -1,0 +1,11 @@
+test-id: tests/test_postgres_framed_start.py::test_a_transaction_setting_the_host_put_on_the_connection_is_kept[deferrable]
+--- a/src/stabilize/persistence/framing.py
++++ b/src/stabilize/persistence/framing.py
+@@ -72,7 +72,6 @@
+         and not conn.autocommit
+         and conn.isolation_level is None
+         and conn.read_only is None
+-        and conn.deferrable is None
+     )
+ 
+ 

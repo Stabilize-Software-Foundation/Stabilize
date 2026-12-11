@@ -1,0 +1,12 @@
+test-id: tests/test_postgres_round_trips.py::test_a_transaction_of_one_statement_is_two_round_trips
+--- a/src/stabilize/persistence/borrow_hook.py
++++ b/src/stabilize/persistence/borrow_hook.py
+@@ -60,7 +60,7 @@
+                 if not connection._stabilize_pending and framing.between_transactions(connection):
+                     connection._stabilize_left_transaction()
+                 if connection._stabilize_pending:
+-                    if framing.one_statement(query, params) and framing.can_frame(connection):
++                    if False and framing.can_frame(connection):
+                         with framing.transaction_start(connection):
+                             return super().execute(query, params, **kwargs)
+                     connection._stabilize_arm_if_pending()

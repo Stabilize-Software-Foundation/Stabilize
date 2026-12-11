@@ -1,0 +1,11 @@
+test-id: tests/test_postgres_framed_start.py::test_a_transaction_setting_the_host_put_on_the_connection_is_kept[isolation-level]
+--- a/src/stabilize/persistence/framing.py
++++ b/src/stabilize/persistence/framing.py
+@@ -70,7 +70,6 @@
+         pgconn.transaction_status == TransactionStatus.IDLE
+         and _pipeline_off(pgconn)
+         and not conn.autocommit
+-        and conn.isolation_level is None
+         and conn.read_only is None
+         and conn.deferrable is None
+     )

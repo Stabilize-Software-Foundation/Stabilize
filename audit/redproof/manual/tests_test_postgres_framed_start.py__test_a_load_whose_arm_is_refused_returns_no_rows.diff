@@ -1,0 +1,11 @@
+test-id: tests/test_postgres_framed_start.py::test_a_load_whose_arm_is_refused_returns_no_rows
+--- a/src/stabilize/persistence/framing.py
++++ b/src/stabilize/persistence/framing.py
+@@ -198,7 +198,6 @@
+         except Exception as exc:
+             _arm_outcome(conn, arm_cursor, parts, exc)
+             raise
+-        _arm_outcome(conn, arm_cursor, parts, None)
+     except BaseException:
+         for cursor in cursors:
+             cursor.close()

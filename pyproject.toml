@@ -1,6 +1,6 @@
 [project]
 name = "stabilize"
-version = "0.39.0"
+version = "0.40.0"
 description = "Stabilize Workflow Orchestration - Agentic Parallel Workflows"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -222,4 +222,5 @@ markers = [
     "race_condition: marks tests that test for race conditions",
     "both_backends: marks tests that explicitly test both SQLite and PostgreSQL backends",
     "delivery_defects: marks tests that provoke a delivery defect on purpose",
+    "second_connection: marks tests whose own code borrows a pooled connection while it holds one",
 ]

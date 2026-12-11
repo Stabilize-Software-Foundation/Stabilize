@@ -1,0 +1,11 @@
+test-id: tests/test_postgres_framed_start.py::test_a_refused_arm_is_refused_again_at_the_next_statement[plain]
+--- a/src/stabilize/persistence/borrow_hook.py
++++ b/src/stabilize/persistence/borrow_hook.py
+@@ -119,7 +119,6 @@
+             try:
+                 arm()
+             except BaseException:
+-                self._stabilize_pending = True
+                 raise
+             finally:
+                 self._stabilize_arming = False

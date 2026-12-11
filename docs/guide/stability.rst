@@ -41,6 +41,7 @@ The public API of stabilize, as of 0.34.0, is:
   ``STABILIZE_BULKHEAD_DEFAULT_MAX_CONCURRENT``, ``STABILIZE_BULKHEAD_WAIT_S``,
   ``STABILIZE_CIRCUIT_WINDOW``, ``STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM`` and
   ``STABILIZE_STAGE_SLOT_RECHECK_MAX_S``;
+* from 0.40.0, the environment variable ``STABILIZE_PG_PIPELINE``;
 * tenancy mode, the ``stabilize_tenant`` column, ``Workflow.tenant``,
   ``stabilize.current_tenant()`` and the ``tenant`` argument of every store,
   queue and event store;

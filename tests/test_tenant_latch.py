@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -126,7 +127,14 @@ def test_a_fence_refusal_in_the_poll_loop_latches_the_processor(
                 reader.record("tenancy")
             return "tenancy"
 
+        def no_arm(tenant: str, setting: str | None, reader: Any) -> None:
+            if reader is not None:
+                reader.record("tenancy")
+
         monkeypatch.setattr("stabilize.persistence.tenancy.arm_connection", unarmed)
+        framing = sys.modules.get("stabilize.persistence.framing")
+        if framing is not None:
+            monkeypatch.setattr(framing, "arm_statement", no_arm)
         processor.start()
         _wait_until_stopped(processor)
         assert not processor.is_running

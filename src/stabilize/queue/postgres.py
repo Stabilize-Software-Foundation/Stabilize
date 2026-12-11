@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from stabilize.persistence.borrow import EngineBorrower
 from stabilize.persistence.committed_marks import record_bare_push
 from stabilize.persistence.connection import release_pool_once
+from stabilize.persistence.held import held, holding, joined, set_apart
 from stabilize.persistence.pool_options import PoolOptions, with_schema
 from stabilize.persistence.pool_timeouts import report_unheld
 from stabilize.persistence.schema_check import check_postgres_tables
@@ -117,6 +118,7 @@ class PostgresQueue(PostgresClaimMixin, PostgresWakeMixin, PostgresQueueLookupsM
         self.worker_id = self._pool_options.worker_id if self._pool_options is not None else None
         self._mode = ModeReader(postgres_mode)
         self._schema_state: BaseException | bool = False
+        self._scope = (self.tenant, self._tenant_setting)
         self._engine = EngineBorrower(self._borrow, self.tenant)
         self._pending: dict[int, dict[str, Any]] = {}
         # Size caching
@@ -131,9 +133,31 @@ class PostgresQueue(PostgresClaimMixin, PostgresWakeMixin, PostgresQueueLookupsM
     @contextmanager
     def _borrow(self) -> Iterator[Any]:
         """Every engine borrow: the pool's connection, admitted against the schema's tenancy mode."""
-        with acquire(self._pool) as conn, armed(conn, self.tenant, self._tenant_setting, self._mode):
+        with (
+            acquire(self._pool) as conn,
+            armed(conn, self.tenant, self._tenant_setting, self._mode),
+            holding(self._pool, conn, self._scope),
+        ):
             self._check_schema_once(conn)
             yield conn
+
+    @contextmanager
+    def _reading(self, apart: bool = False) -> Iterator[Any]:
+        """A connection for statements that only read: the one this thread holds from this pool, or a borrow.
+
+        With *apart*, statements on a held connection run under a savepoint, so a failure the caller
+        absorbs does not fail the holder's transaction.
+        """
+        conn = held(self._pool, self._scope)
+        if conn is None:
+            with self._borrow() as borrowed:
+                yield borrowed
+        elif apart:
+            with set_apart(conn):
+                yield conn
+        else:
+            with joined(conn):
+                yield conn
 
     def _check_schema_once(self, conn: Any) -> None:
         if self._schema_state is True:
