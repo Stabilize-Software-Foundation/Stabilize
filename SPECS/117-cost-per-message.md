@@ -167,3 +167,21 @@ a stage at 10 ms a round trip.
   the 0.34.6 rate (E1 NOT MET).
 - Suites: 3,637 passed on Python 3.14 (45365), 3,626 on 3.11 (45367). Falsify job 45369: 32 of 32 red on 0.39.0.
 
+## 2026-12-11: pipeline 9106 (main, merge commit c1b0c49): a third A/B run, and what E12 can decide
+
+- E12, third measurement (bench job 45414, a loaded host): pure-Python psycopg 8.86 ms CPU a message on and 7.99
+  off (+10.9 %), wall time 12.93 ms on and 12.63 off (+2.4 %); medians 9.37 and 9.70 ms CPU, 13.69 and 16.19 ms
+  wall. C psycopg 5.54 ms CPU on and 5.47 off (+1.3 %), wall time 10.08 ms on and 10.72 off (-6.0 %).
+- Over the three runs (9088, 9103, 9106), lowest of 5: wall time a message between 14.3 % lower and 2.4 % higher
+  with the switch on, CPU time between 0.6 % lower and 10.9 % higher. Per-message times in these three runs
+  differ by a factor of 3 between pipelines (3.1, 9.1 and 8.9 ms CPU with pure-Python psycopg), so a difference
+  of this size is inside the variation of the CI host. E12 as written ("the default follows the measurement")
+  cannot be decided by this benchmark: it does not resolve a difference on the same host.
+- Decision, restated: the default is on because of E7, a count that does not vary with host load (49.5 round
+  trips a stage against 106.5 with the switch off), and because no cost on the same host was measured beyond the
+  run-to-run variation. The changelog says the three runs could not tell the settings apart and gives the ranges.
+- Not done: an A/B on a quiet host with enough repetitions to resolve a few per cent.
+- Suites on c1b0c49: 3,637 passed on Python 3.14 (45405), 3,626 on 3.11 (45407); falsify job 45409 32 of 32 red
+  on 0.39.0; round-trip probe 49.5 and 49.5, 106.5 with the switch off (45415); 500 preloaded workflows at 1.17
+  times the 0.34.6 rate (E1 NOT MET).
+

@@ -50,9 +50,9 @@ The upgrade notes below list the behaviours that change.
 ### Added
 
 - **`STABILIZE_PG_PIPELINE`.** Set it to `0`, `false`, `no` or `off` and the engine sends each
-  statement in a round trip of its own, as 0.39.0 does. It is on by default. In two CI runs
-  with the database on the same host, a message took 6 to 14 % less wall time with it on than with
-  it off. Its CPU time was between 1 % lower and 5 % higher.
+  statement in a round trip of its own, as 0.39.0 does. It is on by default. With the
+  database on the same host, three CI runs could not tell the two settings apart. Wall time a message
+  was between 14 % lower and 2 % higher with it on, and CPU time between 1 % lower and 11 % higher.
 
 ### Changed
 
