@@ -1,6 +1,6 @@
 """Counting round trips to PostgreSQL from libpq's own protocol trace.
 
-A round trip is one frontend Query message or one frontend Sync message: libpq waits for the server after each.
+A round trip is one frontend Query, Sync or Flush message: libpq waits for the server after each.
 Statements sent in pipeline mode share one Sync. Needs libpq 14 or later.
 """
 
@@ -38,7 +38,7 @@ class Wire:
         trips = []
         for line in data[:complete].decode(errors="replace").splitlines():
             fields = line.split("\t")
-            if len(fields) >= 3 and fields[0] == "F" and fields[2] in ("Query", "Sync"):
+            if len(fields) >= 3 and fields[0] == "F" and fields[2] in ("Query", "Sync", "Flush"):
                 trips.append(" ".join(fields[2:]).strip())
         return trips
 

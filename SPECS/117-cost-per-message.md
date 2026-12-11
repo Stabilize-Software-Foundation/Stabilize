@@ -32,3 +32,51 @@ Ticket #117. Follows E22 of `SPECS/116-processor-throughput-and-bounds.md`, whic
 No alternative is chosen yet. The choice needs a measurement of each on the benchmark first.
 
 Out of scope of #116 by its approved plan; recorded there as NOT MET.
+
+## 2026-12-11: the criterion for a remote database is round trips
+
+Director, 2026-12-11: fix and release. FaultLine (#48) runs with PostgreSQL 95 ms away and sees about 10 s per stage.
+Main pipeline 8740 (0.39.0): 156 round trips for the 7 messages of a one-stage workflow in tenancy mode (22.3 a message),
+96 statements, 40 transactions. `BEGIN`, the tenant arm and `COMMIT` are 120 of the 156. One more stage in a chain is
+about 117 round trips in tenancy mode and about 98 single-tenant.
+
+Added requirements:
+
+- E5. When an engine transaction starts on PostgreSQL, the engine shall send `BEGIN`, the tenant arm when one is due and
+  the first statement in one round trip (0.39.0: three in tenancy mode, two single-tenant).
+- E6. `retrieve_stage` and `retrieve` shall each take one round trip (0.39.0: 6 and 5 single-tenant, 7 and 6 in tenancy mode).
+- E7. One more stage in a chain, single-tenant on the synchronous path, shall cost at most 52 round trips (0.39.0: about 98).
+- E8. With `STABILIZE_PG_PIPELINE=0`, or without pipeline support in psycopg or libpq, the engine shall send what 0.39.0 sends.
+- E9. If the tenant arm sent with a first statement is refused, then the engine shall roll the transaction back before it
+  raises, and shall hand the statement's rows to nobody.
+- E10. Where a connection sets `isolation_level`, `read_only` or `deferrable`, the engine shall start its transactions as
+  0.39.0 does.
+- E11. A connection shall return to the pool with autocommit off. If one does not, the pool shall log it at ERROR and
+  switch it off before the next borrow.
+- E12. CPU per message on the synchronous path with PostgreSQL on the same host shall be measured with the switch on and
+  off in one CI job, for both psycopg implementations, and the default follows the measurement.
+
+Technical problems:
+
+1. psycopg sends `BEGIN` as its own round trip, in pipeline mode too (measured 2026-11-30, 132 against 133).
+2. A tenant arm must be checked before anything it guards can be committed or returned.
+3. A read of several statements pays a round trip per statement.
+
+Solution domains: PostgreSQL extended-protocol pipelining (psycopg `Connection.pipeline()`, libpq 14); implicit transactions
+(the statements before one Sync are one transaction); psycopg's own `executemany`, which already pipelines.
+
+Alternatives:
+
+- Transaction start: autocommit for the length of the engine's transaction, `BEGIN` + arm + first statement in one pipeline,
+  autocommit off again at commit or rollback [CHOSEN: public psycopg API only; the hook that arms the tenant already runs
+  before the first statement; a leak is caught by the arm's own refusal of an autocommit connection and by the pool's reset]
+  vs overriding psycopg's private `_start_query` [REJECTED: private, floor is psycopg 3.0] vs autocommit pools with
+  engine-sent `BEGIN` everywhere [REJECTED: a statement path that misses its `BEGIN` commits alone, and hosts borrow from
+  the same pool] vs the whole transaction in one pipeline [REJECTED for this release: `rowcount` is unset and errors
+  surface at the next sync, which changes every error path].
+- Reads: the statements of a load in one pipeline as one implicit transaction, arm first, arm checked before the rows are
+  used [CHOSEN: no `BEGIN` or `COMMIT`; one snapshot rule as before under READ COMMITTED] vs one SQL statement with JSON
+  aggregation [REJECTED: values come back as JSON text, timestamps and bigints change type] vs client-side binding with
+  several statements in one Query [REJECTED: changes parameter binding and drops prepared statements].
+- Default: on [candidate] vs on when the measured round trip time is above a threshold [candidate] vs off [candidate].
+  Decided by E12.

@@ -27,6 +27,10 @@ from stabilize.handlers.run_task import held_results
 from stabilize.persistence.connection import ConnectionManager, SingletonMeta
 from stabilize.persistence.store import WorkflowStore
 from stabilize.queue import Queue
+from tests import borrow_watch
+from tests.borrow_watch import one_connection_per_thread  # noqa: F401
+
+borrow_watch.install()
 
 _TEST_DSN = os.environ.get("STABILIZE_TEST_DSN")
 

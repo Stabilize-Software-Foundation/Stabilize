@@ -9,6 +9,7 @@ golden standard tests run on both SQLite and PostgreSQL backends.
 # This ensures pytest can resolve the full fixture dependency graph
 from tests.conftest import (  # noqa: F401
     backend,
+    one_connection_per_thread,
     postgres_container,
     postgres_url,
     queue,
