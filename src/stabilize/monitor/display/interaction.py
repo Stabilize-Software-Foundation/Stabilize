@@ -7,7 +7,8 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from stabilize.monitor.display.constants import PAIR_HEADER, POLL_MS
+from stabilize.monitor.display.constants import POLL_MS
+from stabilize.monitor.display.rendering import header_attr, show_cursor
 
 if TYPE_CHECKING:
     from stabilize.monitor.data import (
@@ -28,7 +29,7 @@ def get_input(stdscr: Any, prompt: str) -> str | None:
     _addstr(stdscr, height - 1, 0, " " * (width - 1), curses.A_REVERSE)
     _addstr(stdscr, height - 1, 0, prompt, curses.A_REVERSE | curses.A_BOLD)
     curses.echo()
-    curses.curs_set(1)
+    show_cursor(True)
     stdscr.timeout(-1)
     try:
         input_bytes: bytes = stdscr.getstr(height - 1, len(prompt))
@@ -38,13 +39,13 @@ def get_input(stdscr: Any, prompt: str) -> str | None:
     finally:
         stdscr.timeout(POLL_MS)
         curses.noecho()
-        curses.curs_set(0)
+        show_cursor(False)
 
 
 def show_message(stdscr: Any, message: str, color: int = 0) -> None:
     """Show a temporary message at the bottom."""
     height, width = stdscr.getmaxyx()
-    attr = curses.color_pair(PAIR_HEADER) | curses.A_BOLD
+    attr = header_attr()
     if color:
         attr = curses.A_REVERSE | curses.A_BOLD
 

@@ -21,7 +21,6 @@ from stabilize.models.status import WorkflowStatus as S
 from stabilize.monitor.data import MonitorDataFetcher, WorkflowView
 from stabilize.monitor.display import interaction
 from stabilize.persistence.factory import create_queue, create_repository
-from stabilize.persistence.sqlite import SqliteWorkflowStore
 from stabilize.queue.messages import CancelWorkflow
 from tests.flow_engine import Engine, by_ref, show, stage
 from tests.mg_support import clean_env, output, scratch_database, stabilize
@@ -32,7 +31,7 @@ TERMINFO = "/etc/terminfo:/lib/terminfo:/usr/share/terminfo"
 class Screen:
     """The monitor command in a pseudo-terminal of 24 lines and 120 columns."""
 
-    def __init__(self, *args: str) -> None:
+    def __init__(self, *args: str, term: str = "xterm") -> None:
         self.text = ""
         self.fd, terminal = pty.openpty()
         fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 120, 0, 0))
@@ -41,7 +40,7 @@ class Screen:
             stdin=terminal,
             stdout=terminal,
             stderr=terminal,
-            env=clean_env({"TERM": "xterm", "TERMINFO_DIRS": TERMINFO, "ESCDELAY": "25"}),
+            env=clean_env({"TERM": term, "TERMINFO_DIRS": TERMINFO, "ESCDELAY": "25"}),
             start_new_session=True,
         )
         os.close(terminal)
@@ -76,8 +75,8 @@ class Screen:
 
 
 @contextlib.contextmanager
-def monitor(*args: str) -> Iterator[Screen]:
-    screen = Screen(*args)
+def monitor(*args: str, term: str = "xterm") -> Iterator[Screen]:
+    screen = Screen(*args, term=term)
     try:
         yield screen
     finally:
@@ -87,9 +86,7 @@ def monitor(*args: str) -> Iterator[Screen]:
 @pytest.fixture(params=["sqlite", "postgres"])
 def url(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[str]:
     if request.param == "sqlite":
-        found = f"sqlite:///{tmp_path / 'monitor.db'}"
-        SqliteWorkflowStore(found, create_tables=True).close()
-        yield found
+        yield f"sqlite:///{tmp_path / 'monitor.db'}"
         return
     with scratch_database(request.getfixturevalue("postgres_container"), "mgmoncmd") as found:
         applied = stabilize("mg-up", "--db-url", found)
@@ -148,7 +145,18 @@ def test_the_monitor_opens_a_database_in_tenancy_mode(url: str) -> None:
         assert "No workflows found" in text and "invoicing" not in text, text[-2000:]
 
 
+@pytest.mark.parametrize("term", ["xterm", "xterm-256color", "screen", "tmux", "linux", "vt100"])
+def test_the_monitor_opens_on_a_terminal_of_any_type(tmp_path: Path, term: str) -> None:
+    url = f"sqlite:///{tmp_path / 'terminal.db'}"
+    for part in _parts(url):
+        part.close()
+    with monitor("--db-url", url, "--refresh", "1", term=term) as screen:
+        assert "No workflows found" in screen.read(30, until="No workflows found"), screen.text[-300:]
+
+
 def test_the_monitor_refuses_a_tenant_in_single_tenant_mode(url: str) -> None:
+    for part in _parts(url):
+        part.close()
     refused = stabilize("monitor", "--db-url", url, "--tenant", "acme")
     assert refused.returncode == 1, output(refused)
     assert "Error: this schema is in single-tenant mode" in refused.stdout and "Traceback" not in output(refused)

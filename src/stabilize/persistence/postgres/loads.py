@@ -49,8 +49,10 @@ def workflow_rows_sql(when: str = "TRUE") -> tuple[str, str]:
     owned = f"stage_executions WHERE execution_id = %(id)s AND stabilize_tenant = %(tenant)s AND {when}"
     return (
         f"SELECT {_STAGE} FROM {owned} ORDER BY id",
-        f"SELECT {_TASK} FROM task_executions WHERE stage_id = ANY(ARRAY(SELECT id FROM {owned})) "
-        "AND stabilize_tenant = %(tenant)s ORDER BY id ASC",
+        (
+            f"SELECT {_TASK} FROM task_executions WHERE stage_id = ANY(ARRAY(SELECT id FROM {owned})) "
+            "AND stabilize_tenant = %(tenant)s ORDER BY id ASC"
+        ),
     )
 
 

@@ -20,6 +20,7 @@ from stabilize.monitor.display.rendering import (
     render_footer,
     render_header,
     render_line,
+    show_cursor,
 )
 
 if TYPE_CHECKING:
@@ -58,7 +59,7 @@ class MonitorDisplay:
 
     def run(self) -> None:
         """Main display loop with auto-refresh."""
-        curses.curs_set(0)
+        show_cursor(False)
         self.stdscr.timeout(POLL_MS)
 
         self.fetcher_thread = DataFetcherThread(
