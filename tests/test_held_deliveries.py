@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -13,27 +14,29 @@ from stabilize.handlers.start_stage import StartStageHandler
 from stabilize.handlers.start_task import StartTaskHandler
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import RestartStage, StartTask
+from stabilize.queue.messages import CancelStage, JumpToStage, RestartStage, SkipStage, StartTask
 from stabilize.tasks.interface import RetryableTask
 from tests.flow_engine import Engine, by_ref, show, stage
 
 
 class Held:
-    """Keeps back the first message that *handler_class* gets for one stage, until release()."""
+    """Keeps back the first message that *handler_class* gets for one stage. release() delivers it again."""
 
-    def __init__(self, monkeypatch: Any, store: Any, handler_class: Any, ref_id: str) -> None:
+    def __init__(self, monkeypatch: Any, store: Any, queue: Any, handler_class: Any, ref_id: str) -> None:
         self.message: Any = None
-        self.release: Callable[[], None] = lambda: None
+        self.queue = queue
         original = handler_class.handle
 
         def handle(handler: Any, message: Any) -> None:
             if self.message is None and store.retrieve_stage(message.stage_id).ref_id == ref_id:
                 self.message = message
-                self.release = lambda: original(handler, message)
                 return
             original(handler, message)
 
         monkeypatch.setattr(handler_class, "handle", handle)
+
+    def release(self) -> None:
+        self.queue.push(replace(self.message, message_id=None))
 
 
 class Again(Task):
@@ -84,12 +87,61 @@ class Seen(Task):
 def test_a_task_start_held_over_a_jump_does_not_start_the_next_run(
     file_repository: Any, file_queue: Any, monkeypatch: Any
 ) -> None:
-    held = Held(monkeypatch, file_repository, StartTaskHandler, "beside")
+    held = Held(monkeypatch, file_repository, file_queue, StartTaskHandler, "beside")
     engine = Engine(file_repository, file_queue, {"again": Again(held), "back": OnceHeld(held, "x")})
     wf = engine.run([stage("x", "again"), stage("beside", "mark", {"x"}), stage("back", "back", {"x"})], timeout=8)
     assert held.message is not None
     assert wf.status == S.SUCCEEDED, show(wf, engine)
     assert engine.mark.ran == ["beside"], show(wf, engine)
+
+
+def _start_task(stage_id: str, task_id: str, **ids: str) -> StartTask:
+    return StartTask(**ids, stage_id=stage_id, task_id=task_id, generation=0)
+
+
+HELD: dict[str, Callable[..., Any]] = {
+    "skip": lambda stage_id, _task_id, **ids: SkipStage(**ids, stage_id=stage_id),
+    "prune": lambda stage_id, _task_id, **ids: SkipStage(**ids, stage_id=stage_id, pruned=True),
+    "cancel": lambda stage_id, _task_id, **ids: CancelStage(**ids, stage_id=stage_id),
+    "start_task": _start_task,
+}
+
+
+@pytest.mark.parametrize("again", ["jump", "restart"])
+@pytest.mark.parametrize("held", list(HELD))
+def test_a_message_that_a_worker_holds_over_a_reset_has_no_effect(
+    repository: Any, queue: Any, monkeypatch: Any, held: str, again: str
+) -> None:
+    engine = Engine(repository, queue, {})
+    wf = Workflow.create(
+        application="repro",
+        name="repro",
+        stages=[stage("x", "mark"), stage("s", "mark", {"x"}), stage("back", "mark", {"x"})],
+    )
+    wf.status = S.RUNNING
+    x, s, back = (by_ref(wf, ref) for ref in ("x", "s", "back"))
+    for one, status in ((x, S.SUCCEEDED), (s, S.SUCCEEDED if again == "restart" else S.NOT_STARTED), (back, S.RUNNING)):
+        one.status = one.tasks[0].status = status
+        one.start_time = 1
+    repository.store(wf)
+    ids = {"execution_type": wf.type.value, "execution_id": wf.id}
+    queue.push(HELD[held](s.id, s.tasks[0].id, **ids))
+    message = queue.poll_one()
+    assert message is not None
+    if again == "jump":
+        queue.push(JumpToStage(**ids, stage_id=back.id, target_stage_ref_id="x"))
+    else:
+        queue.push(RestartStage(**ids, stage_id=s.id))
+    assert engine.processor.process_one()
+    assert by_ref(repository.retrieve(wf.id), "s").tasks[0].generation == 1
+    with monkeypatch.context() as second_worker:
+        second_worker.setattr(queue, "poll_one", lambda: message)
+        assert engine.processor.process_one()
+    after = by_ref(repository.retrieve(wf.id), "s")
+    assert (after.status, after.tasks[0].status) == (S.NOT_STARTED, S.NOT_STARTED)
+    while engine.processor.process_one():
+        pass
+    assert engine.mark.ran.count("s") == 1, show(repository.retrieve(wf.id), engine)
 
 
 @pytest.mark.parametrize(("generation", "runs"), [(None, 1), (1, 1), (0, 0), (2, 0)])
@@ -116,7 +168,7 @@ def test_a_task_start_counts_for_its_own_run(repository: Any, queue: Any, genera
 def test_a_stage_reads_the_last_outputs_of_an_ancestor_that_runs_again(
     file_repository: Any, file_queue: Any, monkeypatch: Any, again: str
 ) -> None:
-    held, seen = Held(monkeypatch, file_repository, StartStageHandler, "end"), Seen()
+    held, seen = Held(monkeypatch, file_repository, file_queue, StartStageHandler, "end"), Seen()
     registered = {"again": Again(held), "back": OnceHeld(held, "x"), "late": OnceHeld(held), "seen": seen}
     engine = Engine(file_repository, file_queue, registered)
     stages = [

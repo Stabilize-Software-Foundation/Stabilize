@@ -30,7 +30,11 @@ class StartStagePlannerMixin:
     repository: WorkflowStore
 
     def _hydrated_context(self, stage: StageExecution) -> dict[str, Any]:
-        """The context the stage's tasks receive: the ancestors' merged outputs under the stage's own values."""
+        """The context the stage's tasks receive: the ancestors' merged outputs under the stage's own values.
+
+        A value that an earlier plan copied from an ancestor gives way to what the ancestors supply now. If
+        they supply none, the value the stage declared applies, or the key is left out.
+        """
         ancestor_outputs = self.repository.get_merged_ancestor_outputs(stage.execution.id, stage.ref_id)
 
         # Declarative fan-in reducers: for keys with a configured reducer,
@@ -58,11 +62,10 @@ class StartStagePlannerMixin:
                 # A reducer produced the authoritative value for this key;
                 # do not let the join stage's own context override it.
                 continue
-            if key in previously_hydrated and key in ancestor_keys:
-                # This value was copied from an ancestor on an earlier plan of
-                # this stage. On a re-entry (jump, restart, loop-back) the
-                # ancestor is authoritative; the copy is stale.
-                continue
+            if key in previously_hydrated:
+                if key in ancestor_keys or key not in declared:
+                    continue
+                value = declared[key]
             if key in ancestor_keys:
                 declared[key] = value
             if key in merged and isinstance(merged[key], list) and isinstance(value, list):

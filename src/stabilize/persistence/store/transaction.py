@@ -111,7 +111,14 @@ class StoreTransaction(ABC):
         raise NotImplementedError(f"{type(self).__name__} cannot store workflows")
 
     def purge_stage_messages(self, stage_id: str, *, except_message_id: str | None = None) -> int:
-        """Delete the queued messages that target *stage_id* or its tasks, keeping the in-flight one."""
+        """Delete the queued messages that target *stage_id* or its tasks, except *except_message_id*.
+
+        A deleted message that has been delivered counts as processed. A worker that still holds it gets
+        DuplicateDeliveryError when it marks the message, and its transaction is rolled back.
+
+        Returns:
+            The number of messages deleted
+        """
         return 0
 
     def release_claims(self, execution_id: str, stage_id: str) -> int:

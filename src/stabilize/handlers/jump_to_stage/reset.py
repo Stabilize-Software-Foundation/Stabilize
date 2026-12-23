@@ -87,10 +87,10 @@ def last_outputs(
 
     *readers* are the stages that have read those outputs and do not run again; the stages in *scope* do.
     """
-    outputs = stage.outputs
+    outputs: dict[str, Any] = stage.outputs
     if not stage.status.is_complete:
         last = stage.context.get(LAST_OUTPUTS) or {}
-        outputs = last.get("outputs")
+        outputs = last.get("outputs") or {}
         readers = readers | (set(last.get("readers") or ()) - scope)
     return {LAST_OUTPUTS: {"outputs": dict(outputs), "readers": sorted(readers)}} if outputs and readers else {}
 

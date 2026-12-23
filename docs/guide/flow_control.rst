@@ -212,11 +212,19 @@ synchronization. Three upstreams means the merge stage runs three times:
 
 Each firing can tell which branch triggered it via
 ``stage.context["_mm_trigger"]``. An upstream that an OR-split did not choose starts no firing. A
-jump to a multi-merge stage runs it once, without a trigger.
+jump to a multi-merge stage runs it once, without a trigger. Up to 0.40.0 a jump back to it ran it once
+for each upstream.
 
 An upstream may complete after the merge stage has. The merge stage then runs once more, and the
 workflow does not complete before it has. Each firing also runs the before-stages and after-stages of
-the merge stage. Up to 0.40.0 an upstream that was slower than a whole firing started none.
+the merge stage. Up to 0.40.0 an upstream that was slower than a whole firing started none. A workflow
+that is canceled before the last firing has run ends ``CANCELED``.
+
+When a backward jump resets the merge stage, the merge stage runs for each upstream that completes
+again after the jump. An upstream outside the path of the jump does not complete again. It starts a
+firing only if the jump interrupted the one it had started before. When no upstream completes again,
+for example because a split now leaves the merge stage out, the merge stage runs once, without a
+trigger.
 
 Three limits, stated rather than implied:
 
@@ -264,8 +272,8 @@ started runs to its end and does not start the join again. The workflow complete
 stages after the join and the remaining upstreams have all completed.
 
 When a branch has reached the join and too few others are left for the threshold, the join ends
-TERMINAL. A join that all branches have left out is SKIPPED. Up to 0.40.0 it waited for ``max_stage_wait_retries`` deliveries of its ``StartStage``,
-one hour with the default settings.
+TERMINAL. A join that all branches have left out is SKIPPED. Up to 0.40.0 it waited for
+``max_stage_wait_retries`` deliveries of its ``StartStage``, one hour with the default settings.
 
 Until 0.39.0 a join that had completed left its workflow RUNNING after the last upstream
 completed. A join that was still running at that moment was marked TERMINAL after
@@ -1294,8 +1302,15 @@ completed keep their status and their outputs and do not run again. To run them 
 restart them one after the other in the order of the graph, or let a task in the first of them use
 ``TaskResult.jump_to()``.
 
-The outputs of a stage are cleared while it runs again. A stage that starts in the meantime and does not
-name the restarted one in ``requisite_stage_ref_ids`` runs without them.
+A stage that requires the restarted one waits for its new outputs. A stage further behind, whose own
+upstreams have all completed, can start while the restarted stage is still running. It gets the outputs
+of the last complete run, which the stage between them has used as well. The same applies to the stages
+that a backward jump runs again and to a multi-merge stage between two firings. Up to 0.40.0 such a stage
+started without these outputs.
+
+A restarted stage does not start when a stage it requires has not run and cannot run any more. The
+engine then logs a warning, and a workflow that the restart had reopened ends again. Restart the missing
+upstream first.
 
 A join that is restarted still leaves out the branches that a split did not choose. A stage that was
 skipped because a split did not choose it runs when it is restarted.

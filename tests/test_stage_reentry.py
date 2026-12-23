@@ -155,6 +155,41 @@ def test_a_restart_keeps_the_choice_of_the_split_before_a_merge(engine: Engine, 
     assert engine.mark.ran.count(restarted) == runs, show(wf, engine)
 
 
+class Round(Task):
+    def __init__(self) -> None:
+        self.runs = 0
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        self.runs += 1
+        return TaskResult.success(outputs={"round": self.runs})
+
+
+class ThreePasses(Task):
+    def __init__(self) -> None:
+        self.read: list[Any] = []
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        self.read.append((s.context.get("from_a"), "from_b" in s.context))
+        return TaskResult.jump_to("x") if len(self.read) < 3 else TaskResult.success()
+
+
+@pytest.mark.parametrize("declared", [None, "mine"])
+def test_a_pass_reads_nothing_from_a_branch_that_it_leaves_out(repository: Any, queue: Any, declared: Any) -> None:
+    passes = ThreePasses()
+    engine = Engine(repository, queue, {"round": Round(), "passes": passes})
+    context = {"from_a": declared} if declared else {}
+    stages = [
+        stage("x", "round", split_type=SplitType.OR, split_conditions={"a": "round < 3", "b": "round == 3"}),
+        stage("a", "mark", {"x"}),
+        stage("b", "mark", {"x"}),
+        stage("join", "passes", {"a", "b"}, context, join_type=JoinType.OR),
+    ]
+    wf = engine.run(stages, timeout=10)
+    assert wf.status == S.SUCCEEDED, show(wf, engine)
+    assert engine.mark.ran == ["a", "a", "b"], show(wf, engine)
+    assert passes.read == [(declared or 1, False), (2, False), (declared, True)]
+
+
 @pytest.mark.parametrize("again", ["jump", "restart"])
 def test_the_children_of_a_child_run_again_too(engine: Engine, again: str) -> None:
     stages = [_parent(before=["setup"], nested=["download"])]

@@ -194,7 +194,8 @@ they are stated as measured, not as aspirations.
   lock, so two members finishing at once produce one outcome.
 * **Resets are complete.** A jump, restart or multi-merge re-arm clears the
   stage's claims, engine keys, signals and queued messages and raises the
-  task generation; a result from an earlier generation is dropped.
+  task generation; a task start or a result from an earlier generation is
+  dropped.
 * **Timers are durable.** ``TimerTask`` and ``WaitTask`` record their due
   time in ``scheduled_time``, and a drain returns when nothing is due.
 * **Recovery** re-issues, for one lost message, exactly the message the normal
