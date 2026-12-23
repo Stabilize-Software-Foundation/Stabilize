@@ -9,11 +9,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from stabilize.models.stage.engine_keys import CONSUMED_SIGNAL
-
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
 
+CONSUMED_SIGNAL = "_consumed_signal"
 NAME = "_signal_name"
 DATA = "_signal_data"
 

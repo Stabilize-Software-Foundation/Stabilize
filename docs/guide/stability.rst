@@ -42,6 +42,10 @@ The public API of stabilize, as of 0.34.0, is:
   ``STABILIZE_CIRCUIT_WINDOW``, ``STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM`` and
   ``STABILIZE_STAGE_SLOT_RECHECK_MAX_S``;
 * from 0.40.0, the environment variable ``STABILIZE_PG_PIPELINE``;
+* from 0.41.0, the ``max_errors`` argument of ``SubscriptionManager.create_subscription`` and the
+  environment variables ``STABILIZE_ERROR_MAX_RETRIES``, ``STABILIZE_ERROR_MIN_DELAY_MS``,
+  ``STABILIZE_ERROR_MAX_DELAY_MS``, ``STABILIZE_ERROR_BACKOFF_FACTOR`` and ``STABILIZE_ERROR_JITTER``,
+  which were documented before and had no effect;
 * tenancy mode, the ``stabilize_tenant`` column, ``Workflow.tenant``,
   ``stabilize.current_tenant()`` and the ``tenant`` argument of every store,
   queue and event store;

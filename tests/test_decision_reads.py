@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+from itertools import product
+from typing import Any
+
+import pytest
+
+from stabilize import StageExecution, Workflow
+from stabilize.dag.readiness import PredicatePhase, evaluate_readiness
+from stabilize.handlers.complete_workflow import CompleteWorkflowHandler
+from stabilize.models.stage import JoinType
+from stabilize.models.status import ACTIVE_STATUSES
+from stabilize.models.status import WorkflowStatus as S
+from stabilize.persistence.store.decision_defaults import DecisionDefaults
+from stabilize.queue.messages import CompleteWorkflow
+from tests.flow_engine import stage
+
+ACTIVE = {S.RUNNING, S.PAUSED, S.SUSPENDED, S.BUFFERED}
+
+
+def _with(status: S, made: StageExecution) -> StageExecution:
+    made.status = status
+    return made
+
+
+class _Recording(CompleteWorkflowHandler):
+    pushed: list[Any]
+
+    def push_marked(self, message: Any, handler_type: str, *pushes: Any) -> None:
+        self.pushed.extend(pushes)
+
+
+def _has_nothing_to_do(handler: _Recording, workflow: Workflow) -> bool:
+    if workflow.status.is_complete or (workflow.status == S.PAUSED and not workflow.is_canceled):
+        return True
+    handler.pushed = []
+    message = CompleteWorkflow(execution_type="PIPELINE", execution_id=workflow.id)
+    return handler._determine_final_status(workflow, message) is None and not handler.pushed
+
+
+@pytest.mark.parametrize("canceled", [False, True])
+@pytest.mark.parametrize("status", [S.RUNNING, S.PAUSED, S.TERMINAL])
+def test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do(
+    repository: Any, queue: Any, status: S, canceled: bool
+) -> None:
+    handler = _Recording(queue, repository)
+    withheld = 0
+    for first, second in product(S, S):
+        child = stage("child", "mark")
+        workflow = Workflow.create(
+            application="decide",
+            name="w",
+            stages=[_with(first, stage("a", "mark")), _with(second, stage("b", "mark")), _with(S.RUNNING, child)],
+        )
+        child.parent_stage_id = workflow.stages[0].id
+        workflow.status, workflow.is_canceled = status, canceled
+        repository.store(workflow)
+        read = repository.retrieve_to_complete(workflow.id)
+        whole = repository.retrieve(workflow.id)
+        case = f"{first} {second} in a {status} workflow, canceled={canceled}"
+        if read is None:
+            withheld += 1
+            assert _has_nothing_to_do(handler, whole), f"withheld, but completion would act on {case}"
+        else:
+            assert {(s.ref_id, len(s.tasks)) for s in read.stages} == {("a", 1), ("b", 1), ("child", 1)}, case
+            if {first, second} & ACTIVE and not canceled:
+                assert not _has_nothing_to_do(handler, whole), f"read as a whole for nothing: {case}"
+    assert bool(withheld) == (status == S.TERMINAL or not canceled)
+
+
+MARKERS: dict[str, dict[str, Any]] = {
+    "none": {},
+    "jump": {"_jump_bypass": True},
+    "pruned_from": {"_pruned_from": ["a"]},
+    "dynamic": {"_mi_dynamic": True, "_mi_parent_ref_id": "a"},
+}
+
+
+@pytest.mark.parametrize("marker", list(MARKERS))
+@pytest.mark.parametrize("join", ["AND", "OR", "DISCRIMINATOR"])
+def test_a_stage_is_withheld_only_while_its_join_waits(repository: Any, join: str, marker: str) -> None:
+    withheld = 0
+    for first, second in product(S, S):
+        target = stage("c", "mark", {"a", "b"}, context=MARKERS[marker], join_type=JoinType[join])
+        workflow = Workflow.create(
+            application="decide",
+            name="j",
+            stages=[_with(first, stage("a", "mark")), _with(second, stage("b", "mark")), target],
+        )
+        repository.store(workflow)
+        read = repository.retrieve_to_start(target.id, workflow.id)
+        upstreams = repository.get_upstream_stages(workflow.id, "c")
+        readiness = evaluate_readiness(target, upstreams, jump_bypass=marker == "jump")
+        waits = readiness.phase == PredicatePhase.NOT_READY and bool({first, second} & ACTIVE_STATUSES)
+        case = f"{join} over {first} {second} with {marker}: {readiness}"
+        if read is None:
+            withheld += 1
+            assert waits, f"withheld, but the join would act: {case}"
+        else:
+            assert {s.ref_id for s in read.execution.stages} == {"a", "b", "c"} and len(read.tasks) == 1, case
+            assert not (waits and join == "AND" and marker == "none"), f"read as a whole for nothing: {case}"
+    assert bool(withheld) == (join == "AND" and marker == "none")
+
+
+def test_a_stage_that_runs_or_belongs_to_another_workflow_is_not_withheld(repository: Any) -> None:
+    waiting, running = stage("b", "mark", {"a"}), _with(S.RUNNING, stage("c", "mark", {"a"}))
+    workflow = Workflow.create(application="decide", name="o", stages=[stage("a", "mark"), waiting, running])
+    repository.store(workflow)
+    assert repository.retrieve_to_start(waiting.id, workflow.id) is None
+    assert repository.retrieve_to_start(running.id, workflow.id).ref_id == "c"
+    assert repository.retrieve_to_start(waiting.id, "another").ref_id == "b"
+    with pytest.raises(ValueError, match="not found"):
+        repository.retrieve_to_start("no-such-stage", workflow.id)
+
+
+@pytest.mark.parametrize("key", ["mutex_key", "deferred_choice_group"])
+def test_stages_sharing_a_key_are_read_by_status(repository: Any, key: str) -> None:
+    stages = [
+        _with(S.RUNNING, stage("a", "mark", **{key: "k"})),
+        _with(S.NOT_STARTED, stage("b", "mark", **{key: "k"})),
+        _with(S.RUNNING, stage("c", "mark", **{key: "other"})),
+        _with(S.RUNNING, stage("d", "mark")),
+    ]
+    workflow = Workflow.create(application="decide", name="s", stages=stages)
+    other = Workflow.create(
+        application="decide", name="s2", stages=[_with(S.RUNNING, stage("e", "mark", **{key: "k"}))]
+    )
+    repository.store(workflow)
+    repository.store(other)
+    for wanted, refs in (((S.RUNNING,), ["a"]), ((S.RUNNING, S.NOT_STARTED), ["a", "b"]), ((S.PAUSED,), [])):
+        for read in (repository.retrieve_sharing, DecisionDefaults.retrieve_sharing.__get__(repository)):
+            assert sorted(s.ref_id for s in read(workflow.id, key, "k", wanted)) == refs
+
+
+def test_stages_do_not_share_an_arbitrary_column(repository: Any) -> None:
+    with pytest.raises(ValueError, match="do not share"):
+        repository.retrieve_sharing("w", "status", "RUNNING", (S.RUNNING,))
+
+
+GRAPHS: dict[str, tuple[dict[str, set[str]], set[str]]] = {
+    "none": ({"x": set(), "y": set()}, set()),
+    "chain": ({"a": set(), "b": {"a"}, "x": {"b"}, "after": {"x"}}, {"a", "b"}),
+    "diamond": ({"r": set(), "l": {"r"}, "m": {"r"}, "x": {"l", "m"}, "side": {"r"}}, {"r", "l", "m"}),
+    "skip_level": ({"a": set(), "b": {"a"}, "x": {"a", "b"}}, {"a", "b"}),
+    "cycle": ({"a": {"x"}, "x": {"a"}}, {"a"}),
+    "dangling": ({"a": {"gone"}, "x": {"a", "gone"}}, {"a"}),
+}
+
+
+@pytest.mark.parametrize("graph", list(GRAPHS))
+def test_outputs_come_from_every_ancestor_and_no_other_stage(repository: Any, graph: str) -> None:
+    edges, ancestors = GRAPHS[graph]
+    workflow = Workflow.create(
+        application="decide", name="g", stages=[_with(S.SUCCEEDED, stage(ref, "mark")) for ref in edges]
+    )
+    for made in workflow.stages:
+        made.outputs = {f"o_{made.ref_id}": 1}
+        made.requisite_stage_ref_ids = edges[made.ref_id]
+    repository.store(workflow)
+    assert repository.get_merged_ancestor_outputs(workflow.id, "x") == {f"o_{ref}": 1 for ref in ancestors}
+    assert repository.get_merged_ancestor_outputs(workflow.id, "no-such-stage") == {}

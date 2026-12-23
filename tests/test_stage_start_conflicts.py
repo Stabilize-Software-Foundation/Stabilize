@@ -10,46 +10,39 @@ from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.queue.messages import StartStage
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
-from tests.flow_engine import Engine, by_ref, show, stage, tasks
+from tests.flow_engine import Engine, by_ref, on_read, show, stage, tasks
 
 
 @pytest.mark.parametrize("window", ["none", "before_claim", "after_claim"])
 def test_a_start_stage_survives_a_concurrent_write(repository: Any, queue: Any, monkeypatch: Any, window: str) -> None:
     eng = Engine(repository, queue, {})
-    hook = {"none": "", "before_claim": "get_upstream_stages", "after_claim": "get_merged_ancestor_outputs"}[window]
     fired: list[int] = []
-    if hook:
-        original = getattr(repository, hook)
 
-        def interfere(execution_id: str, ref_id: str, *a: Any, **k: Any) -> Any:
-            result = original(execution_id, ref_id, *a, **k)
-            if ref_id == "b" and not fired:
-                fired.append(1)
-                current = by_ref(repository.retrieve(execution_id), "b")
-                row = repository.retrieve_stage(current.id)
-                row.context["note"] = "another worker"
-                repository.store_stage(row)
-            return result
+    def interfere(execution_id: str, ref_id: str) -> None:
+        if ref_id == "b" and not fired:
+            fired.append(1)
+            row = repository.retrieve_stage(by_ref(repository.retrieve(execution_id), "b").id)
+            row.context["note"] = "another worker"
+            repository.store_stage(row)
 
-        monkeypatch.setattr(repository, hook, interfere)
+    if window != "none":
+        on_read(monkeypatch, repository, window, interfere)
     wf = eng.run([stage("a", "mark"), stage("b", "mark", {"a"})])
-    assert bool(fired) == bool(hook)
+    assert bool(fired) == (window != "none")
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     assert eng.mark.ran == ["a", "b"], show(wf, eng)
 
 
 @pytest.mark.parametrize("join", ["AND", "DISCRIMINATOR", "N_OF_M"])
-@pytest.mark.parametrize("window", ["get_upstream_stages", "get_merged_ancestor_outputs"])
+@pytest.mark.parametrize("window", ["before_claim", "after_claim"])
 def test_a_join_survives_two_upstreams_finishing_together(
     file_repository: Any, file_queue: Any, monkeypatch: Any, join: str, window: str
 ) -> None:
     repository, queue = file_repository, file_queue
     eng = Engine(repository, queue, {})
-    original = getattr(repository, window)
     outcome: list[str] = []
 
-    def interleave(execution_id: str, ref_id: str, *a: Any, **k: Any) -> Any:
-        result = original(execution_id, ref_id, *a, **k)
+    def interleave(execution_id: str, ref_id: str) -> None:
         if ref_id == "join" and not outcome and threading.current_thread() is threading.main_thread():
             outcome.append("entered")
 
@@ -63,9 +56,8 @@ def test_a_join_survives_two_upstreams_finishing_together(
             worker = threading.Thread(target=other_worker)
             worker.start()
             worker.join(20)
-        return result
 
-    monkeypatch.setattr(repository, window, interleave)
+    on_read(monkeypatch, repository, window, interleave)
     extra: dict[str, Any] = {"join_threshold": 1} if join == "N_OF_M" else {}
     wf = eng.run(
         [

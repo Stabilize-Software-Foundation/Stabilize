@@ -151,14 +151,14 @@ class Unsendable(Task):
         return TaskResult.success(outputs={"lock": threading.Lock()})
 
 
-class NeedsTwoArguments(TransientError):
+class TwoArgumentsError(TransientError):
     def __init__(self, host: str, port: int) -> None:
         super().__init__(f"{host}:{port} is busy")
 
 
 class Busy(Task):
     def execute(self, s: StageExecution) -> TaskResult:
-        raise NeedsTwoArguments("db", 5432)
+        raise TwoArgumentsError("db", 5432)
 
 
 def test_an_isolated_task_that_exits_is_reported_with_its_exit_code() -> None:

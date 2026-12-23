@@ -19,6 +19,7 @@ from stabilize.persistence.pool_options import (
     with_schema,
 )
 from stabilize.persistence.pool_timeouts import report_unheld
+from stabilize.persistence.postgres.decisions import PostgresDecisionMixin
 from stabilize.persistence.postgres.helpers import insert_execution, insert_stage, update_stage, upsert_tasks_bulk
 from stabilize.persistence.postgres.loads import load_stage, load_workflow
 from stabilize.persistence.postgres.maintenance import PostgresMaintenanceMixin
@@ -65,7 +66,12 @@ logger = logging.getLogger(__name__)
 
 
 class PostgresWorkflowStore(
-    PostgresSignalMixin, PostgresMaintenanceMixin, PostgresStageQueryMixin, PostgresWorkflowOpsMixin, WorkflowStore
+    PostgresSignalMixin,
+    PostgresMaintenanceMixin,
+    PostgresStageQueryMixin,
+    PostgresWorkflowOpsMixin,
+    PostgresDecisionMixin,
+    WorkflowStore,
 ):
     """PostgreSQL implementation of WorkflowStore.
 

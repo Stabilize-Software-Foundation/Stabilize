@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from stabilize.error_codes import classify_error
 from stabilize.errors import (
@@ -49,6 +49,14 @@ def store_refused(error: Exception) -> bool:
 def stale_generation(stage: StageExecution, message: RunTask) -> bool:
     task = next((t for t in stage.tasks if t.id == message.task_id), None)
     return task is not None and not same_generation(task, message)
+
+
+def _set_failure(stage: StageExecution, message: RunTask, details: dict[str, Any]) -> None:
+    """Keep why the task failed on its stage and on the task itself."""
+    stage.context["exception"] = details
+    for task in stage.tasks:
+        if task.id == message.task_id:
+            task.set_exception_details(details)
 
 
 def handle_cancellation(
@@ -259,6 +267,7 @@ def _handle_transient_retry(
     delay = max(get_backoff_fn(stage, task_model, message, next_attempt + 1), retry_after_floor(exception))
 
     retry_message = replace(message, message_id=None, retry_count=next_attempt)
+    task_model.set_exception_details({"details": {"error": truncate_error(error_text(exception))}})
 
     def _record_retry() -> None:
         from stabilize.events.recorder import get_event_recorder
@@ -350,9 +359,6 @@ def _mark_terminal(
         }
     }
 
-    # Update task model (not persisted via stage, so no concurrency issue)
-    task_model.task_exception_details["exception"] = exception_details
-
     def do_mark_terminal() -> None:
         # Re-fetch stage to get current version on each retry attempt
         fresh_stage = repository.retrieve_stage(message.stage_id)
@@ -360,7 +366,7 @@ def _mark_terminal(
             txn_helper.execute_atomic(source_message=message, handler_name="RunTask")
             return
 
-        fresh_stage.context["exception"] = exception_details
+        _set_failure(fresh_stage, message, exception_details)
         status = fresh_stage.failure_status(default=WorkflowStatus.TERMINAL)
 
         # Execute any registered finalizers for this stage
@@ -440,9 +446,7 @@ def complete_with_error(
             txn_helper.execute_atomic(source_message=message, handler_name="RunTask")
             return
 
-        fresh_stage.context["exception"] = {
-            "details": {"error": truncated_error},
-        }
+        _set_failure(fresh_stage, message, {"details": {"error": truncated_error}})
 
         # Atomic: store stage + mark processed + push CompleteTask together
         txn_helper.execute_atomic_critical(

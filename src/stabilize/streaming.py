@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import queue as _queue
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from stabilize.events.base import EntityType, Event, EventType
@@ -95,7 +95,7 @@ def emit_progress(
         # Recorder handles bus publication (deferred inside a txn scope).
         recorder._record(event)
     else:
-        get_event_bus().publish(event)
+        get_event_bus().publish(replace(event, tenant=current_tenant() or stage.execution.tenant))
 
 
 class WorkflowStream:

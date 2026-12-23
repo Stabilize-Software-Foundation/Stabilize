@@ -27,8 +27,8 @@ import ast
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from stabilize.dag.merge import LOOP_ITERATIONS
 from stabilize.expressions import ExpressionError, evaluate_expression
-from stabilize.models.stage.engine_keys import LOOP_ITERATIONS
 from stabilize.tasks.interface import Task
 from stabilize.tasks.result import TaskResult
 

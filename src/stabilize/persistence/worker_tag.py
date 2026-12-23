@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 
-WORKER_ID_RE = re.compile(r"^[A-Za-z0-9.-]{1,24}$")
+WORKER_ID_RE = re.compile(r"^[A-Za-z0-9.-]{1,24}\Z")
 INCARNATION = uuid.uuid4().hex[:12]
 
 

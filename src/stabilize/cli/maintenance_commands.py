@@ -6,6 +6,8 @@ import sys
 import time
 from typing import Any
 
+from stabilize.cli.config import engine_url
+
 PRUNE_PROCESSED_HELP = (
     "Delete processed_messages records older than --older-than-hours that belong to the messages of "
     "each --queue-table (default queue_messages). Each batch selects at most --batch-size such records, "
@@ -21,11 +23,12 @@ PRUNE_PROCESSED_HELP = (
 
 
 def _require(db_url: str | None) -> str:
+    """The URL the engine opens for --db-url; the command ends when there is none."""
     if not db_url:
         print("Error: --db-url is required")
         print("Use sqlite:///path or postgres://...")
         sys.exit(1)
-    return db_url
+    return engine_url(db_url)
 
 
 def prune_processed(
@@ -46,8 +49,9 @@ def prune_processed(
     if not targets:
         print("No tenant has rows; nothing to do")
         return
+    queue_url = engine_url(queue_db_url) if queue_db_url else None
     for one in targets:
-        _prune_processed_for(url, one, older_than_hours, batch_size, max_rows, queue_tables, queue_db_url)
+        _prune_processed_for(url, one, older_than_hours, batch_size, max_rows, queue_tables, queue_url)
 
 
 def _prune_processed_for(

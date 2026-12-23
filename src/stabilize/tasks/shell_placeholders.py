@@ -1,11 +1,11 @@
-"""Places context values into a shell command as literal text.
+r"""Places context values into a shell command as literal text.
 
 ``fill`` reads the command once, from left to right, and keeps the quoting state
 the shell has at each position: unquoted text, single and double quotes,
 ``$'...'``, command substitution, arithmetic, parameter expansion, comments and
 here-documents. The value is quoted for that state. The inserted text is not
 searched for placeholders. ``${name}`` belongs to the shell and stays as it is,
-and so does ``\\{name}`` in unquoted text.
+and so does ``\{name}`` in unquoted text.
 
 ``PlaceholderError`` is raised for a value that has no literal form at its position,
 and for a value with characters special to a shell where the state is not known.

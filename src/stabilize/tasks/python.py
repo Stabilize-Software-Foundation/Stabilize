@@ -28,7 +28,7 @@ from stabilize.tasks.interface import Task
 from stabilize.tasks.output_text import output_text
 from stabilize.tasks.result import TaskResult
 
-_VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.]*$")
+_VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.]*\Z")
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution

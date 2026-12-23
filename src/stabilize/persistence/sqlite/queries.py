@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from stabilize.dag.merge import merge_ancestor_outputs, topological_order
+from stabilize.dag.merge import merged_ancestors
 from stabilize.persistence.columns import select_list
 from stabilize.persistence.sqlite.converters import row_to_stage, row_to_task
 from stabilize.persistence.store.criteria import cursor_sql, order_sql, time_window_sql, version_sql
@@ -13,6 +13,19 @@ from stabilize.persistence.store.criteria import cursor_sql, order_sql, time_win
 _STAGE = select_list("stage_executions", "sqlite")
 _TASK = select_list("task_executions", "sqlite")
 _STAGE_QUALIFIED = select_list("stage_executions", "sqlite", alias="stage_executions")
+_REQUISITES = "json_each(COALESCE(NULLIF(s.requisite_stage_ref_ids, ''), '[]')) r"
+_ANCESTORS_SQL = f"""
+    WITH RECURSIVE ancestor(ref_id) AS (
+        SELECT r.value FROM stage_executions s, {_REQUISITES}
+        WHERE s.execution_id = :execution_id AND s.ref_id = :ref_id AND s.stabilize_tenant = :tenant
+        UNION
+        SELECT r.value FROM ancestor a, stage_executions s, {_REQUISITES}
+        WHERE s.execution_id = :execution_id AND s.ref_id = a.ref_id AND s.stabilize_tenant = :tenant
+    )
+    SELECT ref_id, requisite_stage_ref_ids, outputs FROM stage_executions
+    WHERE execution_id = :execution_id AND stabilize_tenant = :tenant
+    AND ref_id IN (SELECT ref_id FROM ancestor)
+"""
 
 if TYPE_CHECKING:
     import sqlite3
@@ -171,57 +184,12 @@ def get_merged_ancestor_outputs(
     tenant: str,
 ) -> dict[str, Any]:
     """Get merged outputs from all ancestor stages."""
-    # Fetch lightweight graph (ref_id, requisites, outputs)
-    result = conn.execute(
-        """
-        SELECT ref_id, requisite_stage_ref_ids, outputs
-        FROM stage_executions
-        WHERE execution_id = :execution_id AND stabilize_tenant = :tenant
-        """,
-        {"execution_id": execution_id, "tenant": tenant},
-    )
-    rows = result.fetchall()
-
-    # Build graph in memory
-    nodes = {}
-    for row in rows:
-        req_ids = json.loads(row["requisite_stage_ref_ids"] or "[]")
-        outputs = json.loads(row["outputs"] or "{}")
-        nodes[row["ref_id"]] = {
-            "requisites": set(req_ids),
-            "outputs": outputs,
-        }
-
-    if stage_ref_id not in nodes:
-        return {}
-
-    # Find ancestors via BFS
-    ancestors = set()
-    queue = [stage_ref_id]
-    visited = {stage_ref_id}
-
-    while queue:
-        current = queue.pop(0)
-        node = nodes.get(current)
-        if not node:
-            continue
-
-        for req in node["requisites"]:
-            if req not in visited:
-                visited.add(req)
-                ancestors.add(req)
-                queue.append(req)
-
-    requisites_of = {aid: set(nodes[aid]["requisites"]) for aid in ancestors}
-    outputs_of = {aid: nodes[aid]["outputs"] for aid in ancestors}
-    sorted_ancestors = topological_order(ancestors, requisites_of)
-
-    return merge_ancestor_outputs(
-        sorted_ancestors,
-        outputs_of,
-        requisites_of,
-        stage_ref_id=stage_ref_id,
-    )
+    rows = conn.execute(
+        _ANCESTORS_SQL, {"execution_id": execution_id, "ref_id": stage_ref_id, "tenant": tenant}
+    ).fetchall()
+    requisites_of = {row["ref_id"]: set(json.loads(row["requisite_stage_ref_ids"] or "[]")) for row in rows}
+    outputs_of = {row["ref_id"]: json.loads(row["outputs"] or "{}") for row in rows}
+    return merged_ancestors(stage_ref_id, requisites_of, outputs_of)
 
 
 def retrieve_by_pipeline_config_id(

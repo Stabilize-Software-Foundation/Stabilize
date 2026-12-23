@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
@@ -129,17 +130,39 @@ def test_progress_reaches_a_tenants_stream(monkeypatch: Any, repository: Any, qu
     assert len(got) == 1
 
 
-def test_unsubscribing_drops_what_was_pending() -> None:
+def test_the_queue_of_an_async_subscriber_is_released_once_empty() -> None:
     bus = EventBus()
+    got: list[Event] = []
     for i in range(50):
-        bus.subscribe(f"s{i}", lambda e: None, mode=SubscriptionMode.ASYNC)
+        bus.subscribe(f"s{i}", got.append, mode=SubscriptionMode.ASYNC)
         bus.publish(_event())
-        time.sleep(0.002)
         bus.unsubscribe(f"s{i}")
-    time.sleep(0.3)
+    deadline = time.monotonic() + 5
+    while (len(got) < 50 or bus._async_pending) and time.monotonic() < deadline:
+        time.sleep(0.02)
     left = len(bus._async_pending)
     bus.shutdown()
+    assert len(got) == 50, f"{len(got)} of 50 events published before the unsubscribe arrived"
     assert left == 0, f"{left} queues kept for removed subscribers"
+
+
+def test_an_event_goes_to_the_subscriber_it_was_published_to() -> None:
+    bus = EventBus()
+    release = threading.Event()
+    first: list[Event] = []
+    second: list[Event] = []
+
+    def slow(event: Event) -> None:
+        release.wait(5)
+        first.append(event)
+
+    bus.subscribe("s", slow, mode=SubscriptionMode.ASYNC)
+    bus.publish(_event(n=1))
+    bus.subscribe("s", second.append, mode=SubscriptionMode.ASYNC)
+    bus.publish(_event(n=2))
+    release.set()
+    bus.shutdown()
+    assert [e.data["n"] for e in first] == [1] and [e.data["n"] for e in second] == [2]
 
 
 def test_a_subscription_returns_to_its_poll_interval_after_an_outage(events: Any) -> None:
@@ -168,6 +191,25 @@ def test_a_subscription_returns_to_its_poll_interval_after_an_outage(events: Any
     finally:
         manager.stop()
     assert len(got) == 2 and got[1] - appended < 1.0, "the delay of the outage stayed after it"
+
+
+def test_a_subscription_with_an_error_limit_is_disabled_at_it(events: Any) -> None:
+    calls: list[int] = []
+
+    def handler(event: Event) -> None:
+        calls.append(event.sequence)
+        raise ConnectionError("consumer is down")
+
+    manager = SubscriptionManager(events, poll_interval=0.02)
+    manager.create_subscription("s", handler, start_from="beginning", max_errors=3)
+    events.append(_event())
+    manager.start()
+    try:
+        time.sleep(1.5)
+        status = manager.get_subscription_status("s")
+    finally:
+        manager.stop()
+    assert status is not None and not status["enabled"] and len(calls) == 3, f"{len(calls)} calls, {status}"
 
 
 def test_a_failing_subscription_is_not_called_at_the_poll_rate(events: Any) -> None:

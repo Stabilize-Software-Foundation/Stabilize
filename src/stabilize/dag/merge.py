@@ -19,11 +19,12 @@ import os
 from collections import deque
 from typing import Any
 
-from stabilize.models.stage.engine_keys import LOOP_ITERATIONS, LOOP_KEYS
+from stabilize.models.stage.engine_keys import LOOP_KEYS
 
 logger = logging.getLogger(__name__)
 
 STRICT_ENV = "STABILIZE_MERGE_STRICT"
+LOOP_ITERATIONS = "_loop_iterations"
 
 
 class AmbiguousOutputMergeError(Exception):
@@ -147,3 +148,12 @@ def merge_ancestor_outputs(
             written_by[key] = aid
 
     return merged
+
+
+def merged_ancestors(
+    stage_ref_id: str, requisites_of: dict[str, set[str]], outputs_of: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """The merged outputs of the stages given, which are a stage's ancestors; the stage itself is left out."""
+    ancestors = set(requisites_of) - {stage_ref_id}
+    ordered = topological_order(ancestors, requisites_of)
+    return merge_ancestor_outputs(ordered, outputs_of, requisites_of, stage_ref_id=stage_ref_id)

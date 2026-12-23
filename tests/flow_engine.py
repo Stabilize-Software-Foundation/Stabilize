@@ -106,3 +106,20 @@ def show(wf: Workflow, engine: Engine | None = None) -> str:
 
 def by_ref(wf: Workflow, ref: str) -> StageExecution:
     return next(s for s in wf.stages if s.ref_id == ref)
+
+
+def on_read(monkeypatch: Any, repository: Any, window: str, act: Any) -> None:
+    """Call *act* with the workflow id and the stage's ref_id after the store read a StartStage does in *window*."""
+    before = "retrieve_to_start" if hasattr(repository, "retrieve_to_start") else "get_upstream_stages"
+    name = {"before_claim": before, "after_claim": "get_merged_ancestor_outputs"}[window]
+    original = getattr(repository, name)
+
+    def read(first: str, second: str) -> Any:
+        result = original(first, second)
+        if name == "retrieve_to_start":
+            act(second, next(s.ref_id for s in repository.retrieve(second).stages if s.id == first))
+        else:
+            act(first, second)
+        return result
+
+    monkeypatch.setattr(repository, name, read)

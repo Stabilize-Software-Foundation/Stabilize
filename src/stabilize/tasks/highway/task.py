@@ -42,6 +42,14 @@ RUN_KEYS = (
 NETWORK_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)
 
 
+def submitted_run_id(stage: StageExecution) -> str | None:
+    """The run this stage submitted, or one its own context names; a run id an ancestor output is neither."""
+    context = stage.context
+    if stage.id in str(context.get("highway_idempotency_key")):
+        return context.get("highway_run_id")
+    return own_value(context, "highway_run_id")
+
+
 def is_retryable_status(code: int) -> bool:
     """Whether Highway may answer the same request later: a timeout, a rate limit or a server error."""
     return code in (408, 429) or code >= 500
@@ -117,7 +125,7 @@ class HighwayTask(RetryableTask):
 
     def on_timeout(self, stage: StageExecution) -> TaskResult | None:
         """Poll a submitted run once; a run in a terminal state gives its result, anything else None."""
-        run_id = own_value(stage.context, "highway_run_id")
+        run_id = submitted_run_id(stage)
         if not run_id:
             return None
         config = HighwayConfig.from_stage_context(stage.context)
@@ -154,7 +162,7 @@ class HighwayTask(RetryableTask):
         )
 
         # Phase 1: Submit (if not already submitted)
-        run_id = own_value(stage.context, "highway_run_id")
+        run_id = submitted_run_id(stage)
         if not run_id:
             return self._submit_workflow(stage, config)
 
@@ -185,9 +193,8 @@ class HighwayTask(RetryableTask):
         if not workflow_def:
             return TaskResult.terminal(error="highway_workflow_definition not provided in stage context")
 
-        exec_id = stage.execution.id if hasattr(stage, "execution") else "unknown"
-        stage_id = stage.id if hasattr(stage, "id") else "unknown"
-        idempotency_key = f"stabilize-{exec_id}-{stage_id}"
+        exec_id = stage.execution.id if stage.has_execution() else "unknown"
+        idempotency_key = f"stabilize-{exec_id}-{stage.id}"
         generation = max((task.generation for task in stage.tasks), default=0)
         if generation > 0:
             idempotency_key += f"-g{generation}"
@@ -289,7 +296,9 @@ class HighwayTask(RetryableTask):
                     error_data = json.loads(error_body)
                     existing_run_id = error_data.get("existing_run_id")
                     if existing_run_id:
-                        return TaskResult.running(context={"highway_run_id": existing_run_id})
+                        return TaskResult.running(
+                            context={"highway_run_id": existing_run_id, "highway_idempotency_key": idempotency_key}
+                        )
                 return TaskResult.terminal(error=f"Highway idempotency conflict: {error_body}")
 
             if is_retryable_status(e.code):

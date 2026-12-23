@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Validation regexes for SSH parameters
-_VALID_HOST_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
-_VALID_USER_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
+_VALID_HOST_RE = re.compile(r"^[a-zA-Z0-9._][a-zA-Z0-9._-]*\Z")
+_VALID_USER_RE = re.compile(r"^[a-zA-Z0-9._][a-zA-Z0-9._-]*\Z")
 
 
 class SSHTask(Task):

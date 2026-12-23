@@ -8,7 +8,9 @@ from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from stabilize.errors import truncate_error
 from stabilize.handlers.suspend_wake import arm_wake, clear_wake
+from stabilize.models.failure import error_in
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import CompleteTask, JumpToStage
 from stabilize.tasks.interface import RetryableTask
@@ -61,6 +63,11 @@ def process_result(
         result = replace(result, status=WorkflowStatus.TERMINAL)
         stage.context["error"] = "REDIRECT result without target_stage_ref_id"
     stage.scheduled_time = result.scheduled_time if result.status == WorkflowStatus.RUNNING else None
+
+    if result.status in (WorkflowStatus.TERMINAL, WorkflowStatus.FAILED_CONTINUE):
+        error = error_in((result.context or {}).get("error"))
+        if error is not None:
+            task_model.set_exception_details({"details": {"error": truncate_error(error)}})
 
     # Handle based on status - use atomic transactions
     if result.status == WorkflowStatus.RUNNING:

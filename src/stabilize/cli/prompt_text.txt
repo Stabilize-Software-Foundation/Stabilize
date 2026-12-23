@@ -24,6 +24,7 @@ CRITICAL RULES:
 
    DO NOT define your own ShellTask class - use the built-in one! It automatically
    substitutes {key} placeholders with upstream outputs (e.g., {stdout} becomes actual output).
+   The value is inserted as literal text, inside or outside quotes. ${key} is left to the shell.
 
 ===============================================================================
 1. COMPLETE WORKING EXAMPLE - COPY THIS AS YOUR STARTING TEMPLATE
@@ -1948,23 +1949,13 @@ the same downstream stage:
        \   /
          C    <- Both A and B complete, both try to start C
 
-The StartStageHandler safely handles this race:
+Each StartStage first claims the stage with a write that succeeds only while the row
+still has the version and status the handler read. The handler that loses the claim
+reads the row again. It leaves the stage alone when another message holds the claim,
+and it claims again when the row changed for another reason. Acknowledging the message
+on ConcurrencyError without a new read can leave the stage unstarted.
 
-from stabilize.errors import ConcurrencyError
-
-try:
-    with self.repository.transaction(self.queue) as txn:
-        txn.store_stage(stage)  # First caller wins, second gets ConcurrencyError
-        txn.push_message(StartTask(...))
-except ConcurrencyError:
-    # Another handler already started this stage - safe to ignore
-    logger.debug("Stage %s already started by another handler", stage.name)
-    return
-
-This is safe because:
-- The stage is already being processed by another handler
-- No work is lost - the first handler will complete the stage
-- Message deduplication prevents duplicate task execution
+build_tasks() of a StageDefinitionBuilder can be called more than once for one stage.
 
 17.3 Best Practices
 -------------------
@@ -2148,6 +2139,9 @@ StageExecution(
     milestone_status="RUNNING",
     ...
 )
+# Before the milestone reaches the status the gated stage stays NOT_STARTED.
+# After the milestone has passed it, the gated stage is SKIPPED.
+# Workflow.create raises ValueError for an unknown milestone_status.
 
 19.5 Mutual Exclusion / Critical Section (WCP-17, 39, 40)
 -----------------------------------------------------------
@@ -2203,6 +2197,8 @@ queue.push(SignalStage(
 Signal data available in resumed task via:
   stage.context["_signal_name"]  # Signal name
   stage.context["_signal_data"]  # Signal payload dict
+Both keys are removed when the next task of the stage starts, so two approval
+tasks in one stage need two signals.
 
 19.8 Multi-Instance Patterns (WCP-12-15)
 -----------------------------------------
@@ -2286,8 +2282,8 @@ class Attempt(Task):
 # fails naming the identifier rather than looping silently to the bound.
 # Reaching max_iterations exits the loop and CONTINUES past it, carrying
 # loop_exhausted=True downstream and marking the loop's last stage
-# FAILED_CONTINUE. Nested loops work: an inner loop gets a full budget on
-# every pass of the outer one.
+# FAILED_CONTINUE. An inner loop gets its full max_iterations on every pass of
+# the outer one. _max_jumps does not limit loops made by LoopBuilder.
 
 19.10 Sub-Workflows / Recursion (WCP-22)
 -----------------------------------------
@@ -2308,7 +2304,9 @@ StageExecution(
     },
     ...
 )
-# Recursion depth tracked via _recursion_depth (default max: 10)
+# _recursion_depth counts nested workflows (default max: 10); a loop does not add to it.
+# Outputs: sub_workflow_id, sub_workflow_status, sub_workflow_outputs (the merged
+# outputs of the child's stages).
 
 19.11 StageExecution Control-Flow Fields Summary
 --------------------------------------------------

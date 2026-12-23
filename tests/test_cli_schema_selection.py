@@ -6,8 +6,10 @@ import time
 from typing import Any
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from stabilize import Workflow
+from stabilize.cli.config import build_db_url, connection_params, parse_db_url
 from stabilize.models.status import WorkflowStatus as S
 from tests.flow_engine import stage
 
@@ -63,8 +65,34 @@ def test_a_maintenance_command_reaches_the_engine_schema(
         assert "1 completed workflow(s)" in done.stdout, f"the command read another schema: {done.stdout}"
 
 
-def test_an_at_sign_in_a_query_parameter_does_not_change_the_host() -> None:
-    from stabilize.cli.config import parse_db_url
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("postgres://h1/db?application_name=a@h2/x", {"host": "h1", "user": None}),
+        ("postgres://h1:5432/db?application_name=a@h2/x", {"host": "h1", "port": 5432, "user": None}),
+        ("postgres://u:p@h1:5432/db?application_name=a@h2/x", {"host": "h1", "user": "u", "password": "p"}),
+        ("postgres://u:p/w@h1/db", {"host": "h1", "user": "u", "password": "p/w"}),
+        ("postgres://u@h1/db", {"host": "h1", "user": "u", "password": None}),
+    ],
+)
+def test_the_host_of_a_url_is_the_one_before_its_path(url: str, expected: dict[str, Any]) -> None:
+    config = parse_db_url(url)
+    assert {key: config[key] for key in expected} == expected
 
-    assert parse_db_url("postgres://h1/db?application_name=a@h2/x")["host"] == "h1"
-    assert parse_db_url("postgres://u:p@h1:5432/db?application_name=a@h2/x")["host"] == "h1"
+
+@pytest.mark.parametrize(
+    "query", ["password=a+b", "application_name=my%20app", "options=-c%20statement_timeout%3D5s", "sslmode=require"]
+)
+def test_the_cli_reads_a_query_as_libpq_does(query: str) -> None:
+    url = f"postgresql://u@h1:5432/db?{query}"
+    direct = conninfo_to_dict(url)
+    assert connection_params(parse_db_url(url)) == {**direct, "port": 5432}
+    assert conninfo_to_dict(build_db_url(parse_db_url(url))) == direct
+
+
+@pytest.mark.parametrize("own", ["", "&options=-c%20statement_timeout%3D5s"])
+def test_the_schema_of_a_url_becomes_the_search_path(own: str) -> None:
+    from stabilize.cli.config import engine_url
+
+    options = conninfo_to_dict(engine_url(f"postgresql://u@h1/db?schema=orch{own}"))["options"]
+    assert str(options).split() == [*(["-c", "statement_timeout=5s"] if own else []), "-c", "search_path=orch"]

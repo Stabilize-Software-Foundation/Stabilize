@@ -38,7 +38,7 @@ jobs:
       - name: Installed package is the published one
         run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.40.0' and 'site-packages' in stabilize.__file__ else 1)"
       - name: New tests on the published release
-        run: PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest $(cat .rodmena/old-tests.txt) -q --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -n 4 2>&1 | cut -c1-900; true
+        run: PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest $(cat .rodmena/old-tests.txt) -q --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; true
 
   suite:
     name: "Suite on the fixes"

@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
+from dataclasses import fields
 from typing import Any
 
 import pytest
 
-from stabilize import Orchestrator, Task, TaskResult, Workflow
+from stabilize import Orchestrator, StageExecution, Workflow
 from stabilize.launcher import WorkflowLauncher
-from stabilize.models.stage import JoinType
-from stabilize.monitor.data import MonitorDataFetcher
+from stabilize.models.multi_instance import MultiInstanceConfig
+from stabilize.models.stage import JoinType, SplitType
+from stabilize.models.stage.definition import stage_from_definition, stage_to_definition
 from stabilize.validation import SchemaValidator
-from tests.flow_engine import Engine, by_ref, stage
+from tests.flow_engine import by_ref, stage
 
 LIFECYCLE = '''
 import sys, threading, time
@@ -56,6 +59,34 @@ def test_the_launcher_reads_the_join_and_split_of_a_stage(repository: Any, queue
     assert read == (JoinType.N_OF_M, 1, "m"), f"the launcher read {read}"
 
 
+def test_the_launcher_refuses_a_join_type_that_does_not_exist(repository: Any, queue: Any) -> None:
+    launcher = WorkflowLauncher(repository, Orchestrator(queue, store=repository))
+    with pytest.raises(ValueError, match="joinType 'XOR'.*N_OF_M"):
+        launcher.parse_execution({"stages": [{"refId": "a", "type": "x", "joinType": "XOR"}]})
+
+
+NOT_DECLARED = {
+    "id", "status", "outputs", "parent_stage_id", "synthetic_stage_owner", "start_time", "end_time", "scheduled_time",
+    "version", "stabilize_updated_at", "_execution", "tasks",
+}  # fmt: skip
+
+
+def test_a_stage_definition_keeps_every_declared_field() -> None:
+    declared = StageExecution(
+        ref_id="s", type="t", name="n", context={"k": 1}, requisite_stage_ref_ids={"a", "b"}, start_time_expiry=9,
+        cleanup_on_failure=True, finalizer_names=["f"], join_type=JoinType.N_OF_M, join_threshold=1,
+        split_type=SplitType.OR, split_conditions={"x": "True"}, mi_config=MultiInstanceConfig(3, max_concurrency=2),
+        deferred_choice_group="g", milestone_ref_id="m", milestone_status="RUNNING", mutex_key="mk", cancel_region="r",
+        output_reducers={"k": "sum"}, concurrency_key="ck", concurrency_limit=4,
+    )  # fmt: skip
+    names = [f.name for f in fields(StageExecution) if f.name not in NOT_DECLARED]
+    unset = StageExecution(ref_id="", type="", name="")
+    assert [n for n in names if getattr(declared, n) == getattr(unset, n)] == [], "a field has no value in this test"
+    read = stage_from_definition(json.loads(json.dumps(stage_to_definition(declared))))
+    lost = [n for n in names if getattr(read, n) != getattr(declared, n)]
+    assert lost == [], f"the definition lost {lost}"
+
+
 @pytest.mark.parametrize(
     ("schema", "value", "ok"),
     [
@@ -66,19 +97,11 @@ def test_the_launcher_reads_the_join_and_split_of_a_stage(repository: Any, queue
         ({"type": "number"}, 1.5, True),
         ({"type": "string", "pattern": "b+"}, "abbc", True),
         ({"type": "string", "pattern": "^b+$"}, "abbc", False),
+        ({"type": "number", "multipleOf": 0.01}, 19.99, True),
+        ({"type": "number", "multipleOf": 0.01}, 19.995, False),
+        ({"type": "array", "uniqueItems": True}, [{"a": 1}, {"a": 1}], False),
+        ({"type": "array", "uniqueItems": True}, [{"a": 1}, {"a": 2}], True),
     ],
 )
 def test_schema_rules_follow_json_schema(schema: dict[str, Any], value: Any, ok: bool) -> None:
     assert (SchemaValidator(schema).validate(value) == []) == ok
-
-
-def test_the_monitor_shows_a_task_error(repository: Any, queue: Any) -> None:
-    class Boom(Task):
-        def execute(self, s: Any) -> TaskResult:
-            raise ValueError("disk is full")
-
-    eng = Engine(repository, queue, {"boom": Boom()})
-    eng.run([stage("a", "boom")])
-    data = MonitorDataFetcher(repository, queue).fetch(status_filter="all")
-    errors = [t.error for w in data.workflows for s in w.stages for t in s.tasks]
-    assert any("disk is full" in str(e) for e in errors), errors

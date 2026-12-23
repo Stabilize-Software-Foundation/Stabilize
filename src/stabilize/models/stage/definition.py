@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from stabilize.models.multi_instance import MultiInstanceConfig
 from stabilize.models.stage.enums import JoinType, SplitType
 from stabilize.models.stage.stage import StageExecution
 from stabilize.models.task import TaskExecution
@@ -20,6 +21,8 @@ _SCALAR_FIELDS = (
     "start_time_expiry",
     "join_threshold",
     "cleanup_on_failure",
+    "concurrency_key",
+    "concurrency_limit",
 )
 _TASK_FIELDS = ("name", "implementing_class", "stage_start", "stage_end", "loop_start", "loop_end")
 
@@ -34,6 +37,7 @@ def stage_to_definition(stage: StageExecution) -> dict[str, Any]:
     data["split_conditions"] = dict(stage.split_conditions)
     data["output_reducers"] = dict(stage.output_reducers)
     data["finalizer_names"] = list(stage.finalizer_names)
+    data["mi_config"] = stage.mi_config.to_dict() if stage.mi_config else None
     data["tasks"] = [{field: getattr(task, field) for field in _TASK_FIELDS} for task in stage.tasks]
     return data
 
@@ -54,6 +58,8 @@ def stage_from_definition(data: StageExecution | dict[str, Any]) -> StageExecuti
     kwargs["split_conditions"] = dict(data.get("split_conditions") or {})
     kwargs["output_reducers"] = dict(data.get("output_reducers") or {})
     kwargs["finalizer_names"] = list(data.get("finalizer_names") or ())
+    if data.get("mi_config"):
+        kwargs["mi_config"] = MultiInstanceConfig.from_dict(data["mi_config"])
     tasks = [
         TaskExecution.create(
             name=str(task.get("name", "")),

@@ -160,7 +160,7 @@ class WorkflowCircuitFactory:
 
     Storage selection:
     - PostgreSQL: Shared state across instances via PostgresStorage
-      (table created automatically by resilient_circuit)
+      (``resilient-circuit-cli pg-setup`` creates its table)
     - SQLite: In-memory storage (per-process, not shared)
 
     Example:

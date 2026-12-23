@@ -81,20 +81,22 @@ A common race condition occurs when multiple upstream stages complete simultaneo
            \   /
              C    <- Both A and B complete, both send StartStage for C
 
-The ``StartStageHandler`` safely handles this by catching ``ConcurrencyError``:
+Each ``StartStage`` first claims the stage. The claim is a write that succeeds only while the row
+still has the version and the status the handler read. The handler that loses gets a
+``ConcurrencyError``, reads the row again and decides again:
 
-.. code-block:: python
+* the stage is ``NOT_STARTED``: something else changed the row, such as a signal or a dying worker's
+  last write, and the handler repeats its claim;
+* the stage is ``RUNNING`` under the claim of another message: the handler leaves it to that message;
+* the stage is ``RUNNING`` under a claim of this same message, left by a worker that stopped while it
+  was planning: the handler plans the stage again.
 
-    try:
-        with self.repository.transaction(self.queue) as txn:
-            txn.store_stage(stage)
-            txn.push_message(StartTask(...))
-    except ConcurrencyError:
-        # Another handler already started this stage - safe to ignore
-        logger.debug("Stage already started by another handler")
-        return
+The number of attempts and the delays between them come from ``concurrency_max_retries`` and the
+settings beside it. When they are used up, the message is delivered again later. Up to 0.40.0 a
+conflict on the row counted as "another handler has started it" and the message was acknowledged. A
+stage whose row had been changed by anything else then never started.
 
-This is safe because the stage is already being processed by another handler, and message deduplication prevents duplicate task execution.
+``build_tasks`` of a ``StageDefinitionBuilder`` can therefore be called more than once for a stage.
 
 Atomic Deduplication
 --------------------
@@ -206,7 +208,19 @@ After the cooldown the next call decides. If it succeeds the breaker closes and
 starts a new window. If it fails the breaker opens for another cooldown.
 
 Breaker state is shared between processes when ``MG_DATABASE_URL`` names a
-PostgreSQL database, and is kept per process otherwise.
+PostgreSQL database, and is kept per process otherwise. The worker reads this variable from
+its environment and does not look at the DSN its store was given. The state lives in the table
+``rc_circuit_breakers``, which ``resilient-circuit-cli pg-setup`` creates. When the table is missing
+the engine logs an error for each processor it builds and keeps the state per process.
+
+``MG_DATABASE_URL`` is also the variable ``mg-up`` reads, and in many projects it names the owner of
+the schema. If your workers have it in their environment and should not use it, unset it for them or
+give the processor a factory of its own:
+
+.. code-block:: python
+
+    config = dataclasses.replace(ResilienceConfig.from_env(), database_url=None)
+    processor = QueueProcessor(queue, ..., circuit_factory=WorkflowCircuitFactory(config))
 
 .. note::
 
@@ -320,7 +334,9 @@ From 0.39.0 a task that waits for a slot loses neither time, attempts nor a work
   success.
 
 ``stageTimeoutMs`` is still the stage's budget from the moment the stage starts,
-and it is checked when the ``RunTask`` is delivered. The time a RUNNING stage waits
+and it is checked when the ``RunTask`` is delivered. A stage that is ``SUSPENDED`` receives
+no ``RunTask``, and its budget is checked when a signal or a wake resumes it. Use
+``TaskResult.suspend(wake_after=...)`` to bound the wait itself. The time a RUNNING stage waits
 for a bulkhead slot counts toward it. A stage held back by ``concurrency_limit`` is
 NOT_STARTED and its budget has not begun.
 
@@ -592,6 +608,11 @@ mode, which can terminate the worker process:
 .. code-block:: bash
 
     export STABILIZE_ISOLATION_MODE=process
+
+The task, the stage's context and the result have to be picklable. An exception that cannot be sent
+back is raised in the engine as a ``TransientError`` when it was transient and as a ``RuntimeError``
+otherwise, with its type and text. A worker process that dies ends the task at once with its exit
+code.
 
 Distributed Task Lease (opt-in)
 -------------------------------

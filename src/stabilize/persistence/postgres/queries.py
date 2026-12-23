@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from stabilize.dag.merge import merge_ancestor_outputs, topological_order
+from stabilize.dag.merge import merged_ancestors
 from stabilize.persistence.columns import select_list
 from stabilize.persistence.postgres.converters import (
     row_to_stage,
@@ -61,9 +61,15 @@ _DOWNSTREAM = (
     "execution_id = %(execution_id)s AND %(ref_id)s = ANY(requisite_stage_ref_ids) AND stabilize_tenant = %(tenant)s"
 )
 _SYNTHETIC = "execution_id = %(execution_id)s AND parent_stage_id = %(parent_id)s AND stabilize_tenant = %(tenant)s"
-_GRAPH_SQL = (
+_ANCESTORS_SQL = (
+    "WITH RECURSIVE ancestor(ref_id) AS ("
+    "SELECT unnest(requisite_stage_ref_ids) FROM stage_executions "
+    "WHERE execution_id = %(execution_id)s AND ref_id = %(ref_id)s AND stabilize_tenant = %(tenant)s "
+    "UNION SELECT unnest(s.requisite_stage_ref_ids) FROM ancestor a JOIN stage_executions s ON s.ref_id = a.ref_id "
+    "AND s.execution_id = %(execution_id)s AND s.stabilize_tenant = %(tenant)s) "
     "SELECT ref_id, requisite_stage_ref_ids, outputs FROM stage_executions "
-    "WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s"
+    "WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s "
+    "AND ref_id = ANY(ARRAY(SELECT ref_id FROM ancestor))"
 )
 
 
@@ -126,50 +132,16 @@ def get_synthetic_stages(engine: Any, execution_id: str, parent_stage_id: str) -
 
 def get_merged_ancestor_outputs(engine: Any, execution_id: str, stage_ref_id: str) -> dict[str, Any]:
     """Get merged outputs from all ancestor stages."""
+    key = {"execution_id": execution_id, "ref_id": stage_ref_id, "tenant": engine.tenant}
     with engine.connection() as conn:
-        (rows,) = rows_of(conn, (_GRAPH_SQL,), {"execution_id": execution_id, "tenant": engine.tenant})
-
-    # Build graph in memory
-    nodes: dict[str, dict[str, Any]] = {}
+        (rows,) = rows_of(conn, (_ANCESTORS_SQL,), key)
+    requisites_of: dict[str, set[str]] = {}
+    outputs_of: dict[str, dict[str, Any]] = {}
     for row in rows:
-        ref_id = row["ref_id"]
-        requisites = row["requisite_stage_ref_ids"]
-        outputs_raw = row["outputs"]
-        nodes[ref_id] = {
-            "requisites": set(requisites or []),
-            "outputs": (outputs_raw if isinstance(outputs_raw, dict) else json.loads(outputs_raw or "{}")),
-        }
-
-    if stage_ref_id not in nodes:
-        return {}
-
-    # Find ancestors via BFS
-    ancestors = set()
-    queue = [stage_ref_id]
-    visited = {stage_ref_id}
-
-    while queue:
-        current = queue.pop(0)
-        node = nodes.get(current)
-        if not node:
-            continue
-
-        for req in node["requisites"]:
-            if req not in visited:
-                visited.add(req)
-                ancestors.add(req)
-                queue.append(req)
-
-    requisites_of = {aid: set(nodes[aid]["requisites"]) for aid in ancestors}
-    outputs_of = {aid: nodes[aid]["outputs"] for aid in ancestors}
-    sorted_ancestors = topological_order(ancestors, requisites_of)
-
-    return merge_ancestor_outputs(
-        sorted_ancestors,
-        outputs_of,
-        requisites_of,
-        stage_ref_id=stage_ref_id,
-    )
+        outputs = row["outputs"]
+        requisites_of[row["ref_id"]] = set(row["requisite_stage_ref_ids"] or [])
+        outputs_of[row["ref_id"]] = outputs if isinstance(outputs, dict) else json.loads(outputs or "{}")
+    return merged_ancestors(stage_ref_id, requisites_of, outputs_of)
 
 
 def retrieve_by_pipeline_config_id(

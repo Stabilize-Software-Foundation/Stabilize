@@ -7,7 +7,9 @@ in time by replaying events from the event store.
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from stabilize.events.base import (
@@ -20,9 +22,10 @@ from stabilize.events.base import (
 
 logger = logging.getLogger(__name__)
 
+EVENTS_PER_READ = 10_000
+
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from datetime import datetime
 
     from stabilize.events.snapshots import SnapshotStore
     from stabilize.events.store.interface import EventStore
@@ -67,6 +70,11 @@ class WorkflowState:
             "stages": self.stages,
             "tasks": self.tasks,
         }
+
+
+def _moment(value: Any) -> datetime | None:
+    """A time of a snapshot, which holds ISO 8601 text."""
+    return datetime.fromisoformat(value) if isinstance(value, str) else value
 
 
 def _fill_missing(entry: dict[str, Any], data: dict[str, Any], keys: tuple[str, ...]) -> None:
@@ -164,17 +172,20 @@ class EventReplayer:
 
         state = WorkflowState(workflow_id=workflow_id)
 
-        # Query events up to the specified time
-        query = EventQuery(
-            workflow_id=workflow_id,
-            to_timestamp=as_of_time,
-            limit=100000,  # Get all events up to that time
-        )
-
-        for event in self._event_store.get_events(query):
-            self._apply_event(state, event)
-
-        return state.to_dict()
+        last_sequence = 0
+        while True:
+            query = EventQuery(
+                workflow_id=workflow_id,
+                from_sequence=last_sequence,
+                to_timestamp=as_of_time,
+                limit=EVENTS_PER_READ,
+            )
+            events = list(self._event_store.get_events(query))
+            for event in events:
+                self._apply_event(state, event)
+            if len(events) < EVENTS_PER_READ:
+                return state.to_dict()
+            last_sequence = events[-1].sequence
 
     def replay_workflow_from_checkpoint(
         self,
@@ -204,13 +215,15 @@ class EventReplayer:
         self,
         snapshot: Any,
     ) -> WorkflowState:
-        """Load WorkflowState from a snapshot."""
-        state_dict = snapshot.state
+        """Load WorkflowState from a copy of a snapshot's state."""
+        state_dict = deepcopy(snapshot.state)
         return WorkflowState(
             workflow_id=snapshot.entity_id,
             status=state_dict.get("status"),
             application=state_dict.get("application"),
             name=state_dict.get("name"),
+            start_time=_moment(state_dict.get("start_time")),
+            end_time=_moment(state_dict.get("end_time")),
             context=state_dict.get("context", {}),
             stages=state_dict.get("stages", {}),
             tasks=state_dict.get("tasks", {}),

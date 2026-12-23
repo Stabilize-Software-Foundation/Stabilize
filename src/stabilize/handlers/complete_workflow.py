@@ -167,7 +167,7 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             # This breaks circular references to help garbage collection
             execution.cleanup()
 
-        self.with_execution(message, on_execution)
+        self.with_execution(message, on_execution, self.repository.retrieve_to_complete)
 
     def _determine_final_status(
         self,

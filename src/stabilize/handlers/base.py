@@ -121,15 +121,17 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
         self,
         message: WorkflowLevel,
         block: Callable[[Workflow], None],
+        load: Callable[[str], Workflow | None] | None = None,
     ) -> None:
         """Execute a block with the execution for a message.
 
         Args:
             message: Message containing execution ID
             block: Function to call with the execution
+            load: Reads the execution; ``retrieve`` by default. The block is not called when it returns None.
         """
         try:
-            execution = self.repository.retrieve(message.execution_id)
+            execution = (load or self.repository.retrieve)(message.execution_id)
         except WorkflowNotFoundError:
             logger.error("Execution not found: %s", message.execution_id)
             # Use atomic transaction with deduplication to prevent infinite retries
@@ -151,21 +153,24 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
             logger.error("Failed to retrieve execution %s: %s", message.execution_id, e)
             raise
 
-        block(execution)
+        if execution is not None:
+            block(execution)
 
     def with_stage(
         self,
         message: StageLevel,
         block: Callable[[StageExecution], None],
+        load: Callable[[str], StageExecution | None] | None = None,
     ) -> None:
         """Execute a block with the stage for a message.
 
         Args:
             message: Message containing stage ID
             block: Function to call with the stage
+            load: Reads the stage; ``retrieve_stage`` by default. The block is not called when it returns None.
         """
         try:
-            stage = self.repository.retrieve_stage(message.stage_id)
+            stage = (load or self.repository.retrieve_stage)(message.stage_id)
         except ValueError:
             logger.error("Stage not found: %s", message.stage_id)
             # Use atomic transaction with deduplication to prevent infinite retries
@@ -188,7 +193,7 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
             logger.error("Failed to retrieve stage %s: %s", message.stage_id, e)
             raise
 
-        if not self._stage_belongs_to_message(stage, message):
+        if stage is None or not self._stage_belongs_to_message(stage, message):
             return
 
         block(stage)

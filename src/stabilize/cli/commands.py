@@ -9,6 +9,7 @@ from stabilize.cli.config import (
     apply_schema_override,
     build_db_url,
     connection_params,
+    engine_url,
     load_config,
     parse_db_url,
     validate_schema_name,
@@ -254,6 +255,7 @@ def prune_signals(
         print("Error: --db-url is required")
         print("Use sqlite:///path or postgres://...")
         sys.exit(1)
+    db_url = engine_url(db_url)
 
     if statuses:
         scope = f"stages in {', '.join(statuses)}"

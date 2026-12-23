@@ -407,7 +407,9 @@ processes again only after ``mg-up`` prints OK.
     stabilize mg-check-grants --role "$RUNTIME_ROLE" --db-url "$DSN"
 
 ``mg-up`` adds the tenant column and the mode record and keeps the schema in single-tenant
-mode. Grant the runtime role ``SELECT ON stabilize_tenancy``. Nothing in the workflow
+mode. Grant the runtime role ``SELECT ON stabilize_tenancy``. A grant ``ON ALL TABLES`` covers the
+tables that existed when it ran. If yours ran before ``mg-up`` created this table, the engine refuses
+each statement with ``TenancyModeError`` until you grant it. Nothing in the workflow
 code changes. A row-level security setup of your own keeps working, and
 ``PoolOptions(tenant_setting=...)`` is available when you want the engine to set your
 setting on each transaction.

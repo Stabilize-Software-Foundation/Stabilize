@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, quote, unquote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 from stabilize.redaction import redact_db_url
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from typing import Any
 
 # Plain PostgreSQL identifier: interpolated into DDL, so nothing else is legal.
-_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
 def validate_schema_name(schema: str) -> str:
@@ -161,7 +161,32 @@ def build_db_url(config: dict[str, Any]) -> str:
     if userinfo:
         netloc = f"{userinfo}@{netloc}"
     path = "/" + quote(str(dbname), safe="") if dbname else "/"
-    return f"postgres://{netloc}{path}" + (f"?{urlencode(query)}" if query else "")
+    return f"postgres://{netloc}{path}" + (f"?{urlencode(query, quote_via=quote)}" if query else "")
+
+
+def engine_url(db_url: str) -> str:
+    """The URL the engine opens for a ``--db-url``: MG_SCHEMA applied, the schema carried as the search path.
+
+    A SQLite URL is returned as it is.
+    """
+    if db_url.startswith("sqlite"):
+        return db_url
+    config = apply_schema_override(parse_db_url(db_url))
+    schema = config.get("schema")
+    if schema:
+        params = dict(config.get("connect_params") or {})
+        params["options"] = f"{params.get('options', '')} -c search_path={validate_schema_name(schema)}".strip()
+        config["connect_params"] = params
+    return build_db_url(config)
+
+
+def _query_parameters(query: str) -> dict[str, list[str]]:
+    """The parameters of a URL's query as libpq reads them: percent-encoding is decoded, a plus sign is itself."""
+    found: dict[str, list[str]] = {}
+    for part in filter(None, query.split("&")):
+        key, _, value = part.partition("=")
+        found.setdefault(unquote(key), []).append(unquote(value))
+    return found
 
 
 def apply_schema_override(config: dict[str, Any]) -> dict[str, Any]:
@@ -183,7 +208,7 @@ def parse_db_url(url: str) -> dict[str, Any]:
     """Parse a database URL into connection parameters."""
     # postgres://user:pass@host:port/dbname?schema=name
     pattern = (
-        r"postgres(?:ql)?://(?:(?P<user>[^:]+)(?::(?P<password>[^@]+))?@)?"
+        r"postgres(?:ql)?://(?:(?P<user>[^:/?#@]+)(?::(?P<password>(?!\d+/)[^@]+))?@)?"
         r"(?P<host>[^:/@]+)(?::(?P<port>\d+))?/(?P<dbname>[^?]+)(?:\?(?P<query>.*))?$"
     )
     match = re.match(pattern, url)
@@ -203,7 +228,7 @@ def parse_db_url(url: str) -> dict[str, Any]:
 
     query = match.group("query")
     if query:
-        parsed = parse_qs(query, keep_blank_values=True)
+        parsed = _query_parameters(query)
         for key in OWN_PARAMETERS:
             values = parsed.pop(key, None)
             if values:
@@ -227,12 +252,12 @@ def _split_own(url: str) -> tuple[str, dict[str, str]]:
         base, question, query = url.partition("?")
         if not question:
             return url, own
-        parsed = parse_qs(query, keep_blank_values=True)
+        parsed = _query_parameters(query)
         for key in OWN_PARAMETERS:
             values = parsed.pop(key, None)
             if values:
                 own[key] = values[-1]
-        rest = urlencode([(key, value) for key, values in parsed.items() for value in values])
+        rest = urlencode([(key, value) for key, values in parsed.items() for value in values], quote_via=quote)
         return (f"{base}?{rest}" if rest else base), own
     for key in OWN_PARAMETERS:
         found = re.search(rf"(?:^|\s){key}\s*=\s*(\S+)", url)

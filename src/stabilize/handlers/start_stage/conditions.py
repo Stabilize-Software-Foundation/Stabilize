@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+_MAY_HAVE_DECIDED = frozenset(WorkflowStatus) - {WorkflowStatus.NOT_STARTED, WorkflowStatus.SKIPPED}
+
+
 def _has_decided(member: StageExecution) -> bool:
     if member.status in (WorkflowStatus.NOT_STARTED, WorkflowStatus.SKIPPED):
         return False
@@ -80,7 +83,6 @@ class StartStageConditionsMixin:
     def _is_deferred_choice_claimed(self, stage: StageExecution) -> bool:
         """Check if a sibling in the deferred choice group already started (WCP-16).
 
-        Queries ALL stages of the execution to find siblings in the same group.
         Returns True if any sibling was started. A sibling that was skipped, or
         that ended without a start time, has not decided the choice.
 
@@ -93,18 +95,13 @@ class StartStageConditionsMixin:
         if not stage.deferred_choice_group:
             return False
 
-        all_stages = self.repository.retrieve(stage.execution.id).stages
-        for s in all_stages:
-            if s.id == stage.id:
-                continue
-            if s.deferred_choice_group == stage.deferred_choice_group and _has_decided(s):
-                return True
-        return False
+        members = self.repository.retrieve_sharing(
+            stage.execution.id, "deferred_choice_group", stage.deferred_choice_group, _MAY_HAVE_DECIDED
+        )
+        return any(member.id != stage.id and _has_decided(member) for member in members)
 
     def _is_mutex_blocked(self, stage: StageExecution) -> bool:
         """Check if another stage with the same mutex_key is RUNNING (WCP-17,39,40).
-
-        Queries ALL stages of the execution for mutual exclusion.
 
         CONCURRENCY NOTE: This method performs a read-then-check which is inherently
         non-atomic. The caller MUST use store_stage(stage, expected_phase="NOT_STARTED")
@@ -115,10 +112,7 @@ class StartStageConditionsMixin:
         if not stage.mutex_key:
             return False
 
-        all_stages = self.repository.retrieve(stage.execution.id).stages
-        for s in all_stages:
-            if s.id == stage.id:
-                continue
-            if s.mutex_key == stage.mutex_key and s.status == WorkflowStatus.RUNNING:
-                return True
-        return False
+        holders = self.repository.retrieve_sharing(
+            stage.execution.id, "mutex_key", stage.mutex_key, (WorkflowStatus.RUNNING,)
+        )
+        return any(holder.id != stage.id for holder in holders)

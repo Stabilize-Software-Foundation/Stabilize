@@ -76,9 +76,7 @@ class RunTaskSavingMixin:
     def retry_error_save(self, func: Callable[[], None], context: str = "operation") -> None:
         """Save a task's failure under the ``error_handling_*`` settings, which allow more conflicts."""
         config = self.handler_config
-        retry_conflicts(
-            func, context, config.error_handling_max_retries, config.get_error_handling_backoff_config()
-        )
+        retry_conflicts(func, context, config.error_handling_max_retries, config.get_error_handling_backoff_config())
 
     def current_time_millis(self) -> int:
         raise NotImplementedError

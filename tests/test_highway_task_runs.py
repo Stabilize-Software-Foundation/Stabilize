@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 
-from stabilize import StageExecution, Task, TaskResult
+from stabilize import StageExecution, Task, TaskResult, Workflow
 from stabilize.models.status import WorkflowStatus as S
+from stabilize.resilience.process_executor import ProcessIsolatedTaskExecutor
 from stabilize.tasks.highway import HighwayTask
 from tests.flow_engine import Engine, by_ref, show, stage
 
@@ -58,6 +59,12 @@ class Highway:
         }
 
 
+def attached(context: dict[str, Any]) -> tuple[Workflow, StageExecution]:
+    s = stage("hw", "hw", context=context)
+    s.tasks[0].start_time = 1
+    return Workflow.create(application="repro", name="repro", stages=[s]), s
+
+
 @pytest.fixture
 def highway() -> Iterator[Highway]:
     api = Highway()
@@ -96,34 +103,57 @@ def test_two_highway_stages_in_a_row_submit_two_runs(repository: Any, queue: Any
 @pytest.mark.parametrize("method", ["POST", "GET"])
 def test_a_passing_fault_of_highway_does_not_end_the_task(highway: Highway, method: str, fault: str) -> None:
     highway.faults[method].append(fault)
-    s = stage("hw", "hw", context=highway.context())
-    s.tasks[0].start_time = 1
+    wf, s = attached(highway.context())
     if method == "GET":
         s.context.update(HighwayTask().execute(s).context)
         assert s.context["highway_run_id"] == "run-1"
     result = HighwayTask().execute(s)
     assert not highway.faults[method], "the fault was not served"
-    assert result.status == S.RUNNING, f"{result.status.name}: {result.context}"
+    assert result.status == S.RUNNING, f"{wf.id} {result.status.name}: {result.context}"
 
 
 @pytest.mark.parametrize("method", ["POST", "GET"])
 def test_a_refusal_of_highway_ends_the_task(highway: Highway, method: str) -> None:
     highway.faults[method].append("403")
-    s = stage("hw", "hw", context=highway.context())
-    s.tasks[0].start_time = 1
+    wf, s = attached(highway.context())
     if method == "GET":
         s.context.update(HighwayTask().execute(s).context)
     result = HighwayTask().execute(s)
     assert not highway.faults[method], "the fault was not served"
-    assert result.status == S.TERMINAL, f"{result.status.name}: {result.context}"
+    assert result.status == S.TERMINAL, f"{wf.id} {result.status.name}: {result.context}"
 
 
 @pytest.mark.parametrize("generation", [0, 1])
 def test_the_idempotency_key_follows_the_pass(highway: Highway, generation: int) -> None:
-    s = stage("hw", "hw", context=highway.context())
-    s.tasks[0].start_time = 1
+    wf, s = attached(highway.context())
     s.tasks[0].status = S.RUNNING
     HighwayTask().execute(s)
     s.tasks[0].generation = generation
     HighwayTask().execute(s)
-    assert len(highway.runs) == 1 + generation, f"{len(highway.runs)} runs at generation {generation}"
+    assert len(highway.runs) == 1 + generation, f"{wf.id}: {len(highway.runs)} runs at generation {generation}"
+
+
+def test_a_stage_planned_by_0_40_0_polls_the_run_it_submits(highway: Highway) -> None:
+    context = highway.context() | {"highway_run_id": "run-of-an-ancestor"}
+    wf, s = attached(context | {"_declared_values": {}, "_hydrated_keys": ["highway_run_id"]})
+    s.context.update(HighwayTask().execute(s).context)
+    assert s.context["highway_run_id"] == "run-1", f"{wf.id} {s.context}"
+    result = HighwayTask().execute(s)
+    assert result.status == S.SUCCEEDED and result.outputs["highway_result"] == "run-1", f"{result}"
+
+
+def test_a_run_named_by_the_stage_is_polled_without_a_submission(highway: Highway) -> None:
+    wf, s = attached(highway.context() | {"highway_run_id": "run-of-mine"})
+    result = HighwayTask().execute(s)
+    assert result.outputs["highway_result"] == "run-of-mine" and not highway.runs, f"{wf.id} {result}"
+
+
+def test_highway_runs_in_an_isolated_process(highway: Highway) -> None:
+    executor = ProcessIsolatedTaskExecutor(timeout_seconds=60)
+    wf, s = attached(highway.context())
+    s.tasks[0].generation = 1
+    s.context.update(executor.execute(HighwayTask(), s).context)
+    assert list(highway.runs) == [s.context["highway_idempotency_key"]], f"{wf.id} {highway.runs}"
+    assert s.context["highway_idempotency_key"].endswith("-g1")
+    result = executor.execute(HighwayTask(), s)
+    assert result.status == S.SUCCEEDED and result.outputs["highway_result"] == "run-1", f"{result}"

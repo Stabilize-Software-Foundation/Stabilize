@@ -82,8 +82,7 @@ class StartStageHandler(StartStageStarting):
                     self._start_if_ready(stage, message)
                     return
 
-                # Get upstream stages from repository (returns empty list if none)
-                upstream_stages = self.repository.get_upstream_stages(stage.execution.id, stage.ref_id)
+                upstream_stages = self._upstreams_of(stage)
                 jump_bypass = bool(stage.context.get(JUMP_BYPASS))
 
                 # Evaluate readiness using pure function
@@ -216,7 +215,17 @@ class StartStageHandler(StartStageStarting):
                     f"marking stage {stage.id} error",
                 )
 
-        self.with_stage(message, on_stage)
+        def load(stage_id: str) -> StageExecution | None:
+            return self.repository.retrieve_to_start(stage_id, message.execution_id)
+
+        self.with_stage(message, on_stage, load)
+
+    def _upstreams_of(self, stage: StageExecution) -> list[StageExecution]:
+        """The upstream stages read with *stage*; a store that did not read them all is asked for them."""
+        read = stage.upstream_stages()
+        if {upstream.ref_id for upstream in read} == set(stage.requisite_stage_ref_ids):
+            return read
+        return self.repository.get_upstream_stages(stage.execution.id, stage.ref_id)
 
     def _end_unstartable(self, stage: StageExecution, message: StartStage, reason: str) -> None:
         """End a stage that no upstream can start any more, and drive what follows it."""

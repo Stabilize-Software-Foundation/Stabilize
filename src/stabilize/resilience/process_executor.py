@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from stabilize.errors import TransientError, error_text, is_transient
 from stabilize.models.stage import StageExecution
 from stabilize.models.status import WorkflowStatus
+from stabilize.models.task import TaskExecution
 from stabilize.tasks.result import TaskResult
 
 if TYPE_CHECKING:
@@ -35,6 +36,16 @@ logger = logging.getLogger(__name__)
 
 
 IN_WORKER_PROCESS = False
+TASK_FIELDS = (
+    "id",
+    "name",
+    "implementing_class",
+    "status",
+    "start_time",
+    "stage_start",
+    "stage_end",
+    "generation",
+)
 
 
 @dataclass
@@ -88,6 +99,7 @@ def _worker_wrapper(
             status=WorkflowStatus[stage_data["status"]],
             context=stage_data["context"],
             outputs=stage_data["outputs"],
+            tasks=[TaskExecution(**fields) for fields in stage_data["tasks"]],
         )
 
         # Execute task
@@ -154,6 +166,7 @@ class ProcessIsolatedTaskExecutor:
             "status": stage.status.name,
             "context": stage.context,
             "outputs": stage.outputs,
+            "tasks": [{name: getattr(task_model, name) for name in TASK_FIELDS} for task_model in stage.tasks],
         }
 
         ctx = multiprocessing.get_context("spawn")

@@ -102,7 +102,7 @@ class EventBus:
         # one task per event gives no ordering; each subscription instead
         # drains its own queue with at most one worker at a time, preserving
         # publish order per subscriber while still sharing the pool.
-        self._async_pending: dict[str, deque[Event]] = {}
+        self._async_pending: dict[str, deque[tuple[Subscription, Event]]] = {}
         self._async_draining: set[str] = set()
         self._error_handler = error_handler
         self._stats = EventBusStats()
@@ -214,7 +214,7 @@ class EventBus:
         """
         with self._lock:
             queue = self._async_pending.setdefault(subscription.id, deque())
-            queue.append(event)
+            queue.append((subscription, event))
             if subscription.id in self._async_draining:
                 return  # the active drain task will deliver it in order
             self._async_draining.add(subscription.id)
@@ -225,10 +225,11 @@ class EventBus:
                     pending = self._async_pending.get(subscription.id)
                     if not pending:
                         self._async_draining.discard(subscription.id)
+                        self._async_pending.pop(subscription.id, None)
                         return
-                    next_event = pending.popleft()
+                    receiver, next_event = pending.popleft()
                 try:
-                    subscription.handler(next_event)
+                    receiver.handler(next_event)
                     with self._lock:
                         self._stats.events_delivered += 1
                 except Exception as e:

@@ -10,6 +10,7 @@ from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.complete_stage.planner import CompleteStagePlannerMixin
 from stabilize.handlers.complete_stage.split_logic import CompleteStagesSplitMixin
 from stabilize.handlers.jump_to_stage.reset import reset_tasks
+from stabilize.models.failure import stage_error
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import CompleteStage, CompleteWorkflow, StartStage
 
@@ -68,10 +69,9 @@ class CompleteStageSupport(
             return
         self.set_event_context(stage.execution.id)
         if status.is_failure:
-            error = stage.context.get("exception", {}).get("details", {}).get("error", "Unknown error")
             self.event_recorder.record_stage_failed(
                 stage,
-                error=str(error),
+                error=stage_error(stage.context) or "Unknown error",
                 source_handler="CompleteStageHandler",
             )
         elif status == WorkflowStatus.SKIPPED:

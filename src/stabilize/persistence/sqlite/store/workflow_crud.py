@@ -141,27 +141,27 @@ class SqliteWorkflowCrudMixin:
             """,
             {"execution_id": execution_id, "tenant": self.tenant},
         )
-        stages = []
-        for stage_row in result.fetchall():
-            stage = row_to_stage(stage_row)
+        stages = [row_to_stage(stage_row) for stage_row in result.fetchall()]
+        by_id = {stage.id: stage for stage in stages}
+        for stage in stages:
             stage.execution = execution
 
-            # Get tasks for stage (ORDER BY id ensures consistent task sequencing)
-            # Note: id is a ULID that encodes creation time, preserving insertion order
-            task_result = conn.execute(
-                f"""
-                SELECT {_TASK} FROM task_executions
-                WHERE stage_id = :stage_id AND stabilize_tenant = :tenant
-                ORDER BY id ASC
-                """,
-                {"stage_id": stage.id, "tenant": self.tenant},
-            )
-            for task_row in task_result.fetchall():
+        task_rows = conn.execute(
+            f"""
+            SELECT {_TASK} FROM task_executions
+            WHERE stage_id IN (
+                SELECT id FROM stage_executions WHERE execution_id = :execution_id AND stabilize_tenant = :tenant
+            ) AND stabilize_tenant = :tenant
+            ORDER BY id ASC
+            """,
+            {"execution_id": execution_id, "tenant": self.tenant},
+        )
+        for task_row in task_rows.fetchall():
+            owner = by_id.get(task_row["stage_id"])
+            if owner is not None:
                 task = row_to_task(task_row)
-                task.stage = stage
-                stage.tasks.append(task)
-
-            stages.append(stage)
+                task.stage = owner
+                owner.tasks.append(task)
 
         execution.stages = stages
         return execution

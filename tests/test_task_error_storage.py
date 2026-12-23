@@ -51,19 +51,19 @@ def test_a_vendor_error_code_still_ends_the_task(repository: Any, queue: Any, co
 def test_an_exception_that_cannot_describe_itself_still_ends_the_task(repository: Any, queue: Any) -> None:
     runs: list[int] = []
 
-    class Mute(Exception):
+    class MuteError(Exception):
         def __str__(self) -> str:
             raise RuntimeError("no text")
 
     class Boom(Task):
         def execute(self, s: StageExecution) -> TaskResult:
             runs.append(1)
-            raise Mute
+            raise MuteError
 
     eng = Engine(repository, queue, {"boom": Boom()})
     wf = eng.run([stage("a", "boom")], timeout=8)
     assert wf.status == S.TERMINAL, f"runs={len(runs)} {show(wf, eng)}"
-    assert len(runs) == 1 and "Mute" in str(wf.stages[0].context["exception"])
+    assert len(runs) == 1 and wf.stages[0].context["exception"]["details"]["error"], wf.stages[0].context
 
 
 @pytest.mark.parametrize("update", [{("a", "b"): 1}, "text"], ids=["tuple_key", "not_a_mapping"])

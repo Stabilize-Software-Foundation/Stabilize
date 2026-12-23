@@ -34,9 +34,26 @@ Example:
 
 from __future__ import annotations
 
+import re
+from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
 
 from stabilize.validation.errors import ValidationError
+
+
+def _is_multiple(value: float, step: float) -> bool:
+    """Whether *value* is a multiple of *step* in decimal notation, so that 19.99 is one of 0.01."""
+    try:
+        return Decimal(str(value)) % Decimal(str(step)) == 0
+    except InvalidOperation:
+        return False
+
+
+def _has_duplicates(items: list[Any]) -> bool:
+    try:
+        return len(items) != len(set(items))
+    except TypeError:
+        return any(item in items[:i] for i, item in enumerate(items))
 
 
 class SchemaValidator:
@@ -111,10 +128,8 @@ class SchemaValidator:
 
         # Handle null/None
         if value is None:
-            if schema.get("type") == "null":
-                return []
-            # Allow None if not explicitly typed
-            if "type" not in schema:
+            allowed = schema.get("type", "null")
+            if "null" in (allowed if isinstance(allowed, list) else [allowed]):
                 return []
             errors.append(ValidationError(path, "value cannot be null", value))
             return errors
@@ -192,7 +207,7 @@ class SchemaValidator:
 
     def _check_type(self, value: Any, type_name: str) -> bool:
         """Check if value matches the JSON Schema type."""
-        if type_name == "integer" and isinstance(value, bool):
+        if type_name in ("integer", "number") and isinstance(value, bool):
             return False
         expected: type | tuple[type, ...] | None = self.TYPE_MAP.get(type_name)
         if expected is None:
@@ -228,18 +243,15 @@ class SchemaValidator:
                 )
             )
 
-        if "pattern" in schema:
-            import re
-
-            if not re.match(schema["pattern"], value):
-                errors.append(
-                    ValidationError(
-                        path,
-                        f"must match pattern {schema['pattern']}",
-                        value,
-                        "pattern",
-                    )
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(
+                ValidationError(
+                    path,
+                    f"must match pattern {schema['pattern']}",
+                    value,
+                    "pattern",
                 )
+            )
 
         return errors
 
@@ -292,7 +304,7 @@ class SchemaValidator:
                 )
             )
 
-        if "multipleOf" in schema and value % schema["multipleOf"] != 0:
+        if "multipleOf" in schema and not _is_multiple(value, schema["multipleOf"]):
             errors.append(
                 ValidationError(
                     path,
@@ -333,20 +345,15 @@ class SchemaValidator:
                 )
             )
 
-        if schema.get("uniqueItems"):
-            # Check for duplicates (works for hashable items)
-            try:
-                if len(value) != len(set(value)):
-                    errors.append(
-                        ValidationError(
-                            path,
-                            "must have unique items",
-                            value,
-                            "uniqueItems",
-                        )
-                    )
-            except TypeError:
-                pass  # Non-hashable items, skip check
+        if schema.get("uniqueItems") and _has_duplicates(value):
+            errors.append(
+                ValidationError(
+                    path,
+                    "must have unique items",
+                    value,
+                    "uniqueItems",
+                )
+            )
 
         # Validate items
         if "items" in schema:

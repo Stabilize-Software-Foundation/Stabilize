@@ -116,6 +116,11 @@ Event Type                 Description
 ``outputs.updated``        A task result changed keys of its stage's outputs
 =========================  ==========================
 
+``task.failed`` and ``stage.failed`` carry the text of the failure under ``error``, and
+``task.retried`` carries the text of the last run under ``last_error``. The same text is stored on
+the task row under ``task_exception_details``, where the monitor reads it. Up to 0.40.0 these fields
+held a fixed text or nothing.
+
 ``status.changed`` carries ``old_status`` and ``new_status`` and is recorded in
 the store transaction that writes the new status. A transaction that rolls back
 takes its ``status.changed`` with it. Task transitions are carried by the
@@ -301,10 +306,11 @@ providing periodic checkpoints:
 
 .. code-block:: python
 
-   from stabilize.events import SnapshotPolicy, SnapshotStore
+   from stabilize.events import EventReplayer, SnapshotPolicy, SnapshotStore
 
    # Snapshot every 100 events
-   policy = SnapshotPolicy(every_n_events=100)
+   policy = SnapshotPolicy(event_interval=100)
+   snapshot_store = SnapshotStore(event_store, policy)
 
    # The replayer uses snapshots automatically when available
    replayer = EventReplayer(event_store, snapshot_store=snapshot_store)
@@ -379,11 +385,18 @@ late. No event after the sequence is missed. A subscription saved by an earlier
 release with only a sequence position is given a commit position from that
 sequence the first time it is loaded.
 
-A handler that raises is retried on the next poll with the same batch. After
-``max_errors`` consecutive failures (10 by default) the subscription is disabled.
-The flag is stored with the subscription, which stops a restart from resuming a
-handler that was failing. ``enable_subscription(id)`` turns it back on and clears
-the error count. ``get_subscription_status(id)`` reports ``enabled``,
+When a handler raises, the subscription stops at that event and tries it again. The events before
+it in the batch are not delivered a second time while the process runs. The wait between two tries
+starts at ``poll_interval`` and doubles up to 60 seconds, and it returns to ``poll_interval`` after
+the handler has accepted the event. A process that stops in between delivers the batch again from the
+stored position, and a handler therefore has to accept an event it has already seen.
+
+By default there is no limit on the number of tries. ``create_subscription(..., max_errors=10)``
+disables the subscription after that many consecutive failures. The flag is stored with the
+subscription, which stops a restart from resuming a handler that was failing.
+``enable_subscription(id)`` turns it back on and clears the error count. Up to 0.40.0 every
+subscription was disabled after 10 failures, which took about 10 seconds. One that was disabled this
+way stays disabled after the upgrade until you enable it. ``get_subscription_status(id)`` reports ``enabled``,
 ``error_count``, the position and the lag.
 
 Purging events

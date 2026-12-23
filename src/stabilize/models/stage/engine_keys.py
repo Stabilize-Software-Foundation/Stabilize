@@ -36,8 +36,6 @@ CONFIGURATION_KEYS = frozenset(
     }
 )
 
-LOOP_ITERATIONS = "_loop_iterations"
-
 LOOP_KEYS = frozenset(
     {
         "_loop_condition",
@@ -46,7 +44,7 @@ LOOP_KEYS = frozenset(
         "_loop_exit_ref_id",
         "_loop_initial",
         "_loop_iteration",
-        LOOP_ITERATIONS,
+        "_loop_iterations",
         "_loop_max_iterations",
         "_loop_scope",
         "_loop_target_ref_id",
@@ -92,12 +90,10 @@ CONTROL_FLOW_KEYS = frozenset(
     }
 )
 
-CONSUMED_SIGNAL = "_consumed_signal"
-
 SIGNAL_KEYS = frozenset(
     {
         "_buffered_signals",
-        CONSUMED_SIGNAL,
+        "_consumed_signal",
         "_signal_data",
         "_signal_name",
         "_wake_at",
