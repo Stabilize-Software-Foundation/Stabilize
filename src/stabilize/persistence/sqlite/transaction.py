@@ -22,7 +22,7 @@ from stabilize.persistence.sqlite.helpers import (
 from stabilize.persistence.sqlite.transaction_ops import SqliteTransactionOps
 from stabilize.persistence.sqlite.transaction_slots import SqliteSlotTransactionMixin
 from stabilize.persistence.store import StoreTransaction
-from stabilize.persistence.store.slot_wake import note_stored
+from stabilize.persistence.store.slot_wake import note_milestone, note_stored
 from stabilize.persistence.task_state import Captured, capture, commit_captured
 from stabilize.persistence.tenancy import refuse_foreign_row
 
@@ -154,6 +154,7 @@ class AtomicTransaction(SqliteTransactionOps, SqliteSlotTransactionMixin, StoreT
             expected_phase: If provided, adds status check to WHERE clause for
                            phase-aware optimistic locking (CAS pattern).
         """
+        note_milestone(self.freed, stage)
         # Check if stage exists
         result = self._conn.execute(
             "SELECT stabilize_tenant FROM stage_executions WHERE id = :id",

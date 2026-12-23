@@ -1,4 +1,4 @@
-"""Starting the stages that wait for a concurrency slot or a mutex, after the transaction that freed it commits."""
+"""Starting the stages that wait for a slot, a mutex or a milestone, after the transaction that freed them commits."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from stabilize.dag.concurrency import WAITING, group_of, lock_key
+from stabilize.dag.milestone import MILESTONE_WAITERS, take_waiters
 from stabilize.models.status import WorkflowStatus
 
 if TYPE_CHECKING:
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 SLOT = "slot"
 MUTEX = "mutex"
+MILESTONE = "milestone"
 
 
 class Freed(NamedTuple):
@@ -43,6 +45,15 @@ class OutsideDeliveryPushMixin:
         self._pushed = pushed
 
 
+def note_milestone(freed: set[Freed], stage: StageExecution) -> None:
+    """Take the waiters of a milestone whose status changed off the row that is about to be written."""
+    if MILESTONE_WAITERS not in stage.context or not stage.has_execution():
+        return
+    execution = stage.execution
+    for waiter in take_waiters(stage):
+        freed.add(Freed(execution.type.value, execution.id, MILESTONE, waiter, 0))
+
+
 def note_stored(freed: set[Freed], stage: StageExecution) -> None:
     status = stage.status
     group = group_of(stage)
@@ -66,6 +77,8 @@ def wake_freed(store: Any, queue: Any, freed: set[Freed]) -> None:
             with store.transaction(queue) as txn:
                 if note.kind == SLOT:
                     _start_slot_waiters(txn, note)
+                elif note.kind == MILESTONE:
+                    txn.expedite_stage_start(note.key)
                 else:
                     _expedite_mutex_waiters(txn, note)
         except Exception:

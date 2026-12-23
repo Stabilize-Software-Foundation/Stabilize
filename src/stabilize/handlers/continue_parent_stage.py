@@ -10,6 +10,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.live_children import cancel_messages
 from stabilize.models.stage import SyntheticStageOwner
 from stabilize.models.status import CONTINUABLE_STATUSES, HALT_STATUSES, WorkflowStatus
 from stabilize.persistence.transaction import TransactionHelper
@@ -128,30 +129,8 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
         any_failed = any(s.status in HALT_STATUSES for s in before_stages)
 
         if any_failed:
-            # Before-stage failed - mark parent as failed too using atomic transaction
-            logger.warning(
-                "Before-stage failed for parent %s (%s), marking as failed",
-                stage.name,
-                stage.id,
-            )
-            self.set_stage_status(stage, WorkflowStatus.TERMINAL)
-            stage.end_time = self.current_time_millis()
-            # Use atomic transaction to ensure state and message are committed together
-            self.txn_helper.execute_atomic(
-                stage=stage,
-                source_message=message,
-                messages_to_push=[
-                    (
-                        CompleteStage(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                            stage_id=stage.id,
-                        ),
-                        None,
-                    )
-                ],
-                handler_name="ContinueParentStage",
-            )
+            logger.warning("Before-stage failed for parent %s (%s)", stage.name, stage.id)
+            self._complete_parent(stage, message)
             return
 
         if not all_complete and any(s.status in _ACTIVE for s in before_stages):
@@ -170,26 +149,7 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
                     stage.id,
                     max_retries,
                 )
-                self.set_stage_status(stage, WorkflowStatus.TERMINAL)
-                stage.end_time = self.current_time_millis()
-                stage.context["exception"] = {
-                    "details": {"error": "Exceeded max retries waiting for before-stages"},
-                }
-                self.txn_helper.execute_atomic(
-                    stage=stage,
-                    source_message=message,
-                    messages_to_push=[
-                        (
-                            CompleteStage(
-                                execution_type=message.execution_type,
-                                execution_id=message.execution_id,
-                                stage_id=stage.id,
-                            ),
-                            None,
-                        )
-                    ],
-                    handler_name="ContinueParentStage",
-                )
+                self._end_parent(stage, message, "Exceeded max retries waiting for before-stages")
                 return
 
             # Re-queue with incremented retry count
@@ -269,20 +229,7 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
                     )
             else:
                 # No tasks, no after-stages - complete stage
-                self.txn_helper.execute_atomic(
-                    source_message=message,
-                    messages_to_push=[
-                        (
-                            CompleteStage(
-                                execution_type=message.execution_type,
-                                execution_id=message.execution_id,
-                                stage_id=stage.id,
-                            ),
-                            None,
-                        )
-                    ],
-                    handler_name="ContinueParentStage",
-                )
+                self._complete_parent(stage, message)
 
     def _handle_after_phase(
         self,
@@ -303,29 +250,8 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
         any_failed = any(s.status in HALT_STATUSES for s in after_stages)
 
         if any_failed:
-            # After-stage failed - mark parent as failed using atomic transaction
-            logger.warning(
-                "After-stage failed for parent %s (%s), marking as failed",
-                stage.name,
-                stage.id,
-            )
-            self.set_stage_status(stage, WorkflowStatus.TERMINAL)
-            stage.end_time = self.current_time_millis()
-            self.txn_helper.execute_atomic(
-                stage=stage,
-                source_message=message,
-                messages_to_push=[
-                    (
-                        CompleteStage(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                            stage_id=stage.id,
-                        ),
-                        None,
-                    )
-                ],
-                handler_name="ContinueParentStage",
-            )
+            logger.warning("After-stage failed for parent %s (%s)", stage.name, stage.id)
+            self._complete_parent(stage, message)
             return
 
         if not all_complete and any(s.status in _ACTIVE for s in after_stages):
@@ -344,26 +270,7 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
                     stage.id,
                     max_retries,
                 )
-                self.set_stage_status(stage, WorkflowStatus.TERMINAL)
-                stage.end_time = self.current_time_millis()
-                stage.context["exception"] = {
-                    "details": {"error": "Exceeded max retries waiting for after-stages"},
-                }
-                self.txn_helper.execute_atomic(
-                    stage=stage,
-                    source_message=message,
-                    messages_to_push=[
-                        (
-                            CompleteStage(
-                                execution_type=message.execution_type,
-                                execution_id=message.execution_id,
-                                stage_id=stage.id,
-                            ),
-                            None,
-                        )
-                    ],
-                    handler_name="ContinueParentStage",
-                )
+                self._end_parent(stage, message, "Exceeded max retries waiting for after-stages")
                 return
 
             # Re-queue with incremented retry count
@@ -391,18 +298,32 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
             stage.id,
         )
 
-        # Push CompleteStage to finalize using atomic transaction
+        self._complete_parent(stage, message)
+
+    def _complete_parent(self, stage: StageExecution, message: ContinueParentStage) -> None:
+        """Push CompleteStage for the parent, which decides its status from its children and tasks."""
         self.txn_helper.execute_atomic(
             source_message=message,
-            messages_to_push=[
-                (
-                    CompleteStage(
-                        execution_type=message.execution_type,
-                        execution_id=message.execution_id,
-                        stage_id=stage.id,
-                    ),
-                    None,
-                )
-            ],
+            messages_to_push=[(self._complete_message(stage, message), None)],
             handler_name="ContinueParentStage",
+        )
+
+    def _end_parent(self, stage: StageExecution, message: ContinueParentStage, reason: str) -> None:
+        """End a parent whose children never finished as TERMINAL, and cancel the children that are left."""
+        self.set_stage_status(stage, WorkflowStatus.TERMINAL)
+        stage.end_time = self.current_time_millis()
+        stage.context["exception"] = {"details": {"error": reason}}
+        cancels = [(cancel, None) for cancel in cancel_messages(stage, message)]
+        self.txn_helper.execute_atomic(
+            stage=stage,
+            source_message=message,
+            messages_to_push=[*cancels, (self._complete_message(stage, message), None)],
+            handler_name="ContinueParentStage",
+        )
+
+    def _complete_message(self, stage: StageExecution, message: ContinueParentStage) -> CompleteStage:
+        return CompleteStage(
+            execution_type=message.execution_type,
+            execution_id=message.execution_id,
+            stage_id=stage.id,
         )

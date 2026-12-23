@@ -5,11 +5,12 @@ from typing import Any
 
 import pytest
 
-from stabilize import StageExecution, Task, TaskExecution, TaskResult
+from stabilize import StageExecution, Task, TaskExecution, TaskResult, Workflow
 from stabilize.models.stage import SyntheticStageOwner as Owner
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import CompleteStage
+from stabilize.queue.messages import CompleteStage, StartStage
 from stabilize.recovery import recover_on_startup
+from stabilize.recovery_plan import plan_running_workflow
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
 from tests.flow_engine import Engine, by_ref, show, stage, tasks
 
@@ -54,11 +55,22 @@ class SoftFail(Task):
 
 
 RAN: list[str] = []
+WATCHED: list[str] = []
 
 
 class Named(Task):
     def execute(self, s: StageExecution) -> TaskResult:
         RAN.append(s.name)
+        return TaskResult.success()
+
+
+class Watch(Task):
+    def __init__(self, store: Any) -> None:
+        self.store = store
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        stages = self.store.retrieve(s.execution.id).stages
+        WATCHED.append(next(p for p in stages if p.ref_id == "p").status.name)
         return TaskResult.success()
 
 
@@ -69,7 +81,8 @@ def engine(file_repository: Any, file_queue: Any) -> Engine:
     ComboStageBuilder.after = []
     ComboStageBuilder.failure = []
     register_builder(ComboStageBuilder())
-    registered = {"fail": Fail(), "hold": Wait(), "named": Named(), "softfail": SoftFail()}
+    registered: dict[str, Any] = {"fail": Fail(), "hold": Wait(), "named": Named(), "softfail": SoftFail()}
+    registered["watch"] = Watch(file_repository)
     return Engine(file_repository, file_queue, registered)
 
 
@@ -222,17 +235,74 @@ def test_a_child_whose_completion_raises_ends_its_parent(repository: Any, queue:
 
 @pytest.mark.parametrize("soft", [False, True])
 def test_a_before_stage_does_not_run_after_its_parent_ended(engine: Engine, soft: bool) -> None:
-    seen: list[str] = []
-
-    class Watch(Task):
-        def execute(self, s: StageExecution) -> TaskResult:
-            stages = engine.store.retrieve(s.execution.id).stages
-            seen.append(next(p for p in stages if p.ref_id == "p").status.name)
-            return TaskResult.success()
-
-    engine.processor.task_registry.register("watch", Watch())
+    WATCHED.clear()
     ComboStageBuilder.before = [("setup", "fail"), ("later", "watch")]
     context = {"continuePipelineOnFailure": True} if soft else {}
     wf = engine.run([_parent(context), stage("next", ["mark"] * 3, {"p"})])
     assert by_ref(wf, "p").status == (S.FAILED_CONTINUE if soft else S.TERMINAL), _names(wf)
-    assert set(seen) <= {"RUNNING"}, f"a before-stage ran while its parent was {seen}: {_names(wf)}"
+    assert set(WATCHED) <= {"RUNNING"}, f"a before-stage ran while its parent was {WATCHED}: {_names(wf)}"
+
+
+@pytest.mark.parametrize("core", ["RUNNING", "SUCCEEDED"])
+def test_recovery_leaves_an_after_stage_to_its_parent(repository: Any, queue: Any, core: str) -> None:
+    parent = stage("p", "mark")
+    child = StageExecution.create_synthetic(type="repro", name="tidy", parent=parent, owner=Owner.STAGE_AFTER)
+    child.tasks = tasks(["mark"])
+    wf = Workflow.create(application="repro", name="x", stages=[parent, child])
+    wf.status = parent.status = S.RUNNING
+    parent.start_time = 1
+    parent.tasks[0].status = S[core]
+    repository.store(wf)
+    stored = repository.retrieve(wf.id)
+    tidy = next(s.id for s in stored.stages if s.name == "tidy")
+    planned = [m.stage_id for m in plan_running_workflow(stored, queue, repository) if isinstance(m, StartStage)]
+    assert (tidy in planned) == (core == "SUCCEEDED"), f"parent task {core}: {planned}"
+
+
+@pytest.mark.parametrize("phase", ["before", "after"])
+@pytest.mark.parametrize("siblings_continue", [True, False])
+def test_a_soft_failed_child_does_not_strand_the_child_behind_it(
+    repository: Any, queue: Any, phase: str, siblings_continue: bool
+) -> None:
+    class Chain(StageDefinitionBuilder):
+        @property
+        def type(self) -> str:
+            return "chained_children"
+
+        def _chain(self, stage: StageExecution, graph: Any, owner: Owner) -> None:
+            first = StageExecution.create_synthetic(type="repro", name="first", parent=stage, owner=owner)
+            first.tasks = tasks(["softfail"])
+            first.context["allowSiblingStagesToContinueOnFailure"] = siblings_continue
+            second = StageExecution.create_synthetic(type="repro", name="second", parent=stage, owner=owner)
+            second.tasks = tasks(["named"])
+            graph.add(first)
+            graph.append(second)
+
+        def before_stages(self, stage: StageExecution, graph: Any) -> None:
+            if phase == "before":
+                self._chain(stage, graph, Owner.STAGE_BEFORE)
+
+        def after_stages(self, stage: StageExecution, graph: Any) -> None:
+            if phase == "after":
+                self._chain(stage, graph, Owner.STAGE_AFTER)
+
+    RAN.clear()
+    register_builder(Chain())
+    eng = Engine(repository, queue, {"softfail": SoftFail(), "named": Named()}, max_stage_wait_retries=100000)
+    wf = eng.run([stage("p", "mark", type="chained_children"), stage("next", "mark", {"p"})], timeout=8)
+    assert wf.status == S.SUCCEEDED, _names(wf)
+    assert eng.mark.ran == ["p", "next"], _names(wf)
+    assert RAN == (["second"] if siblings_continue else []), _names(wf)
+
+
+@pytest.mark.parametrize("child", ["hold", "named"])
+def test_a_repeated_completion_leaves_a_parent_with_a_suspended_child_open(engine: Engine, child: str) -> None:
+    ComboStageBuilder.before = [("setup", child)]
+    workflow_id = engine.start([_parent()])
+    wf = engine.drive(workflow_id)
+    parent = by_ref(wf, "p")
+    engine.queue.push(CompleteStage(execution_type="PIPELINE", execution_id=workflow_id, stage_id=parent.id))
+    wf = engine.drive(workflow_id)
+    expected = S.RUNNING if child == "hold" else S.SUCCEEDED
+    assert by_ref(wf, "p").status == expected, _names(wf)
+    assert wf.status == expected, _names(wf)

@@ -6,11 +6,12 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.readiness import PRUNED_FROM
+from stabilize.handlers.live_children import cancel_messages
+from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import CancelStage, CompleteStage, CompleteWorkflow, ContinueParentStage, StartStage
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
-    from stabilize.models.status import WorkflowStatus
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,8 @@ class CompleteStageFanOutMixin:
                 stage_id=message.stage_id,
             )
         )
+        for cancel in cancel_messages(stage, message):
+            txn.push_message(cancel)
         if stage.synthetic_stage_owner is None or stage.parent_stage_id is None:
             txn.push_message(
                 CompleteWorkflow(
@@ -83,6 +86,10 @@ class CompleteStageFanOutMixin:
                     handler_type="CompleteStage",
                     execution_id=message.execution_id,
                 )
+
+            if status == WorkflowStatus.FAILED_CONTINUE:
+                for cancel in cancel_messages(stage, message):
+                    txn.push_message(cancel)
 
             if handler._rearm_multi_merge(stage, execution, txn):
                 return

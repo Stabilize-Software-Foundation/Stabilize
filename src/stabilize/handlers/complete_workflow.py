@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from stabilize import metrics
 from stabilize.dag.concurrency import waits_for_slot
+from stabilize.dag.startable import by_ref_id, start_would_act
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.models.status import CONTINUABLE_STATUSES, WorkflowStatus
 from stabilize.queue.messages import (
@@ -198,7 +199,8 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         if (active or waiting) and not execution.is_canceled:
             return None
 
-        if WorkflowStatus.CANCELED in statuses or (waiting and not active):
+        sibling_can_run = not execution.is_canceled and self._other_branches_incomplete(stages)
+        if (WorkflowStatus.CANCELED in statuses and not sibling_can_run) or (waiting and not active):
             return WorkflowStatus.CANCELED
 
         if active:
@@ -239,13 +241,11 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         return None
 
     def _other_branches_incomplete(self, stages: list[StageExecution]) -> bool:
-        """Check if any other branches are incomplete."""
-        for stage in stages:
-            if stage.status == WorkflowStatus.RUNNING:
-                return True
-            if stage.status == WorkflowStatus.NOT_STARTED and stage.all_upstream_stages_complete():
-                return True
-        return False
+        """Check if a stage is running, or waits for a StartStage message that would act on it."""
+        if any(stage.status == WorkflowStatus.RUNNING for stage in stages):
+            return True
+        known = by_ref_id(stages)
+        return any(start_would_act(stage, known) for stage in stages)
 
     def _should_override_success(self, execution: Workflow) -> bool:
         """Check if success should be overridden to failure."""

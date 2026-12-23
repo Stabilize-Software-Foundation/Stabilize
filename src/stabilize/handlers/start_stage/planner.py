@@ -27,10 +27,8 @@ class StartStagePlannerMixin:
 
     repository: WorkflowStore
 
-    def _plan_stage(self, stage: StageExecution) -> list[StageExecution]:
-        """Plan the stage - build tasks and before stages."""
-        # Hydrate context with ancestor outputs
-        # This ensures tasks have access to upstream data even with partial loading
+    def _hydrated_context(self, stage: StageExecution) -> dict[str, Any]:
+        """The context the stage's tasks receive: the ancestors' merged outputs under the stage's own values."""
         ancestor_outputs = self.repository.get_merged_ancestor_outputs(stage.execution.id, stage.ref_id)
 
         # Declarative fan-in reducers: for keys with a configured reducer,
@@ -79,7 +77,11 @@ class StartStagePlannerMixin:
             merged[DECLARED_VALUES] = declared
             merged[PLANNED_DIGESTS] = planned_digests(merged, ancestor_keys)
 
-        stage.context = merged
+        return merged
+
+    def _plan_stage(self, stage: StageExecution) -> list[StageExecution]:
+        """Plan the stage - build tasks and before stages."""
+        stage.context = self._hydrated_context(stage)
 
         # Get builder
         builder = get_default_factory().get(stage.type)

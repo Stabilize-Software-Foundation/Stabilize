@@ -5,6 +5,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from stabilize.dag.startable import by_ref_id, start_would_act
+from stabilize.models.stage.enums import SyntheticStageOwner
+from stabilize.models.stage.stage import CLAIM_MESSAGE, PLANNING_FAILED
+from stabilize.models.status import WorkflowStatus
+
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
     from stabilize.models.workflow import Workflow
@@ -32,12 +37,11 @@ def has_started(stage: StageExecution) -> bool:
 
 
 def can_start(stage: StageExecution, workflow: Workflow) -> bool:
-    """Check if a stage's dependencies are met and it can start.
+    """Check if StartStage would act on this NOT_STARTED stage now.
 
-    A stage can start if:
-    - It has no dependencies (initial stage), OR
-    - All upstream stages are in CONTINUABLE_STATUSES (SUCCEEDED, FAILED_CONTINUE, SKIPPED, REDIRECT)
-    - Join-type specific conditions are satisfied (DISCRIMINATOR not already fired, N_OF_M threshold met)
+    The upstreams are judged by the readiness rule of the stage's join type, the
+    rule StartStage itself applies. A synthetic stage also needs its parent:
+    a before-stage a RUNNING parent, an after-stage a parent whose own work ended.
 
     Args:
         stage: The stage to check
@@ -46,43 +50,35 @@ def can_start(stage: StageExecution, workflow: Workflow) -> bool:
     Returns:
         True if stage dependencies are met
     """
-    from stabilize.models.stage import JoinType
-    from stabilize.models.status import CONTINUABLE_STATUSES
-
-    # No dependencies - can always start
-    if not stage.requisite_stage_ref_ids:
-        return True
-
-    # DISCRIMINATOR / N_OF_M that already fired should not be re-queued
-    if stage.join_type in (JoinType.DISCRIMINATOR, JoinType.N_OF_M) and stage.context.get("_join_fired", False):
+    known = by_ref_id(workflow.stages)
+    unknown = sorted(ref_id for ref_id in stage.requisite_stage_ref_ids if ref_id not in known)
+    if unknown:
+        logger.error(
+            "Stage %s depends on unknown stage %s — possible workflow definition error",
+            stage.ref_id,
+            ", ".join(unknown),
+        )
         return False
+    return _parent_is_due(stage, workflow) and start_would_act(stage, known)
 
-    # Check all upstream stages
-    upstream_stages = []
-    for ref_id in stage.requisite_stage_ref_ids:
-        upstream = next((s for s in workflow.stages if s.ref_id == ref_id), None)
-        if upstream is None:
-            logger.error(
-                "Stage %s depends on unknown stage %s — possible workflow definition error",
-                stage.ref_id,
-                ref_id,
-            )
-            return False
-        upstream_stages.append(upstream)
 
-    # N_OF_M: check threshold
-    if stage.join_type == JoinType.N_OF_M:
-        threshold = stage.join_threshold
-        if threshold > len(upstream_stages):
-            logger.error(
-                "Stage %s has join_threshold=%d but only %d upstreams — unreachable",
-                stage.ref_id,
-                threshold,
-                len(upstream_stages),
-            )
-            return False
-        completed = sum(1 for u in upstream_stages if u.status in CONTINUABLE_STATUSES)
-        return completed >= threshold
+def _parent_is_due(stage: StageExecution, workflow: Workflow) -> bool:
+    if stage.parent_stage_id is None:
+        return True
+    parent = next((s for s in workflow.stages if s.id == stage.parent_stage_id), None)
+    if parent is None:
+        return True
+    if parent.status != WorkflowStatus.RUNNING or CLAIM_MESSAGE in parent.context:
+        return False
+    if stage.synthetic_stage_owner != SyntheticStageOwner.STAGE_AFTER:
+        return True
+    return core_ended_in_failure(parent) or all(
+        part.status.is_complete for part in (*parent.before_stages(), *parent.tasks)
+    )
 
-    # Default (AND join): all upstreams must be complete
-    return all(upstream.status in CONTINUABLE_STATUSES for upstream in upstream_stages)
+
+def core_ended_in_failure(stage: StageExecution) -> bool:
+    """Whether planning, a before-stage or a task of *stage* halted, so none of its remaining tasks may start."""
+    if stage.context.get(PLANNING_FAILED):
+        return True
+    return any(part.status.is_halt for part in (*stage.before_stages(), *stage.tasks))

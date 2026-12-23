@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from stabilize.dag.dynamic_parent import is_running_dynamic_parent
+from stabilize.dag.dynamic_parent import can_add_upstreams, is_running_dynamic_parent
 from stabilize.dag.readiness_types import PredicatePhase, ReadinessResult
 
 if TYPE_CHECKING:
@@ -293,7 +293,11 @@ def multi_merge_candidates(
     from stabilize.models.status import CONTINUABLE_STATUSES
 
     consumed = set(stage.context.get(MM_CONSUMED) or ())
-    return sorted(u.ref_id for u in upstream_stages if u.status in CONTINUABLE_STATUSES and u.ref_id not in consumed)
+    return sorted(
+        u.ref_id
+        for u in upstream_stages
+        if u.status in CONTINUABLE_STATUSES and u.ref_id not in consumed and not _is_dead_edge(stage, u)
+    )
 
 
 def _evaluate_multi_merge(
@@ -444,7 +448,7 @@ def _evaluate_n_of_m(
 
     # Check if threshold is still achievable
     remaining_possible = len(completed_ids) + len(active_ids)
-    if remaining_possible < threshold:
+    if remaining_possible < threshold and not any(can_add_upstreams(u) for u in upstream_stages):
         return ReadinessResult(
             phase=PredicatePhase.SKIP,
             reason=f"N-of-M join: only {remaining_possible} possible completions, need {threshold}",

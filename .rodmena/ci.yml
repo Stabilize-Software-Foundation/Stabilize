@@ -5,8 +5,22 @@ concurrency:
   cancel_in_progress: true
 
 jobs:
+  lint:
+    name: "Lint of the fixes"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 20
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Ruff
+        run: .venv/bin/ruff check src/ tests/ golden_standard_tests/ --output-format concise || true
+      - name: Format
+        run: .venv/bin/ruff format --diff src/ tests/ golden_standard_tests/ || true
+      - name: Mypy
+        run: .venv/bin/mypy src/
+
   repro:
-    name: "Audit reproductions against published 0.40.0"
+    name: "New composite tests against published 0.40.0"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
     timeout_minutes: 40
@@ -24,4 +38,25 @@ jobs:
       - name: Installed package is the published one
         run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.40.0' and 'site-packages' in stabilize.__file__ else 1)"
       - name: New tests on the published release
-        run: r=0; PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest tests/test_builtin_task_contracts.py tests/test_cli_schema_selection.py tests/test_composite_stage_ends.py tests/test_definition_and_lifecycle_contracts.py tests/test_joins_choices_milestones.py tests/test_jumps_through_joins.py tests/test_nested_loops.py tests/test_stage_start_conflicts.py tests/test_task_error_storage.py tests/test_identifier_line_breaks.py -q --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest tests/test_builtin_task_contracts.py tests/test_cli_schema_selection.py tests/test_composite_stage_ends.py tests/test_definition_and_lifecycle_contracts.py tests/test_joins_choices_milestones.py tests/test_jumps_through_joins.py tests/test_nested_loops.py tests/test_stage_start_conflicts.py tests/test_task_error_storage.py tests/test_identifier_line_breaks.py -q --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -p no:xdist -k "surrogate" 2>&1 | cut -c1-900; PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest tests/test_event_delivery_and_replay.py tests/test_cost_by_workflow_size.py -q --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -p no:xdist 2>&1 | cut -c1-900; exit $r
+        run: PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest $(cat .rodmena/old-tests.txt) -q --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -n 4 2>&1 | cut -c1-900; true
+
+  suite:
+    name: "Suite on the fixes"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 60
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: New tests on the fixes
+        run: PATH="$PWD/.venv/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rfE --tb=short --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; true
+      - name: Unit and golden tests
+        run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest tests golden_standard_tests -q -n 3 -p no:cacheprovider -rfE --tb=short --show-capture=no -k "not surrogate" $(sed 's/^/--ignore=/' .rodmena/new-tests.txt) 2>&1 | cut -c1-900

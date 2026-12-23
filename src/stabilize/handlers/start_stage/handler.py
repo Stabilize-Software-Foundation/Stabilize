@@ -11,7 +11,8 @@ import logging
 from typing import TYPE_CHECKING
 
 from stabilize.dag.readiness import PRUNED, PredicatePhase, evaluate_readiness
-from stabilize.errors import is_store_unavailable, is_transient
+from stabilize.dag.startable import JUMP_BYPASS
+from stabilize.errors import ConcurrencyError, is_store_unavailable, is_transient
 from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.handlers.start_stage.starting import StartStageStarting
 from stabilize.models.stage.stage import CLAIM_MESSAGE, PLANNING_FAILED
@@ -68,8 +69,13 @@ class StartStageHandler(StartStageStarting):
         return StartStage
 
     def handle(self, message: StartStage) -> None:
-        """Handle the StartStage message."""
+        """Handle the StartStage message; a version conflict on the stage row runs it again from a new read."""
+        self.retry_on_concurrency_error(
+            lambda: self._handle_with_retry(message),
+            f"starting stage {message.stage_id}",
+        )
 
+    def _handle_with_retry(self, message: StartStage) -> None:
         def on_stage(stage: StageExecution) -> None:
             try:
                 if stage.status != WorkflowStatus.NOT_STARTED:
@@ -78,11 +84,7 @@ class StartStageHandler(StartStageStarting):
 
                 # Get upstream stages from repository (returns empty list if none)
                 upstream_stages = self.repository.get_upstream_stages(stage.execution.id, stage.ref_id)
-                # Check for jump bypass flag
-                jump_bypass = bool(stage.context.get("_jump_bypass"))
-                if jump_bypass:
-                    # Clear the bypass flag so it doesn't persist
-                    del stage.context["_jump_bypass"]
+                jump_bypass = bool(stage.context.get(JUMP_BYPASS))
 
                 # Evaluate readiness using pure function
                 readiness = evaluate_readiness(stage, upstream_stages, jump_bypass=jump_bypass)
@@ -108,12 +110,7 @@ class StartStageHandler(StartStageStarting):
                     with self.repository.transaction(self.queue) as txn:
                         stage.context[PRUNED] = True
                         txn.store_stage(stage)
-                        if message.message_id:
-                            txn.mark_message_processed(
-                                message_id=message.message_id,
-                                handler_type="StartStage",
-                                execution_id=message.execution_id,
-                            )
+                        self.mark_in(txn, message, "StartStage")
                         # SkipStage performs the SKIPPED transition, records the
                         # event, and fans out to this stage's own children, which
                         # then evaluate their own edges and prune in turn.
@@ -133,6 +130,9 @@ class StartStageHandler(StartStageStarting):
                         stage.id,
                         readiness.reason,
                     )
+                    if not readiness.failed_upstream_ids:
+                        self._end_unstartable(stage, message, readiness.reason)
+                        return
                     self.push_marked(
                         message,
                         "StartStage",
@@ -177,22 +177,7 @@ class StartStageHandler(StartStageStarting):
                         stage.id,
                         max_retries,
                     )
-                    self.set_stage_status(stage, WorkflowStatus.TERMINAL)
-                    stage.end_time = self.current_time_millis()
-                    stage.context["exception"] = {
-                        "details": {"error": "Exceeded max retries waiting for upstream stages"},
-                    }
-                    # Use atomic transaction and propagate failure downstream
-                    with self.repository.transaction(self.queue) as txn:
-                        txn.store_stage(stage)
-                        self.mark_in(txn, message, "StartStage")
-                        txn.push_message(
-                            CompleteStage(
-                                execution_type=message.execution_type,
-                                execution_id=message.execution_id,
-                                stage_id=stage.id,
-                            )
-                        )
+                    self._end_unstartable(stage, message, "Exceeded max retries waiting for upstream stages")
                     return
 
                 logger.debug(
@@ -212,36 +197,67 @@ class StartStageHandler(StartStageStarting):
                 )
                 self.push_marked(message, "StartStage", (new_message, self.retry_delay))
 
-            except (TenancyModeChanged, TenantMismatchError, TenantContextError, DuplicateDeliveryError):
+            except (
+                ConcurrencyError,
+                TenancyModeChanged,
+                TenantMismatchError,
+                TenantContextError,
+                DuplicateDeliveryError,
+            ):
                 raise
             except Exception as e:
                 if is_transient(e) or is_store_unavailable(e):
                     raise
 
                 logger.exception("Error starting stage %s (%s)", stage.name, stage.id)
-                error_str = str(e)
-
-                def do_mark_error() -> None:
-                    # Re-fetch stage to get current version on each retry attempt
-                    fresh_stage = self.repository.retrieve_stage(message.stage_id)
-                    fresh_stage.context["exception"] = {
-                        "details": {"error": error_str},
-                    }
-                    fresh_stage.context[PLANNING_FAILED] = True
-                    fresh_stage.context.pop(CLAIM_MESSAGE, None)
-
-                    # Atomic: store stage + push CompleteStage together
-                    with self.repository.transaction(self.queue) as txn:
-                        txn.store_stage(fresh_stage)
-                        self.mark_in(txn, message, "StartStage")
-                        txn.push_message(
-                            CompleteStage(
-                                execution_type=message.execution_type,
-                                execution_id=message.execution_id,
-                                stage_id=message.stage_id,
-                            )
-                        )
-
-                self.retry_on_concurrency_error(do_mark_error, f"marking stage {stage.id} error")
+                error = str(e)
+                self.retry_on_concurrency_error(
+                    lambda: self._record_start_failure(message, error),
+                    f"marking stage {stage.id} error",
+                )
 
         self.with_stage(message, on_stage)
+
+    def _end_unstartable(self, stage: StageExecution, message: StartStage, reason: str) -> None:
+        """End a stage that no upstream can start any more, and drive what follows it."""
+        self.set_stage_status(stage, WorkflowStatus.TERMINAL)
+        stage.end_time = self.current_time_millis()
+        stage.context["exception"] = {"details": {"error": reason}}
+        with self.repository.transaction(self.queue) as txn:
+            txn.store_stage(stage)
+            self.mark_in(txn, message, "StartStage")
+            txn.push_message(self._complete_stage(message))
+
+    def _record_start_failure(self, message: StartStage, error: str) -> None:
+        """Record on the stage that its start failed, unless another message has started it."""
+        stage = self.repository.retrieve_stage(message.stage_id)
+        if not self._owns_start(stage, message):
+            self.push_marked(message, "StartStage")
+            return
+        if stage.status == WorkflowStatus.NOT_STARTED:
+            stage.start_time = self.current_time_millis()
+            self.set_stage_status(stage, WorkflowStatus.RUNNING)
+            stage.context.pop(JUMP_BYPASS, None)
+        stage.context["exception"] = {"details": {"error": error}}
+        stage.context[PLANNING_FAILED] = True
+        stage.context.pop(CLAIM_MESSAGE, None)
+        with self.repository.transaction(self.queue) as txn:
+            txn.store_stage(stage)
+            self.mark_in(txn, message, "StartStage")
+            txn.push_message(self._complete_stage(message))
+
+    def _owns_start(self, stage: StageExecution, message: StartStage) -> bool:
+        if stage.status == WorkflowStatus.NOT_STARTED:
+            return True
+        if stage.status != WorkflowStatus.RUNNING:
+            return False
+        if stage.context.get(CLAIM_MESSAGE):
+            return self._claimed_and_never_planned(stage, message)
+        return message.message_id is None or not (stage.tasks or stage.synthetic_stages())
+
+    def _complete_stage(self, message: StartStage) -> CompleteStage:
+        return CompleteStage(
+            execution_type=message.execution_type,
+            execution_id=message.execution_id,
+            stage_id=message.stage_id,
+        )

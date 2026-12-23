@@ -10,7 +10,7 @@ from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.persistence.postgres.transaction_signals import PostgresSignalTransactionMixin
 from stabilize.persistence.postgres.transaction_slots import PostgresSlotTransactionMixin
 from stabilize.persistence.store import StoreTransaction
-from stabilize.persistence.store.slot_wake import note_stored
+from stabilize.persistence.store.slot_wake import note_milestone, note_stored
 from stabilize.persistence.task_state import Captured, capture, commit_captured, versions
 from stabilize.persistence.tenancy import refuse_foreign_row
 
@@ -139,6 +139,7 @@ class PostgresTransaction(PostgresSignalTransactionMixin, PostgresSlotTransactio
             stage: Stage to store
             expected_phase: If provided, passed to store.store_stage() for CAS.
         """
+        note_milestone(self.freed, stage)
         original_version = stage.version
         task_versions = versions(stage.tasks)
         self._store.store_stage(stage, expected_phase=expected_phase, connection=self._conn)

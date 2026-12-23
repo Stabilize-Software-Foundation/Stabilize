@@ -19,13 +19,12 @@ from stabilize.handlers.complete_stage.deferred import CompleteStageDeferredMixi
 from stabilize.handlers.complete_stage.fan_out import CompleteStageFanOutMixin
 from stabilize.handlers.complete_stage.support import CompleteStageSupport
 from stabilize.handlers.deferred_choice import settles_on_complete
+from stabilize.handlers.live_children import cancel_messages
 from stabilize.models.stage.enums import SyntheticStageOwner
 from stabilize.models.status import WorkflowStatus
 from stabilize.persistence.tenancy import TenancyModeChanged, TenantContextError, TenantMismatchError
 from stabilize.queue.messages import (
-    CancelStage,
     CompleteStage,
-    CompleteWorkflow,
     ContinueParentStage,
     StartStage,
 )
@@ -217,13 +216,13 @@ class CompleteStageHandler(CompleteStageDeferredMixin, CompleteStageFanOutMixin,
                                     )
                             return
 
-                # A RUNNING result here means core tasks or synthetic stages
+                # A result that is not complete means core tasks or synthetic stages
                 # are still in flight and nothing needed starting above: this
                 # message is stale or a redelivery. Progress is driven by the
                 # in-flight work's own completion messages — falling through
                 # would misclassify the stage as failed and cancel a healthy
                 # workflow.
-                if status == WorkflowStatus.RUNNING:
+                if not status.is_complete:
                     if message.message_id:
                         with self.repository.transaction(self.queue) as txn:
                             txn.mark_message_processed(
@@ -263,10 +262,16 @@ class CompleteStageHandler(CompleteStageDeferredMixin, CompleteStageFanOutMixin,
                     and not stage.allow_sibling_stages_to_continue_on_failure
                     and stage.parent_stage_id is not None
                 ):
+                    behind = self._skip_siblings_behind(stage)
                     with self.repository.transaction(self.queue) as txn:
                         txn.store_stage(stage)
                         self._record_completion_event(stage, status)
                         self.mark_in(txn, message, "CompleteStage")
+                        for cancel in cancel_messages(stage, message):
+                            txn.push_message(cancel)
+                        for sibling in behind:
+                            txn.store_stage(sibling, expected_phase=WorkflowStatus.NOT_STARTED.name)
+                            self._record_completion_event(sibling, WorkflowStatus.SKIPPED)
                         if stage.synthetic_stage_owner == SyntheticStageOwner.STAGE_BEFORE:
                             txn.push_message(
                                 ContinueParentStage(
@@ -301,28 +306,19 @@ class CompleteStageHandler(CompleteStageDeferredMixin, CompleteStageFanOutMixin,
                     raise
 
                 logger.exception("Error completing stage %s", stage.name)
-                stage.context["exception"] = {
-                    "details": {"error": str(e)},
-                }
-                stage.status = WorkflowStatus.TERMINAL
-                stage.end_time = self.current_time_millis()
-                settled["stage"] = stage
-
-                with self.repository.transaction(self.queue) as txn:
-                    txn.store_stage(stage)
-                    self.mark_in(txn, message, "CompleteStage")
-                    txn.push_message(
-                        CancelStage(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                            stage_id=message.stage_id,
-                        )
-                    )
-                    txn.push_message(
-                        CompleteWorkflow(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                        )
-                    )
+                self._end_after_error(message, str(e), settled)
 
         self.with_stage(message, on_stage)
+
+    def _end_after_error(self, message: CompleteStage, error: str, settled: dict[str, StageExecution]) -> None:
+        """End a stage whose completion raised as TERMINAL, from a new read of its row."""
+        stage = self.repository.retrieve_stage(message.stage_id)
+        if stage.status != WorkflowStatus.RUNNING:
+            self._handle_not_running(stage, message)
+            return
+        stage.context["exception"] = {"details": {"error": error}}
+        stage.status = WorkflowStatus.TERMINAL
+        stage.end_time = self.current_time_millis()
+        with self.repository.transaction(self.queue) as txn:
+            self._halt_in(txn, stage, WorkflowStatus.TERMINAL, message)
+        settled["stage"] = stage

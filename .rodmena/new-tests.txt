@@ -1,0 +1,12 @@
+tests/test_builtin_task_contracts.py
+tests/test_cli_schema_selection.py
+tests/test_composite_stage_ends.py
+tests/test_cost_by_workflow_size.py
+tests/test_definition_and_lifecycle_contracts.py
+tests/test_event_delivery_and_replay.py
+tests/test_identifier_line_breaks.py
+tests/test_joins_choices_milestones.py
+tests/test_jumps_through_joins.py
+tests/test_nested_loops.py
+tests/test_stage_start_conflicts.py
+tests/test_task_error_storage.py

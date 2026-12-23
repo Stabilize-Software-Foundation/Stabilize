@@ -137,6 +137,26 @@ class CompleteStageSupport(
         )
         return True
 
+    def _skip_siblings_behind(self, stage: StageExecution) -> list[StageExecution]:
+        """Mark the children of the same parent that wait for *stage* SKIPPED; the caller stores them."""
+        siblings = self.repository.get_synthetic_stages(stage.execution.id, stage.parent_stage_id or "")
+        behind: list[StageExecution] = []
+        ended = {stage.ref_id}
+        found = True
+        while found:
+            found = False
+            for sibling in siblings:
+                if sibling.ref_id in ended or sibling.status != WorkflowStatus.NOT_STARTED:
+                    continue
+                if sibling.requisite_stage_ref_ids & ended:
+                    sibling.execution = stage.execution
+                    self.set_stage_status(sibling, WorkflowStatus.SKIPPED)
+                    sibling.end_time = self.current_time_millis()
+                    ended.add(sibling.ref_id)
+                    behind.append(sibling)
+                    found = True
+        return behind
+
     def _handle_not_running(self, stage: StageExecution, message: CompleteStage) -> None:
         """A CompleteStage for a stage that is not RUNNING: a stale message, or a halted stage's redelivery.
 

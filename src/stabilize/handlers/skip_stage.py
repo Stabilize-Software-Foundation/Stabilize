@@ -10,6 +10,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.readiness import PRUNED
+from stabilize.dag.startable import JUMP_BYPASS
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.cancel_hooks import run_cancel_hooks
 from stabilize.handlers.deferred_choice import record_settle_row
@@ -112,6 +113,7 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
                         self.set_task_status(task, WorkflowStatus.CANCELED)
                         task.end_time = self.current_time_millis()
                         cancel_task(task.id)
+            stage.context.pop(JUMP_BYPASS, None)
             self.set_stage_status(stage, WorkflowStatus.SKIPPED)
             stage.end_time = self.current_time_millis()
             settled["stage"] = stage

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from stabilize.models.stage.displaced_request import restore_displaced
 from stabilize.models.stage.engine_keys import SIGNAL_KEYS
+from stabilize.models.stage.stage import PLANNING_FAILED
 from stabilize.models.status import WorkflowStatus
 
 if TYPE_CHECKING:
@@ -25,6 +26,8 @@ STAGE_RESET_KEYS: tuple[str, ...] = (
     "_gate_checked",
     "_on_failure_planned",
     "_concurrency_waiting_since",
+    "_jump_bypass",
+    PLANNING_FAILED,
 )
 
 TASK_RESET_KEYS: tuple[str, ...] = ("exception", "error", "_paused_at", "_paused_ms", *sorted(SIGNAL_KEYS))

@@ -89,6 +89,24 @@ class PausedDetails:
         return self.pause_time is not None and self.resume_time is None
 
 
+def validate_stages(stages: list[StageExecution]) -> None:
+    """Refuse stages that could never run as declared, before anything is stored.
+
+    A cycle or a typo'd requisite ref discovered at run time surfaces as
+    "Exceeded max retries waiting for upstream stages", indistinguishable from
+    legitimate contention.
+    """
+    from stabilize.dag.concurrency import validate_concurrency_groups
+    from stabilize.dag.deferred_choice import validate_deferred_choice_groups
+    from stabilize.dag.milestone import validate_milestones
+    from stabilize.dag.topological import validate_stage_graph
+
+    validate_stage_graph(stages)
+    validate_deferred_choice_groups(stages)
+    validate_concurrency_groups(stages)
+    validate_milestones(stages)
+
+
 @dataclass
 class Workflow:
     """Represents a pipeline execution.
@@ -313,16 +331,7 @@ class Workflow:
         Returns:
             A new Workflow instance
         """
-        from stabilize.dag.concurrency import validate_concurrency_groups
-        from stabilize.dag.deferred_choice import validate_deferred_choice_groups
-        from stabilize.dag.topological import validate_stage_graph
-
-        # Fail at submit time: a cycle or a typo'd requisite ref discovered
-        # at runtime surfaces as "Exceeded max retries waiting for upstream
-        # stages", indistinguishable from legitimate contention.
-        validate_stage_graph(stages)
-        validate_deferred_choice_groups(stages)
-        validate_concurrency_groups(stages)
+        validate_stages(stages)
 
         execution = cls(
             application=application,
@@ -364,6 +373,7 @@ class Workflow:
         Returns:
             A new Workflow with type ORCHESTRATION
         """
+        validate_stages(stages)
         return cls(
             type=WorkflowType.ORCHESTRATION,
             application=application,

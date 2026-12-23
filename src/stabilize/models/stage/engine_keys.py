@@ -73,6 +73,7 @@ CONTROL_FLOW_KEYS = frozenset(
         "_mi_instance_index",
         "_mi_instance_jumps",
         "_mi_parent_ref_id",
+        "_milestone_waiters",
         "_mm_consumed",
         "_mm_firings",
         "_mm_trigger",

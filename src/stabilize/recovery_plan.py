@@ -23,7 +23,7 @@ from stabilize.queue.messages import (
     StartStage,
     StartTask,
 )
-from stabilize.recovery_rules import can_start, has_started
+from stabilize.recovery_rules import can_start, core_ended_in_failure, has_started
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
@@ -56,11 +56,15 @@ def _plan_running_stage(
     workflow: Workflow, stage: StageExecution, queue: Queue, store: Any | None = None
 ) -> list[Message]:
     kind = workflow.type.value
-    claim = stage.context.get(CLAIM_MESSAGE)
-    if claim and store is not None and not store.is_message_processed(claim):
+    if stage.context.get(CLAIM_MESSAGE):
         if queue.has_pending_message_for_stage(stage.id):
             return []
         return [StartStage(execution_type=kind, execution_id=workflow.id, stage_id=stage.id)]
+    before = stage.before_stages()
+    if core_ended_in_failure(stage):
+        if queue.has_pending_message_for_stage(stage.id) or any(s.status in ACTIVE for s in stage.after_stages()):
+            return []
+        return [CompleteStage(execution_type=kind, execution_id=workflow.id, stage_id=stage.id)]
     running = [t for t in stage.tasks if t.status == WorkflowStatus.RUNNING]
     not_started = [t for t in stage.tasks if t.status == WorkflowStatus.NOT_STARTED]
     if running:
@@ -96,7 +100,7 @@ def _plan_running_stage(
                 )
         return out
     if not_started and stage.start_time is not None:
-        if not all(s.status.is_complete for s in stage.before_stages()):
+        if not all(child.status.is_complete for child in before):
             return []
         first = not_started[0]
         if queue.has_pending_message_for_task(first.id):
@@ -116,6 +120,9 @@ def _plan_running_stage(
         return [CompleteStage(execution_type=kind, execution_id=workflow.id, stage_id=stage.id)]
     if queue.has_pending_message_for_stage(stage.id):
         return []
+    children = stage.synthetic_stages()
+    if children and all(child.status.is_complete for child in children):
+        return [CompleteStage(execution_type=kind, execution_id=workflow.id, stage_id=stage.id)]
     return [StartStage(execution_type=kind, execution_id=workflow.id, stage_id=stage.id)]
 
 

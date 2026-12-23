@@ -19,3 +19,9 @@ def is_running_dynamic_parent(stage: StageExecution, upstream: StageExecution) -
         return False
     config = upstream.mi_config
     return config is not None and config.allow_dynamic and upstream.status == WorkflowStatus.RUNNING
+
+
+def can_add_upstreams(upstream: StageExecution) -> bool:
+    """Whether `upstream` is a dynamic multi-instance parent that can still add instances to its join."""
+    config = upstream.mi_config
+    return config is not None and config.allow_dynamic and not upstream.status.is_complete
