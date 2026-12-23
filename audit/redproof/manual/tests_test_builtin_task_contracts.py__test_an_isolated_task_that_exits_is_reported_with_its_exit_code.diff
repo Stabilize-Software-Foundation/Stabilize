@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_an_isolated_task_that_exits_is_reported_with_its_exit_code
+--- a/src/stabilize/resilience/process_executor.py
++++ b/src/stabilize/resilience/process_executor.py
+@@ -210,7 +210,7 @@
+ 
+     @staticmethod
+     def _ended_without_an_answer(exitcode: int | None) -> TaskResult:
+-        if exitcode:
++        if exitcode is None:
+             return TaskResult.terminal(error=f"Worker process crashed with exit code {exitcode}")
+         return TaskResult.terminal(error="Worker process finished but returned no result")
+ 

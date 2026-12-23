@@ -1,0 +1,12 @@
+test-id: tests/test_breaker_isolation.py::test_a_breaker_created_again_restores_what_was_stored
+--- a/src/stabilize/resilience/circuit_storage.py
++++ b/src/stabilize/resilience/circuit_storage.py
+@@ -39,7 +39,7 @@
+         kept, self._first_read = self._first_read, None
+         if kept is not None and time.monotonic() - kept[0] < FIRST_READ_VALID_SECONDS:
+             return kept[1]
+-        state = self._shared.get_state(stored_key(self._workflow_execution_id, resource_key))
++        state = self._shared.get_state(resource_key)
+         self.has_row = state is not None
+         if not self._read_before:
+             self._read_before = True

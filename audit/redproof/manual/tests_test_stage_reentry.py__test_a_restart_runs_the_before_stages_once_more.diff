@@ -2,7 +2,7 @@ test-id: tests/test_stage_reentry.py::test_a_restart_runs_the_before_stages_once
 test-id: tests/test_stage_reentry.py::test_a_restart_runs_the_before_stages_once_more[postgres-generated]
 --- a/src/stabilize/handlers/start_stage/planner.py
 +++ b/src/stabilize/handlers/start_stage/planner.py
-@@ -101,7 +101,7 @@
+@@ -104,7 +104,7 @@
              stage.tasks[0].stage_start = True
              stage.tasks[-1].stage_end = True
  

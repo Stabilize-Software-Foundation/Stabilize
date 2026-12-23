@@ -1,11 +1,19 @@
 test-id: tests/test_loop_dynamic_instances.py::test_an_instance_detached_by_hand_before_the_jump_is_left_as_it_is[sqlite]
 --- a/src/stabilize/handlers/jump_to_stage/handler.py
 +++ b/src/stabilize/handlers/jump_to_stage/handler.py
-@@ -220,7 +220,7 @@
+@@ -219,15 +219,7 @@
+             readers = readers_outside(execution, scope)
  
              def reset_of(stage: StageExecution) -> Any:
-                 outside = stage.requisite_stage_ref_ids - scope
--                steps: list[Any] = [keeping_upstreams(self._reset, outside) if outside else self._reset]
+-                steps: list[Any] = [
+-                    partial(
+-                        reset_for_jump,
+-                        source_id=source_stage.id,
+-                        scope=scope,
+-                        readers=readers.get(stage.ref_id, set()),
+-                        task_registry=self.task_registry,
+-                    )
+-                ]
 +                steps: list[Any] = [lambda _stage: None]
                  if detached & stage.requisite_stage_ref_ids:
                      steps.append(partial(forget, refs=detached))

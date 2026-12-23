@@ -61,8 +61,8 @@ class SqliteTransactionOps:
         ).fetchone()
         return str(row[0]) if row else None
 
-    def remove_stage(self, stage_id: str) -> None:
-        self.purge_stage_messages(stage_id)
+    def remove_stage(self, stage_id: str, *, except_message_id: str | None = None) -> None:
+        self.purge_stage_messages(stage_id, except_message_id=except_message_id)
         params = {"stage_id": stage_id, "tenant": self._tenant}
         self._conn.execute(
             "DELETE FROM task_executions WHERE stage_id = :stage_id AND stabilize_tenant = :tenant", params

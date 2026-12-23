@@ -114,7 +114,7 @@ class StoreTransaction(ABC):
         """Delete the queued messages that target *stage_id* or its tasks, except *except_message_id*.
 
         A deleted message that has been delivered counts as processed. A worker that still holds it gets
-        DuplicateDeliveryError when it marks the message, and its transaction is rolled back.
+        DuplicateDeliveryError before it acts on the stage, or when it marks the message.
 
         Returns:
             The number of messages deleted
@@ -133,8 +133,8 @@ class StoreTransaction(ABC):
         """The stage that holds *claim_key* in *execution_id*, or None."""
         return None
 
-    def remove_stage(self, stage_id: str) -> None:
-        """Delete a synthetic stage, its tasks, its claims and its queued messages."""
+    def remove_stage(self, stage_id: str, *, except_message_id: str | None = None) -> None:
+        """Delete a synthetic stage, its tasks, its claims and its queued messages, except *except_message_id*."""
         raise NotImplementedError(f"{type(self).__name__} cannot remove stages")
 
     def lock_stage(self, stage_id: str) -> str | None:

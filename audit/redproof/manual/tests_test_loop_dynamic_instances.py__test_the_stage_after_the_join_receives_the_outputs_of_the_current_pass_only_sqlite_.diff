@@ -1,10 +1,10 @@
 test-id: tests/test_loop_dynamic_instances.py::test_the_stage_after_the_join_receives_the_outputs_of_the_current_pass_only[sqlite]
 --- a/src/stabilize/handlers/jump_to_stage/handler.py
 +++ b/src/stabilize/handlers/jump_to_stage/handler.py
-@@ -221,7 +221,7 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
-             def reset_of(stage: StageExecution) -> Any:
-                 outside = stage.requisite_stage_ref_ids - scope
-                 steps: list[Any] = [keeping_upstreams(self._reset, outside) if outside else self._reset]
+@@ -228,7 +228,7 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
+                         task_registry=self.task_registry,
+                     )
+                 ]
 -                if detached & stage.requisite_stage_ref_ids:
 +                if False and detached & stage.requisite_stage_ref_ids:
                      steps.append(partial(forget, refs=detached))

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 
 from stabilize.dag.merge import LAST_OUTPUTS
 from stabilize.errors import ConcurrencyError
+from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.handlers.conflict_retry import retry_conflicts
 from stabilize.handlers.event_recording import EventRecordingMixin
 from stabilize.models.status import WorkflowStatus, validate_transition
@@ -197,7 +198,19 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
         if stage is None or not self._stage_belongs_to_message(stage, message):
             return
 
+        self._refuse_discarded(stage, message)
         block(stage)
+
+    def _refuse_discarded(self, stage: StageExecution, message: StageLevel) -> None:
+        """Raise DuplicateDeliveryError for a message that a jump or a restart of *stage* has discarded.
+
+        *stage* must have been read before: a reset that commits after this check changes the version that
+        the handler stores the stage against.
+        """
+        message_id = getattr(message, "message_id", None)
+        may_be_reset = any(task.generation for task in stage.tasks) if stage.tasks else stage.version > 0
+        if message_id and may_be_reset and self.repository.is_message_processed(message_id):
+            raise DuplicateDeliveryError(message_id)
 
     def _stage_belongs_to_message(
         self,

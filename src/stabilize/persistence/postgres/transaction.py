@@ -397,8 +397,8 @@ class PostgresTransaction(PostgresSignalTransactionMixin, PostgresSlotTransactio
             row = cur.fetchone()
         return str(row["stage_id"]) if row else None
 
-    def remove_stage(self, stage_id: str) -> None:
-        self.purge_stage_messages(stage_id)
+    def remove_stage(self, stage_id: str, *, except_message_id: str | None = None) -> None:
+        self.purge_stage_messages(stage_id, except_message_id=except_message_id)
         with self._conn.cursor() as cur:
             params = {"stage_id": stage_id, "tenant": self._tenant}
             cur.execute(

@@ -1,0 +1,13 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_sub_workflow_in_a_loop_runs_more_than_ten_times[sqlite]
+test-id: tests/test_builtin_task_contracts.py::test_a_sub_workflow_in_a_loop_runs_more_than_ten_times[postgres]
+--- a/src/stabilize/tasks/sub_workflow.py
++++ b/src/stabilize/tasks/sub_workflow.py
+@@ -140,7 +140,7 @@
+     def _start_child(self, stage: Any, engine: EngineHandles) -> TaskResult:
+         context = stage.context
+         workflow_context = stage.execution.context if stage.has_execution() else {}
+-        depth = int(workflow_context.get("_recursion_depth", 0) or 0)
++        depth = max((task.generation for task in stage.tasks), default=0)
+         max_depth = context.get("_max_recursion_depth")
+         if max_depth is None:
+             max_depth = workflow_context.get("_max_recursion_depth", DEFAULT_MAX_RECURSION_DEPTH)

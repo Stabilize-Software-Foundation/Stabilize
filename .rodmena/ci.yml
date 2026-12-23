@@ -202,16 +202,3 @@ jobs:
       - name: Run
         run: |
           FLOWS=200 FIRST=50001 MODES=threads STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  trace-old:
-    name: "Debug trace-old"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 30
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
-      - name: Run
-        run: |
-          for s in 60500 61583; do .venv/bin/python audit/evaluations/probe_random_flows.py loop $s 5 || true; done
-          git apply .rodmena/to-old.patch
-          for s in 60500 61583; do .venv/bin/python audit/evaluations/probe_random_flows.py loop $s 5 || true; done

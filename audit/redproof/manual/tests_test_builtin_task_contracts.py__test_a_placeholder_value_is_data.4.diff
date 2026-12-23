@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_placeholder_value_is_data[benign_single_quoted]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -318,7 +318,7 @@
+                 "and the quoting at its placeholder cannot be determined"
+             )
+         if quoted == _SINGLE:
+-            text = value.replace("'", "'\\''")
++            text = ""
+         elif quoted == _ANSI:
+             text = "'" + shlex.quote(value) + "$'"
+         elif quoted == _DOUBLE:

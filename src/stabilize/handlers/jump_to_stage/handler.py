@@ -144,7 +144,7 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                     fresh = self.repository.retrieve_stage(stage_id)
                     if mutate is REMOVED:
                         txn.discard_signals(message.execution_id, fresh.ref_id)
-                        txn.remove_stage(stage_id)
+                        txn.remove_stage(stage_id, except_message_id=message.message_id)
                         continue
                     mutate(fresh)
                     txn.store_stage(fresh)

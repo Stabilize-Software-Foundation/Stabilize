@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_nul_byte_in_the_output_does_not_fail_the_task[sqlite-python]
+test-id: tests/test_builtin_task_contracts.py::test_a_nul_byte_in_the_output_does_not_fail_the_task[sqlite-shell]
+test-id: tests/test_builtin_task_contracts.py::test_a_nul_byte_in_the_output_does_not_fail_the_task[postgres-python]
+test-id: tests/test_builtin_task_contracts.py::test_a_nul_byte_in_the_output_does_not_fail_the_task[postgres-shell]
+--- a/src/stabilize/tasks/output_text.py
++++ b/src/stabilize/tasks/output_text.py
+@@ -10,4 +10,4 @@
+     if not raw:
+         return ""
+     text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+-    return text.replace("\x00", REPLACEMENT)
++    return text

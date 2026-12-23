@@ -2,14 +2,14 @@ test-id: tests/test_stage_reentry.py::test_a_failed_stage_leaves_no_cancellation
 test-id: tests/test_stage_reentry.py::test_a_failed_stage_leaves_no_cancellation_that_could_meet_its_restart[postgres]
 --- a/src/stabilize/handlers/live_children.py
 +++ b/src/stabilize/handlers/live_children.py
-@@ -23,8 +23,8 @@
+@@ -28,8 +28,8 @@
              execution_id=message.execution_id,
              stage_id=child.id,
          )
 -        for child in parent.synthetic_stages()
--        if child.status in _ACTIVE or _asked_to_start(child)
+-        if child.status in _ACTIVE or _asked_to_start(child) or (canceled and not child.status.is_complete)
 +        for child in (parent, *parent.synthetic_stages())
-+        if child is parent or child.status in _ACTIVE or _asked_to_start(child)
++        if child is parent or child.status in _ACTIVE or _asked_to_start(child) or (canceled and not child.status.is_complete)
      ]
  
  

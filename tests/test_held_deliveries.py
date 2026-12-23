@@ -11,10 +11,9 @@ import pytest
 
 from stabilize import StageExecution, Task, TaskResult, Workflow
 from stabilize.handlers.start_stage import StartStageHandler
-from stabilize.handlers.start_task import StartTaskHandler
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import CancelStage, JumpToStage, RestartStage, SkipStage, StartTask
+from stabilize.queue.messages import CancelStage, JumpToStage, RestartStage, SkipStage, StartStage, StartTask
 from stabilize.tasks.interface import RetryableTask
 from tests.flow_engine import Engine, by_ref, show, stage
 
@@ -84,22 +83,12 @@ class Seen(Task):
         return TaskResult.success()
 
 
-def test_a_task_start_held_over_a_jump_does_not_start_the_next_run(
-    file_repository: Any, file_queue: Any, monkeypatch: Any
-) -> None:
-    held = Held(monkeypatch, file_repository, file_queue, StartTaskHandler, "beside")
-    engine = Engine(file_repository, file_queue, {"again": Again(held), "back": OnceHeld(held, "x")})
-    wf = engine.run([stage("x", "again"), stage("beside", "mark", {"x"}), stage("back", "back", {"x"})], timeout=8)
-    assert held.message is not None
-    assert wf.status == S.SUCCEEDED, show(wf, engine)
-    assert engine.mark.ran == ["beside"], show(wf, engine)
-
-
 def _start_task(stage_id: str, task_id: str, **ids: str) -> StartTask:
     return StartTask(**ids, stage_id=stage_id, task_id=task_id, generation=0)
 
 
 HELD: dict[str, Callable[..., Any]] = {
+    "start": lambda stage_id, _task_id, **ids: StartStage(**ids, stage_id=stage_id),
     "skip": lambda stage_id, _task_id, **ids: SkipStage(**ids, stage_id=stage_id),
     "prune": lambda stage_id, _task_id, **ids: SkipStage(**ids, stage_id=stage_id, pruned=True),
     "cancel": lambda stage_id, _task_id, **ids: CancelStage(**ids, stage_id=stage_id),
