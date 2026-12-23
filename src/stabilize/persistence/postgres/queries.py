@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 from stabilize.dag.merge import merged_ancestors
-from stabilize.persistence.columns import select_list
+from stabilize.persistence.columns import select_list, settled_outputs
 from stabilize.persistence.postgres.converters import (
     row_to_stage,
     row_to_task,
@@ -61,14 +61,15 @@ _DOWNSTREAM = (
     "execution_id = %(execution_id)s AND %(ref_id)s = ANY(requisite_stage_ref_ids) AND stabilize_tenant = %(tenant)s"
 )
 _SYNTHETIC = "execution_id = %(execution_id)s AND parent_stage_id = %(parent_id)s AND stabilize_tenant = %(tenant)s"
+_OUTPUTS = settled_outputs("context->'_mm_firings'->-1->'outputs'")
 _ANCESTORS_SQL = (
     "WITH RECURSIVE ancestor(ref_id) AS ("
     "SELECT unnest(requisite_stage_ref_ids) FROM stage_executions "
     "WHERE execution_id = %(execution_id)s AND ref_id = %(ref_id)s AND stabilize_tenant = %(tenant)s "
     "UNION SELECT unnest(s.requisite_stage_ref_ids) FROM ancestor a JOIN stage_executions s ON s.ref_id = a.ref_id "
     "AND s.execution_id = %(execution_id)s AND s.stabilize_tenant = %(tenant)s) "
-    "SELECT ref_id, requisite_stage_ref_ids, outputs FROM stage_executions "
-    "WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s "
+    f"SELECT ref_id, requisite_stage_ref_ids, {_OUTPUTS} "
+    "FROM stage_executions WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s "
     "AND ref_id = ANY(ARRAY(SELECT ref_id FROM ancestor))"
 )
 

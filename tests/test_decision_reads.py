@@ -187,6 +187,21 @@ def test_outputs_come_from_every_ancestor_and_no_other_stage(repository: Any, gr
     assert repository.get_merged_ancestor_outputs(workflow.id, "no-such-stage") == {}
 
 
+@pytest.mark.parametrize("status", [S.NOT_STARTED, S.RUNNING, S.SUCCEEDED], ids=lambda s: s.name)
+def test_a_multi_merge_that_runs_again_keeps_its_last_outputs_for_the_stages_behind_it(
+    repository: Any, status: S
+) -> None:
+    merge = _with(status, stage("merge", "mark", {"a", "b"}, join_type=JoinType.MULTI_MERGE))
+    merge.context["_mm_firings"] = [{"trigger": "a", "outputs": {"n": 1}}, {"trigger": "b", "outputs": {"n": 2}}]
+    merge.outputs = {"n": 3} if status == S.SUCCEEDED else {}
+    branches = [_with(S.SUCCEEDED, stage(ref, "mark")) for ref in ("a", "b")]
+    behind = [_with(S.SUCCEEDED, stage("mid", "mark", {"merge"})), stage("x", "mark", {"mid"})]
+    workflow = Workflow.create(application="decide", name="m", stages=[*branches, merge, *behind])
+    repository.store(workflow)
+    seen = repository.get_merged_ancestor_outputs(workflow.id, "x")
+    assert seen == {"n": 3 if status == S.SUCCEEDED else 2}
+
+
 def test_a_store_without_the_decision_reads_runs_a_workflow_the_same_way(
     repository: Any, queue: Any, monkeypatch: Any
 ) -> None:

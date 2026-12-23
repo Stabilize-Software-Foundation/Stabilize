@@ -223,3 +223,14 @@ def select_list(table: str, backend: str, alias: str | None = None) -> str:
     """The comma-separated column list a SELECT on *table* names instead of ``*``."""
     prefix = f"{alias}." if alias else ""
     return ", ".join(f"{prefix}{column}" for column in columns(table, backend))
+
+
+def settled_outputs(last_firing: str) -> str:
+    """The outputs column of a stage row; *last_firing* reads those of the last firing in its context.
+
+    A multi-merge stage that runs again for another upstream has no outputs of its own until it completes.
+    """
+    return (
+        "CASE WHEN join_type = 'MULTI_MERGE' AND status NOT IN ('SUCCEEDED', 'FAILED_CONTINUE') "
+        f"THEN COALESCE({last_firing}, outputs) ELSE outputs END AS outputs"
+    )

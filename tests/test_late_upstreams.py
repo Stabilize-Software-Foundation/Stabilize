@@ -64,9 +64,9 @@ class JoinedChildrenBuilder(StageDefinitionBuilder):
 
 
 @pytest.fixture
-def engine(repository: Any, queue: Any) -> Engine:
+def engine(file_repository: Any, file_queue: Any) -> Engine:
     register_builder(JoinedChildrenBuilder())
-    return Engine(repository, queue, {"late": AfterTheJoin(repository)})
+    return Engine(file_repository, file_queue, {"late": AfterTheJoin(file_repository)})
 
 
 def _joined(join: JoinType, needs: set[str]) -> StageExecution:
@@ -103,7 +103,7 @@ def test_a_workflow_does_not_complete_before_an_outstanding_firing(engine: Engin
         engine.store.cancel(wf.id, "a user", "no longer needed")
     engine.queue.push(CompleteWorkflow(execution_type=wf.type.value, execution_id=wf.id))
     ended = engine.drive(wf.id, timeout=10)
-    assert ended.status.is_complete, show(ended, engine)
+    assert ended.status == (S.CANCELED if canceled else S.SUCCEEDED), show(ended, engine)
     assert engine.mark.ran == ([] if canceled else ["join"]), show(ended, engine)
 
 

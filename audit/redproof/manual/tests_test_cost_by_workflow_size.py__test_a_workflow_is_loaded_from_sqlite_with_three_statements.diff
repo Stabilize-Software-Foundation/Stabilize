@@ -1,0 +1,12 @@
+test-id: tests/test_cost_by_workflow_size.py::test_a_workflow_is_loaded_from_sqlite_with_three_statements[1]
+test-id: tests/test_cost_by_workflow_size.py::test_a_workflow_is_loaded_from_sqlite_with_three_statements[30]
+--- a/src/stabilize/persistence/sqlite/store/workflow_crud.py
++++ b/src/stabilize/persistence/sqlite/store/workflow_crud.py
+@@ -157,6 +157,7 @@
+             {"execution_id": execution_id, "tenant": self.tenant},
+         )
+         for task_row in task_rows.fetchall():
++            conn.execute("SELECT id FROM task_executions WHERE id = :id", {"id": task_row["id"]})
+             owner = by_id.get(task_row["stage_id"])
+             if owner is not None:
+                 task = row_to_task(task_row)

@@ -208,17 +208,20 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         statuses = [s.status for s in stages]
 
         known = by_ref_id(stages)
-        due = [] if execution.is_canceled else [s for s in stages if fires_again(s, known)]
+        due = [s for s in stages if fires_again(s, known)]
 
         # All succeeded/skipped/failed_continue -> SUCCEEDED
-        if not due and all(s in CONTINUABLE_STATUSES for s in statuses):
-            return WorkflowStatus.SUCCEEDED
+        if all(s in CONTINUABLE_STATUSES for s in statuses):
+            if not due:
+                return WorkflowStatus.SUCCEEDED
+            if execution.is_canceled:
+                return WorkflowStatus.CANCELED
 
         # Any TERMINAL -> TERMINAL
         if WorkflowStatus.TERMINAL in statuses:
             return WorkflowStatus.TERMINAL
 
-        if due:
+        if due and not execution.is_canceled:
             self._fire_again(due, message)
             return None
 

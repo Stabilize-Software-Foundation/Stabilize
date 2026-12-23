@@ -160,8 +160,14 @@ def _known(nodes: dict[str, Node], node: Node, fates: dict[str, Fate]) -> bool:
     return needed <= set(fates)
 
 
+def carries(nodes: dict[str, Node], fates: dict[str, Fate], upstream: str, ref: str) -> bool:
+    """Whether *ref* is reached from *upstream*. A stage that is skipped starts all stages behind it."""
+    skipped = fates[upstream].status == {"SKIPPED"}
+    return not fates[upstream].pruned and (skipped or nodes[upstream].split.get(ref, True))
+
+
 def _fate(nodes: dict[str, Node], node: Node, fates: dict[str, Fate], seen: dict[str, str]) -> Fate:
-    live = [u for u in node.needs if not fates[u].pruned and nodes[u].split.get(node.ref, True)]
+    live = [u for u in node.needs if carries(nodes, fates, u, node.ref)]
     if node.needs and not live:
         return Fate({"SKIPPED"}, 0, 0, pruned=True)
     full = node.join in ("AND", "OR")
@@ -193,7 +199,7 @@ def halted(nodes: dict[str, Node], fates: dict[str, Fate]) -> set[str]:
     while grew:
         grew = False
         for node in nodes.values():
-            live = [u for u in node.needs if not fates[u].pruned and nodes[u].split.get(node.ref, True)]
+            live = [u for u in node.needs if carries(nodes, fates, u, node.ref)]
             blocked = [u for u in live if u in ends or u in stuck]
             if node.ref not in stuck and blocked and (node.join in ("AND", "OR") or len(blocked) == len(live)):
                 stuck.add(node.ref)

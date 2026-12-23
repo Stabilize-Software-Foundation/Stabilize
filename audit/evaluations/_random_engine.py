@@ -1,0 +1,232 @@
+"""The random workflows of _random_flows.py as stages, tasks and processors of the engine, for probe_random_flows.py."""
+
+from __future__ import annotations
+
+import collections
+import random
+import time
+from collections.abc import Callable
+from contextlib import contextmanager
+from datetime import timedelta
+from typing import Any
+
+from _random_flows import Node
+
+from stabilize import (
+    Orchestrator,
+    QueueProcessor,
+    SqliteQueue,
+    StageExecution,
+    Task,
+    TaskExecution,
+    TaskRegistry,
+    TaskResult,
+    Workflow,
+)
+from stabilize.errors import TransientError
+from stabilize.models.stage import JoinType, SplitType
+from stabilize.queue.messages import SignalStage
+from stabilize.resilience.config import HandlerConfig
+from stabilize.stages.builder import StageDefinitionBuilder
+from stabilize.tasks.interface import RetryableTask
+
+HAPPENED: collections.Counter[str] = collections.Counter()
+FLOWS: dict[str, dict[str, Node]] = {}
+RUNS: dict[str, list[tuple[str, frozenset[str]]]] = collections.defaultdict(list)
+CALLS: collections.Counter[tuple[str, str, int]] = collections.Counter()
+
+
+class Died(BaseException):
+    pass
+
+
+class Body(RetryableTask):
+    def get_timeout(self) -> timedelta:
+        return timedelta(seconds=60)
+
+    def get_backoff_period(self, stage: StageExecution, duration: timedelta) -> timedelta:
+        return timedelta(milliseconds=1)
+
+    def execute(self, stage: StageExecution) -> TaskResult:
+        flow = stage.execution.id
+        node = FLOWS[flow][stage.ref_id]
+        lap = int(stage.context.get("lap") or 0)
+        CALLS[flow, node.ref, lap] += 1
+        called = CALLS[flow, node.ref, lap]
+        if node.body == "poll" and called % 3:
+            return TaskResult.running()
+        if node.body == "flaky" and called % 2:
+            raise TransientError("again", retry_after=0.001)
+        if node.body == "signal" and stage.context.get("_signal_name") != "go":
+            return TaskResult.suspend()
+        RUNS[flow].append((node.ref, frozenset(k[5:] for k in stage.context if k.startswith("from_"))))
+        if node.body == "fail":
+            return TaskResult.terminal("meant to fail")
+        if node.jump and lap < node.jump[1]:
+            return TaskResult.jump_to(node.jump[0], context={"lap": lap + 1})
+        outputs = {f"from_{node.ref}": 1, **({"lap": lap} if lap else {})}
+        if node.body == "continue":
+            return TaskResult.failed_continue("meant to go on", outputs=outputs)
+        return TaskResult.success(outputs=outputs)
+
+
+class Quiet(Task):
+    def execute(self, stage: StageExecution) -> TaskResult:
+        if stage.type == "child":
+            RUNS[stage.execution.id].append((stage.name, frozenset()))
+        return TaskResult.success()
+
+
+class Family(StageDefinitionBuilder):
+    @property
+    def type(self) -> str:
+        return "family"
+
+    def before_stages(self, stage: StageExecution, graph: Any) -> None:
+        self._add(stage, graph, "before")
+
+    def after_stages(self, stage: StageExecution, graph: Any) -> None:
+        self._add(stage, graph, "after")
+
+    def _add(self, stage: StageExecution, graph: Any, place: str) -> None:
+        for i in range(int(stage.context.get(place) or 0)):
+            child = StageExecution(ref_id=f"{stage.ref_id}<{place}{i}", type="child", name=f"{stage.ref_id}.{place}{i}")
+            child.tasks = [TaskExecution.create("quiet", "quiet", stage_start=True, stage_end=True)]
+            graph.append(child)
+
+
+def build(nodes: dict[str, Node]) -> list[StageExecution]:
+    stages = []
+    for node in nodes.values():
+        names = ["quiet", "body"] if node.body == "two" else ["body"]
+        context: dict[str, Any] = {"before": node.before, "after": node.after}
+        if node.disabled:
+            context["stageEnabled"] = {"type": "expression", "expression": "1 == 2"}
+        if node.group and node.claim == "on_complete":
+            context["deferredChoiceClaim"] = "on_complete"
+        stage = StageExecution(
+            ref_id=node.ref,
+            type="family",
+            name=node.ref,
+            requisite_stage_ref_ids=set(node.needs),
+            context=context,
+            join_type=JoinType[node.join],
+            join_threshold=node.threshold,
+            tasks=[
+                TaskExecution.create(name, name, stage_start=i == 0, stage_end=i == len(names) - 1)
+                for i, name in enumerate(names)
+            ],
+        )
+        if node.split:
+            stage.split_type = SplitType.OR
+            stage.split_conditions = {s: "1 == 1" if chosen else "1 == 2" for s, chosen in node.split.items()}
+        stage.mutex_key, stage.deferred_choice_group = node.mutex, node.group
+        if node.slot:
+            stage.concurrency_key, stage.concurrency_limit = node.slot
+        if node.milestone:
+            stage.milestone_ref_id, stage.milestone_status = node.milestone
+        stages.append(stage)
+    return stages
+
+
+class ShuffledQueue(SqliteQueue):
+    """Holds up to *width* claimed messages, as other workers would, and hands out one of them at random."""
+
+    rng = random.Random(0)
+    width = 1
+    slow = 0.0
+
+    def poll_one(self) -> Any:
+        self.held = getattr(self, "held", [])
+        if len(self.held) < self.width:
+            self.held += super().poll_many(self.width - len(self.held))
+        if not self.held:
+            return None
+        message = self.held.pop(self.rng.randrange(len(self.held)))
+        if self.rng.random() < self.slow:
+            time.sleep(1.5 * self.lock_duration.total_seconds())
+        HAPPENED["repeated deliveries"] += (message.attempts or 0) > 1
+        return message
+
+
+def mortal(store: Any, rng: random.Random, chance: float) -> None:
+    original = store.transaction
+
+    @contextmanager
+    def transaction(*args: Any, **kwargs: Any) -> Any:
+        if rng.random() < chance:
+            raise Died
+        with original(*args, **kwargs) as txn:
+            yield txn
+        if rng.random() < chance:
+            raise Died
+
+    store.transaction = transaction
+
+
+def processor(store: Any, queue: Any) -> QueueProcessor:
+    registry = TaskRegistry()
+    registry.register("body", Body)
+    registry.register("quiet", Quiet)
+    config = HandlerConfig(handler_retry_delay_seconds=0.01, max_stage_wait_retries=400)
+    made = QueueProcessor(queue, store=store, task_registry=registry, handler_config=config)
+    made.config.retry_delay = timedelta(milliseconds=5)
+    return made
+
+
+def begin(store: Any, queue: Any, nodes: dict[str, Node], label: str) -> str:
+    try:
+        workflow = Workflow.create(application="random", name=label, stages=build(nodes))
+    except ValueError:
+        for node in nodes.values():
+            node.milestone = None
+        workflow = Workflow.create(application="random", name=label, stages=build(nodes))
+    FLOWS[workflow.id] = nodes
+    store.store(workflow)
+    for stage in workflow.stages:
+        if nodes[stage.ref_id].body == "signal":
+            queue.push(
+                SignalStage(
+                    execution_type=workflow.type.value,
+                    execution_id=workflow.id,
+                    stage_id=stage.id,
+                    signal_name="go",
+                    persistent=True,
+                )
+            )
+    Orchestrator(queue, store=store).start(workflow)
+    return str(workflow.id)
+
+
+def traced(engine: QueueProcessor, store: Any, flow: str, say: Callable[[str], None], deep: bool) -> None:
+    """Report each message *engine* handles and, when *deep*, the stages whose status it changed."""
+    handle = engine._handle_message
+    names: dict[str, str] = {}
+    last: dict[str, str] = {}
+
+    def changes() -> str:
+        workflow = store.retrieve(flow)
+        now = {s.ref_id: s.status.name for s in workflow.stages} | {"workflow": workflow.status.name}
+        moved = " ".join(f"{name}={status}" for name, status in now.items() if last.get(name) != status)
+        last.update(now)
+        return moved
+
+    def observed(message: Any) -> None:
+        stage_id = getattr(message, "stage_id", None)
+        if stage_id and stage_id not in names:
+            names.update({s.id: s.ref_id for s in store.retrieve(flow).stages})
+        ran = len(RUNS[flow])
+        text = f"{type(message).__name__} {names.get(stage_id or '', '')}"
+        for name in ("retry_count", "attempts", "generation"):
+            if getattr(message, name, 0):
+                text += f" {name}={getattr(message, name)}"
+        try:
+            handle(message)
+        except BaseException as error:
+            text += f" !! {type(error).__name__}: {error}"
+            raise
+        finally:
+            text += "".join(f" ran {ref} {sorted(keys)}" for ref, keys in RUNS[flow][ran:])
+            say(f"{text} {changes()}" if deep else text)
+
+    engine._handle_message = observed  # type: ignore[method-assign]

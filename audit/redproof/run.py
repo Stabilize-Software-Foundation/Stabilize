@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from manual_ids import test_ids  # noqa: E402
 from mutants import Mutant, apply  # noqa: E402
 from proofs import confirm_with_control  # noqa: E402
 from search import State  # noqa: E402
@@ -287,12 +288,8 @@ def collected_now() -> dict[str, dict[str, str]]:
 
 
 def manual_proven() -> set[str]:
-    found: set[str] = set()
-    for diff in sorted((REPO / "audit" / "redproof" / "manual").glob("*.diff")):
-        first = diff.read_text().splitlines()[:1]
-        if first and first[0].startswith("test-id: "):
-            found.add(first[0][len("test-id: ") :].strip())
-    return found
+    manual = (REPO / "audit" / "redproof" / "manual").glob("*.diff")
+    return {test_id for diff in manual for test_id in test_ids(diff)}
 
 
 def check(out: Path, allowlist: Path, collect: bool = False) -> int:

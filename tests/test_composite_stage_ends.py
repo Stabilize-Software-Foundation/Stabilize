@@ -8,7 +8,7 @@ import pytest
 from stabilize import StageExecution, Task, TaskExecution, TaskResult, Workflow
 from stabilize.models.stage import SyntheticStageOwner as Owner
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import CompleteStage, StartStage
+from stabilize.queue.messages import CancelStage, CompleteStage, StartStage
 from stabilize.recovery import recover_on_startup
 from stabilize.recovery_plan import plan_running_workflow
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
@@ -37,6 +37,17 @@ class ComboStageBuilder(StageDefinitionBuilder):
 
     def on_failure_stages(self, stage: StageExecution, graph: Any) -> None:
         self._add(stage, graph, self.failure, Owner.STAGE_AFTER)
+
+
+class ChainedStageBuilder(ComboStageBuilder):
+    def before_stages(self, stage: StageExecution, graph: Any) -> None:
+        needs: set[str] = set()
+        for name, impl in self.before:
+            child = StageExecution.create_synthetic(type="repro", name=name, parent=stage, owner=Owner.STAGE_BEFORE)
+            child.tasks = tasks([impl])
+            child.requisite_stage_ref_ids = needs
+            needs = {child.ref_id}
+            graph.add(child)
 
 
 class Fail(Task):
@@ -130,6 +141,17 @@ def test_no_child_is_left_live_when_its_parent_halts(engine: Engine) -> None:
     wf = engine.run([_parent()])
     assert wf.status == S.TERMINAL, _names(wf)
     assert all(s.status.is_complete for s in wf.stages if s.name != "p"), _names(wf)
+
+
+def test_a_canceled_parent_leaves_no_child_behind(engine: Engine) -> None:
+    register_builder(ChainedStageBuilder())
+    ComboStageBuilder.before = [("first", "hold"), ("second", "named")]
+    wf = engine.run([StageExecution(ref_id="p", name="p", type="chained")])
+    first = next(s for s in wf.stages if s.name == "first")
+    assert first.status == S.SUSPENDED, _names(wf)
+    engine.queue.push(CancelStage(execution_type=wf.type.value, execution_id=wf.id, stage_id=first.id))
+    ended = engine.drive(wf.id)
+    assert {s.name: s.status for s in ended.stages} == dict.fromkeys(("p", "first", "second"), S.CANCELED), _names(ended)
 
 
 def test_recovery_does_not_run_tasks_after_a_failed_before_stage(engine: Engine) -> None:

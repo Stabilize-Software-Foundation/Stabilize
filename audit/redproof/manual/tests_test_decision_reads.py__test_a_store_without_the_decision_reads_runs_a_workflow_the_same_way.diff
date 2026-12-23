@@ -1,0 +1,13 @@
+test-id: tests/test_decision_reads.py::test_a_store_without_the_decision_reads_runs_a_workflow_the_same_way[sqlite]
+test-id: tests/test_decision_reads.py::test_a_store_without_the_decision_reads_runs_a_workflow_the_same_way[postgres]
+--- a/src/stabilize/persistence/store/decision_defaults.py
++++ b/src/stabilize/persistence/store/decision_defaults.py
+@@ -52,7 +52,7 @@
+         Raises:
+             WorkflowNotFoundError: If not found
+         """
+-        return self.retrieve(execution_id)
++        return None
+ 
+     def retrieve_to_start(self, stage_id: str, execution_id: str) -> StageExecution | None:
+         """The stage with its upstream stages, or None while an AND join waits for an active upstream.

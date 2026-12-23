@@ -16,7 +16,12 @@ _ACTIVE = frozenset({WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStat
 
 
 def cancel_messages(parent: StageExecution, message: StageLevel) -> list[CancelStage]:
-    """One CancelStage for each child of *parent* that is active, or is a before-stage that was asked to start."""
+    """One CancelStage for each child of *parent* that must not run on.
+
+    These are the active children and the before-stages that were asked to start. Of a canceled parent
+    they are all children that have not completed.
+    """
+    canceled = parent.status == WorkflowStatus.CANCELED
     return [
         CancelStage(
             execution_type=message.execution_type,
@@ -24,7 +29,7 @@ def cancel_messages(parent: StageExecution, message: StageLevel) -> list[CancelS
             stage_id=child.id,
         )
         for child in parent.synthetic_stages()
-        if child.status in _ACTIVE or _asked_to_start(child)
+        if child.status in _ACTIVE or _asked_to_start(child) or (canceled and not child.status.is_complete)
     ]
 
 

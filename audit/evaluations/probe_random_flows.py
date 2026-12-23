@@ -18,7 +18,8 @@ them on the engine and compares.
 
 FLOWS is the number of workflows of each mode (default 150), JOBS the number of processes, FIRST the first
 seed and MODES the modes to run. A mode stops once 10 of its workflows differ. A failure prints its mode and
-seed; `probe_random_flows.py MODE SEED` runs that workflow alone.
+seed, and the messages of two failures. `probe_random_flows.py MODE SEED TIMES` runs that workflow alone until
+it differs, at most TIMES times, and prints what each message changed.
 
     PYTHON=.venv/bin/python python audit/evaluations/probe_random_flows.py
 """
@@ -33,7 +34,6 @@ import random
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -41,28 +41,24 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 logging.disable(logging.CRITICAL)
 
-from _random_flows import DONE, Fate, Node, expected, halted, spec  # noqa: E402
+from _random_engine import (  # noqa: E402
+    FLOWS,
+    HAPPENED,
+    RUNS,
+    Died,
+    Family,
+    ShuffledQueue,
+    begin,
+    mortal,
+    processor,
+    traced,
+)
+from _random_flows import DONE, Fate, Node, carries, expected, halted, spec  # noqa: E402
 from _random_operator import Operator  # noqa: E402
 
-from stabilize import (  # noqa: E402
-    Orchestrator,
-    QueueProcessor,
-    SqliteQueue,
-    SqliteWorkflowStore,
-    StageExecution,
-    Task,
-    TaskExecution,
-    TaskRegistry,
-    TaskResult,
-    Workflow,
-)
-from stabilize.errors import TransientError  # noqa: E402
-from stabilize.models.stage import JoinType, SplitType  # noqa: E402
-from stabilize.queue.messages import SignalStage  # noqa: E402
+from stabilize import QueueProcessor, SqliteWorkflowStore, Workflow  # noqa: E402
 from stabilize.recovery import recover_on_startup  # noqa: E402
-from stabilize.resilience.config import HandlerConfig  # noqa: E402
-from stabilize.stages.builder import StageDefinitionBuilder, register_builder  # noqa: E402
-from stabilize.tasks.interface import RetryableTask  # noqa: E402
+from stabilize.stages.builder import register_builder  # noqa: E402
 
 LIMIT_S = float(os.environ.get("LIMIT_S", "15"))
 ENOUGH = 10
@@ -74,172 +70,7 @@ MUST_HAPPEN = {
     "restart": ["restarts on the way", "restarts after the end"],
 }
 ERRORS: list[str] = []
-HAPPENED: collections.Counter[str] = collections.Counter()
-FLOWS: dict[str, dict[str, Node]] = {}
-RUNS: dict[str, list[tuple[str, frozenset[str]]]] = collections.defaultdict(list)
-CALLS: collections.Counter[tuple[str, str, int]] = collections.Counter()
-
-
-class Died(BaseException):
-    pass
-
-
-class Body(RetryableTask):
-    def get_timeout(self) -> timedelta:
-        return timedelta(seconds=60)
-
-    def get_backoff_period(self, stage: StageExecution, duration: timedelta) -> timedelta:
-        return timedelta(milliseconds=1)
-
-    def execute(self, stage: StageExecution) -> TaskResult:
-        flow = stage.execution.id
-        node = FLOWS[flow][stage.ref_id]
-        lap = int(stage.context.get("lap") or 0)
-        CALLS[flow, node.ref, lap] += 1
-        called = CALLS[flow, node.ref, lap]
-        if node.body == "poll" and called % 3:
-            return TaskResult.running()
-        if node.body == "flaky" and called % 2:
-            raise TransientError("again", retry_after=0.001)
-        if node.body == "signal" and stage.context.get("_signal_name") != "go":
-            return TaskResult.suspend()
-        RUNS[flow].append((node.ref, frozenset(k[5:] for k in stage.context if k.startswith("from_"))))
-        if node.body == "fail":
-            return TaskResult.terminal("meant to fail")
-        if node.jump and lap < node.jump[1]:
-            return TaskResult.jump_to(node.jump[0], context={"lap": lap + 1})
-        outputs = {f"from_{node.ref}": 1, **({"lap": lap} if lap else {})}
-        if node.body == "continue":
-            return TaskResult.failed_continue("meant to go on", outputs=outputs)
-        return TaskResult.success(outputs=outputs)
-
-
-class Quiet(Task):
-    def execute(self, stage: StageExecution) -> TaskResult:
-        if stage.type == "child":
-            RUNS[stage.execution.id].append((stage.name, frozenset()))
-        return TaskResult.success()
-
-
-class Family(StageDefinitionBuilder):
-    @property
-    def type(self) -> str:
-        return "family"
-
-    def before_stages(self, stage: StageExecution, graph: Any) -> None:
-        self._add(stage, graph, "before")
-
-    def after_stages(self, stage: StageExecution, graph: Any) -> None:
-        self._add(stage, graph, "after")
-
-    def _add(self, stage: StageExecution, graph: Any, place: str) -> None:
-        for i in range(int(stage.context.get(place) or 0)):
-            child = StageExecution(ref_id=f"{stage.ref_id}<{place}{i}", type="child", name=f"{stage.ref_id}.{place}{i}")
-            child.tasks = [TaskExecution.create("quiet", "quiet", stage_start=True, stage_end=True)]
-            graph.append(child)
-
-
-def build(nodes: dict[str, Node]) -> list[StageExecution]:
-    stages = []
-    for node in nodes.values():
-        names = ["quiet", "body"] if node.body == "two" else ["body"]
-        context: dict[str, Any] = {"before": node.before, "after": node.after}
-        if node.disabled:
-            context["stageEnabled"] = {"type": "expression", "expression": "1 == 2"}
-        if node.group and node.claim == "on_complete":
-            context["deferredChoiceClaim"] = "on_complete"
-        stage = StageExecution(
-            ref_id=node.ref,
-            type="family",
-            name=node.ref,
-            requisite_stage_ref_ids=set(node.needs),
-            context=context,
-            join_type=JoinType[node.join],
-            join_threshold=node.threshold,
-            tasks=[
-                TaskExecution.create(name, name, stage_start=i == 0, stage_end=i == len(names) - 1)
-                for i, name in enumerate(names)
-            ],
-        )
-        if node.split:
-            stage.split_type = SplitType.OR
-            stage.split_conditions = {s: "1 == 1" if chosen else "1 == 2" for s, chosen in node.split.items()}
-        stage.mutex_key, stage.deferred_choice_group = node.mutex, node.group
-        if node.slot:
-            stage.concurrency_key, stage.concurrency_limit = node.slot
-        if node.milestone:
-            stage.milestone_ref_id, stage.milestone_status = node.milestone
-        stages.append(stage)
-    return stages
-
-
-class ShuffledQueue(SqliteQueue):
-    """Holds up to *width* claimed messages, as other workers would, and hands out one of them at random."""
-
-    rng = random.Random(0)
-    width = 1
-    slow = 0.0
-
-    def poll_one(self) -> Any:
-        self.held = getattr(self, "held", [])
-        if len(self.held) < self.width:
-            self.held += super().poll_many(self.width - len(self.held))
-        if not self.held:
-            return None
-        message = self.held.pop(self.rng.randrange(len(self.held)))
-        if self.rng.random() < self.slow:
-            time.sleep(1.5 * self.lock_duration.total_seconds())
-        HAPPENED["repeated deliveries"] += (message.attempts or 0) > 1
-        return message
-
-
-def mortal(store: Any, rng: random.Random, chance: float) -> None:
-    original = store.transaction
-
-    @contextmanager
-    def transaction(*args: Any, **kwargs: Any) -> Any:
-        if rng.random() < chance:
-            raise Died
-        with original(*args, **kwargs) as txn:
-            yield txn
-        if rng.random() < chance:
-            raise Died
-
-    store.transaction = transaction
-
-
-def processor(store: Any, queue: Any) -> QueueProcessor:
-    registry = TaskRegistry()
-    registry.register("body", Body)
-    registry.register("quiet", Quiet)
-    config = HandlerConfig(handler_retry_delay_seconds=0.01, max_stage_wait_retries=400)
-    made = QueueProcessor(queue, store=store, task_registry=registry, handler_config=config)
-    made.config.retry_delay = timedelta(milliseconds=5)
-    return made
-
-
-def begin(store: Any, queue: Any, nodes: dict[str, Node], label: str) -> str:
-    try:
-        workflow = Workflow.create(application="random", name=label, stages=build(nodes))
-    except ValueError:
-        for node in nodes.values():
-            node.milestone = None
-        workflow = Workflow.create(application="random", name=label, stages=build(nodes))
-    FLOWS[workflow.id] = nodes
-    store.store(workflow)
-    for stage in workflow.stages:
-        if nodes[stage.ref_id].body == "signal":
-            queue.push(
-                SignalStage(
-                    execution_type=workflow.type.value,
-                    execution_id=workflow.id,
-                    stage_id=stage.id,
-                    signal_name="go",
-                    persistent=True,
-                )
-            )
-    Orchestrator(queue, store=store).start(workflow)
-    return str(workflow.id)
+Result = tuple[str, int, list[str], "collections.Counter[str]", list[str]]
 
 
 def judge_canceled(workflow: Workflow) -> list[str]:
@@ -265,7 +96,7 @@ def judge(
     for ref, times in (restarted or {}).items():
         fates[ref].high += times * fates[ref].high
         for other in nodes.values():
-            if ref not in other.needs or not nodes[ref].split.get(other.ref, True):
+            if ref not in other.needs or not carries(nodes, fates, ref, other.ref):
                 fates[other.ref].sees -= {ref}
     wrong = []
     failed = any("TERMINAL" in f.status for f in fates.values())
@@ -315,7 +146,7 @@ def _winners(nodes: dict[str, Node], seen: dict[str, str], fates: dict[str, Fate
     alive = [
         n
         for n in members
-        if not n.disabled and any(nodes[u].split.get(n.ref, True) and not fates[u].pruned for u in n.needs or [])
+        if not n.disabled and any(carries(nodes, fates, u, n.ref) for u in n.needs)
     ] or [n for n in members if not n.disabled and not n.needs]
     won = [n.ref for n in members if seen[n.ref] in DONE - {"SKIPPED"}]
     gated = any(n.milestone for n in members)
@@ -324,7 +155,9 @@ def _winners(nodes: dict[str, Node], seen: dict[str, str], fates: dict[str, Fate
     return []
 
 
-def alone(mode: str, seed: int, extra: int = 0) -> list[str]:
+def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[list[str], list[str]]:
+    """The differences of one workflow, and the messages it handled."""
+    trace: list[str] = []
     nodes = spec(seed, loops=mode == "loop" or (mode in ("crash", "stale") and seed % 3 == 0))
     if mode == "restart":
         for node in nodes.values():
@@ -346,6 +179,7 @@ def alone(mode: str, seed: int, extra: int = 0) -> list[str]:
         flow = begin(store, queue, nodes, f"{mode}-{seed}")
         chance = 0.03 if mode == "crash" else 0.0
         mortal(store, rng, chance)
+        traced(engine, store, flow, trace.append, deep)
         operator = Operator(mode, rng, flow)
         ends = time.monotonic() + LIMIT_S
         quiet = 0
@@ -360,6 +194,8 @@ def alone(mode: str, seed: int, extra: int = 0) -> list[str]:
                 store, queue, engine = opened(False)
                 recover_on_startup(store, queue)
                 mortal(store, rng, chance)
+                trace.append("-- the process started again")
+                traced(engine, store, flow, trace.append, deep)
                 continue
             except Exception as error:
                 ERRORS.append(f"{type(error).__name__}: {error}")
@@ -380,10 +216,36 @@ def alone(mode: str, seed: int, extra: int = 0) -> list[str]:
             wrong.append(f"{left} messages left in the queue")
         queue.close()
         store.close()
-        return wrong
+        return wrong, trace
 
 
-def together(seeds: list[int]) -> list[tuple[str, int, list[str], collections.Counter[str]]]:
+class Tally(logging.Handler):
+    """Counts the warnings and errors the engine logs, by their text without the values."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.count: collections.Counter[str] = collections.Counter()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        kind = record.exc_info[0].__name__ if record.exc_info and record.exc_info[0] else ""
+        self.count[f"{record.levelname} {record.name}: {str(record.msg)[:120]} {kind}"] += 1
+
+
+def settle(store: Any, flows: list[str]) -> None:
+    """Wait until every workflow has completed, or until none of them has moved for LIMIT_S seconds."""
+    waiting, seen, moved = set(flows), {}, time.monotonic()
+    while waiting and time.monotonic() - moved < LIMIT_S:
+        time.sleep(0.5)
+        for flow in list(waiting):
+            workflow = store.retrieve(flow)
+            state = ([(s.id, s.status, s.version) for s in workflow.stages], len(RUNS[flow]))
+            if seen.get(flow) != state:
+                seen[flow], moved = state, time.monotonic()
+            if workflow.status.is_complete:
+                waiting.discard(flow)
+
+
+def together(seeds: list[int]) -> list[Result]:
     from _backends import dedicated_dsn
 
     from stabilize import PostgresQueue, PostgresWorkflowStore
@@ -395,25 +257,28 @@ def together(seeds: list[int]) -> list[tuple[str, int, list[str], collections.Co
     queues = [PostgresQueue(dsn, table_name="queue_messages") for _ in range(3)]
     engines = [processor(store, queue) for queue in queues]
     found = []
+    tally = Tally()
+    logging.disable(logging.INFO)
+    logging.getLogger().handlers[:] = [tally]
+    begun = time.monotonic()
     try:
         for engine in engines:
             engine.start()
         for start in range(0, len(seeds), 25):
             batch = seeds[start : start + 25]
             flows = {s: begin(store, queues[0], spec(s, loops=s % 4 == 0), f"threads-{s}") for s in batch}
-            ends = time.monotonic() + 3 * LIMIT_S
-            waiting = set(batch)
-            while waiting and time.monotonic() < ends:
-                waiting = {s for s in waiting if not store.retrieve(flows[s]).status.is_complete}
-                time.sleep(0.05)
-            time.sleep(0.5)
+            settle(store, list(flows.values()))
             for s in batch:
                 wrong = judge(store.retrieve(flows[s]), FLOWS[flows[s]], exact=True)
                 if wrong:
-                    found.append(("threads", s, wrong, collections.Counter()))
+                    found.append(("threads", s, wrong, collections.Counter(), []))
             if len(found) >= ENOUGH:
                 break
+        print(f"  threads: {start + len(batch)} workflows in {time.monotonic() - begun:.0f} s")
+        if found:
+            print(f"  threads: {queues[0].size()} messages queued; the engine logged {tally.count.most_common(8)}")
     finally:
+        logging.disable(logging.CRITICAL)
         for engine in engines:
             engine.stop()
         for queue in queues:
@@ -422,14 +287,26 @@ def together(seeds: list[int]) -> list[tuple[str, int, list[str], collections.Co
     return found
 
 
-def _one(job: tuple[str, int]) -> tuple[str, int, list[str], collections.Counter[str]]:
+def _one(job: tuple[str, int]) -> Result:
     mode, seed = job
     HAPPENED.clear()
     try:
-        wrong = alone(mode, seed)
+        wrong, trace = alone(mode, seed)
     except Exception as error:
-        wrong = [f"probe error {type(error).__name__}: {error}"]
-    return mode, seed, wrong, HAPPENED.copy()
+        wrong, trace = [f"probe error {type(error).__name__}: {error}"], []
+    return mode, seed, wrong, HAPPENED.copy(), trace if wrong else []
+
+
+def again(mode: str, seed: int, times: int) -> None:
+    """Run one workflow until it differs, and print what each message of that run changed."""
+    for node in spec(seed, loops=mode == "loop" or (mode in ("crash", "stale") and seed % 3 == 0)).values():
+        print(node)
+    for attempt in range(1, times + 1):
+        wrong, trace = alone(mode, seed, deep=True)
+        if wrong or attempt == times:
+            print("\n".join(trace))
+            print(f"run {attempt} of {times}: {wrong or 'as expected'}")
+            return
 
 
 def features(seeds: list[int], loops: bool) -> str:
@@ -446,18 +323,15 @@ def features(seeds: list[int], loops: bool) -> str:
 
 def main() -> int:
     register_builder(Family())
-    if len(sys.argv) == 3:
-        mode, seed = sys.argv[1], int(sys.argv[2])
-        for node in spec(seed, loops=mode == "loop" or (mode in ("crash", "stale") and seed % 3 == 0)).values():
-            print(node)
-        print(alone(mode, seed) or "as expected")
+    if len(sys.argv) > 2:
+        again(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 1)
         print(dict(HAPPENED))
         print(f"{len(ERRORS)} handler errors: {collections.Counter(ERRORS).most_common(3)}")
         return 0
     amount, first = int(os.environ.get("FLOWS", "150")), int(os.environ.get("FIRST", "1"))
     modes = os.environ.get("MODES", "order loop pause cancel restart crash stale threads").split()
     seeds = list(range(first, first + amount))
-    control = alone("order", first, extra=1)
+    control, _trace = alone("order", first, extra=1)
     print(f"[PASS] CONTROL refuted: {control[0]}" if control else "[FAIL] CONTROL the comparison sees nothing")
     print(f"  order: {features(seeds, False)}\n  loop: {features(seeds, True)}")
     bad = 0 if control else 1
@@ -474,7 +348,7 @@ def main() -> int:
                     pool.terminate()
                     break
     if "threads" in modes and os.environ.get("STABILIZE_PROBE_DSN"):
-        results += [("threads", 0, [], collections.Counter()), *together(seeds)]
+        results += [("threads", 0, [], collections.Counter(), []), *together(seeds)]
     for mode in modes:
         ran = [r for r in results if r[0] == mode]
         wrong = [r for r in ran if r[2]]
@@ -488,8 +362,11 @@ def main() -> int:
         verdict = "[FAIL]" if wrong or idle else "[PASS]"
         checked = amount if mode == "threads" else len(ran)
         print(f"{verdict} {mode} {len(wrong)} of {checked} workflows differ; {dict(happened)}")
-        for _mode, seed, differences, _happened in sorted(wrong, key=lambda r: r[1])[:25]:
+        wrong.sort(key=lambda r: r[1])
+        for _mode, seed, differences, _happened, _trace in wrong[:25]:
             print(f"    seed {seed}: {'; '.join(differences[:4])}")
+        for _mode, seed, _differences, _happened, trace in wrong[: 0 if mode == "threads" else 2]:
+            print("\n        ".join([f"    seed {seed} handled:", *trace[-150:]]))
     return 1 if bad else 0
 
 

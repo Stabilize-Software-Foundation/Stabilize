@@ -165,6 +165,9 @@ is pruned too, rather than firing on a path no token reached.
    If you were relying on that, the branch you want should be selected by the
    split's condition rather than reached around it.
 
+The conditions of a split are not evaluated when the splitting stage is itself skipped, by
+``stageEnabled`` or because its milestone has passed. All stages behind it then start.
+
 ``stageEnabled`` is deliberately **not** a prune. A stage disabled that way still
 lets its successor run, so a skipped optional step in a linear pipeline behaves
 as it always has. Use ``split_type=SplitType.OR`` with ``split_conditions`` when
