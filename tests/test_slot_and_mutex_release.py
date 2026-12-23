@@ -99,9 +99,10 @@ def test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start(
 
 
 def test_recovery_ends_a_workflow_whose_waiting_instance_can_never_start(file_repository: Any, file_queue: Any) -> None:
+    register_builder(LockedChild())
     engine = Engine(file_repository, file_queue, {})
     plan = stage("plan", "mark")
-    built = MultiInstanceBuilder.create_dynamic(plan, "work", initial_count=1, max_concurrency=1)
+    built = MultiInstanceBuilder.create_dynamic(plan, "locked_child", initial_count=1, max_concurrency=1)
     waits, join = built
     waits.tasks = tasks(["mark"])
     wf = Workflow.create(application="repro", name="repro", stages=[plan, waits, join, stage("beside", "mark")])

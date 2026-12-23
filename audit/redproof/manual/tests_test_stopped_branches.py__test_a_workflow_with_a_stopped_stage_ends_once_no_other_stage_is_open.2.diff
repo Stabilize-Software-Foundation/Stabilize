@@ -16,7 +16,7 @@ test-id: tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_en
          return load_workflow(conn, execution_id, tenant)
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -218,7 +218,7 @@
+@@ -233,7 +233,7 @@
              self._fire_again(due, message)
              return None
  

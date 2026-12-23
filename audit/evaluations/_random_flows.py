@@ -199,7 +199,26 @@ def _region(nodes: dict[str, Node]) -> tuple[set[str], set[str], int]:
 
 
 def expected(nodes: dict[str, Node], seen: dict[str, str]) -> dict[str, Fate]:
-    """What each stage must come to; *seen* holds the observed statuses that decide an open choice."""
+    """What each stage must come to; *seen* holds the observed statuses that decide an open choice.
+
+    A merge can fire once, and be canceled before it fires again. What is behind it may then have started.
+    """
+    fates = _looped(nodes, seen)
+    again = {n.ref for n in nodes.values() if n.region and n.join == "MULTI_MERGE" and seen.get(n.ref) == "CANCELED"}
+    if again:
+        fired = _looped(nodes, {ref: status for ref, status in seen.items() if ref not in again})
+        for ref in nodes.keys() - again:
+            fates[ref] = _either(fates[ref], fired[ref])
+    return fates
+
+
+def _either(one: Fate, other: Fate) -> Fate:
+    sees = one.sees & other.sees if one.high and other.high else (one if one.high else other).sees
+    return Fate(one.status | other.status, min(one.low, other.low), max(one.high, other.high), one.pruned, sees)
+
+
+def _looped(nodes: dict[str, Node], seen: dict[str, str]) -> dict[str, Fate]:
+    """What each stage comes to with the passes of a loop."""
     fates = _one_pass(nodes, seen)
     region, behind, times = _region(nodes)
     if not times:
@@ -211,7 +230,8 @@ def expected(nodes: dict[str, Node], seen: dict[str, str]) -> dict[str, Fate]:
         fate = fates[ref]
         fate.low = min(one[ref].low for one in passes)
         fate.high = max(one[ref].high for one in passes)
-        fate.sees = frozenset.intersection(*(one[ref].sees for one in passes if one[ref].high) or (fate.sees,))
+        run = [one[ref].sees for one in passes if one[ref].high]
+        fate.sees = frozenset.intersection(*run) if run else fate.sees
         if fate.high and ref in region and not loose:
             fate.low, fate.high = fate.low * (times + 1), fate.high * (times + 1)
         elif fate.high:

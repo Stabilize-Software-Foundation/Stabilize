@@ -2,12 +2,11 @@ test-id: tests/test_failed_choices.py::test_a_canceled_workflow_with_an_undecide
 test-id: tests/test_failed_choices.py::test_a_canceled_workflow_with_an_undecided_choice_ends_canceled[postgres]
 --- a/src/stabilize/handlers/deferred_choice.py
 +++ b/src/stabilize/handlers/deferred_choice.py
-@@ -71,7 +71,7 @@
+@@ -129,6 +129,6 @@
      if status in CONTINUABLE_STATUSES:
          txn.acquire_claim(execution.id, key, stage.id)
-         return Settlement("winner", [m for m in members if m.id != stage.id and not m.status.is_complete])
+         return Settlement("winner", [m for m in others if not m.status.is_complete])
 -    if status == WorkflowStatus.CANCELED and (execution.is_canceled or execution.status.is_complete):
 +    if status == WorkflowStatus.CANCELED and execution.status.is_complete:
          return Settlement("canceled")
-     settled = txn.count_claims(execution.id, f"{key}:")
-     return Settlement("last_failed" if settled >= len(members) else "failed_loser")
+     return Settlement("last_failed" if all(m.status.is_complete for m in others) else "failed_loser")

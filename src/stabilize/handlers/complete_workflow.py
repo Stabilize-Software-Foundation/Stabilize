@@ -14,6 +14,8 @@ from stabilize.dag.concurrency import waits_for_slot
 from stabilize.dag.milestone import held_by
 from stabilize.dag.startable import IN_PROGRESS, by_ref_id, can_go_on, fires_again
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.deferred_choice import fail_member, lost_choices
+from stabilize.models.failure import stage_error
 from stabilize.models.status import CONTINUABLE_STATUSES, WorkflowStatus
 from stabilize.queue.messages import (
     CancelStage,
@@ -93,6 +95,10 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                 logger.info("Execution %s is PAUSED; completion waits for unpause", execution.id)
                 return
 
+            lost = [] if execution.is_canceled else lost_choices(execution.top_level_stages())
+            for stage in lost:
+                fail_member(stage)
+
             # Determine final status
             status = self._determine_final_status(execution, message)
             if status is None:
@@ -109,7 +115,7 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
 
             never_started: list[StageExecution] = []
             if status == WorkflowStatus.CANCELED and execution.is_canceled:
-                never_started = [s for s in execution.top_level_stages() if s.status == WorkflowStatus.NOT_STARTED]
+                never_started = [s for s in execution.stages if s.status == WorkflowStatus.NOT_STARTED]
 
             # Save pipeline_config_id before cleanup
             pipeline_config_id = execution.pipeline_config_id
@@ -123,6 +129,9 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                     self.set_stage_status(stage, WorkflowStatus.CANCELED)
                     stage.end_time = end_time
                     txn.store_stage(stage)
+                for stage in lost:
+                    txn.store_stage(stage)
+                    self._record_lost_choice(stage)
 
                 # Message deduplication
                 if message.message_id:
@@ -168,6 +177,12 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             execution.cleanup()
 
         self.with_execution(message, on_execution, self.repository.retrieve_to_complete)
+
+    def _record_lost_choice(self, stage: StageExecution) -> None:
+        logger.info("Deferred choice %s failed with its member %s", stage.deferred_choice_group, stage.name)
+        if self.event_recorder:
+            error = stage_error(stage.context) or "Unknown error"
+            self.event_recorder.record_stage_failed(stage, error=error, source_handler="CompleteWorkflowHandler")
 
     def _clear_circuits(self, execution: Workflow) -> None:
         """Drop the circuit breakers of a completed workflow, stored ones included.

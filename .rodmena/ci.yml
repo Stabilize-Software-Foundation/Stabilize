@@ -142,7 +142,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=2500 FIRST=510001 MODES=pause .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=2500 FIRST=750001 MODES=pause .venv/bin/python audit/evaluations/probe_random_flows.py
 
   stop:
     name: "Debug stop"
@@ -153,10 +153,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=520001 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4500 FIRST=523001 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
 
   restart:
-    name: "Debug restart"
+    name: "Debug failed choices"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 30
     steps:
@@ -164,7 +164,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=327001 MODES=restart .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=2500 FIRST=800001 WITH='on_complete fail' MODES=order .venv/bin/python audit/evaluations/probe_random_flows.py
 
   crash:
     name: "Debug crash"
@@ -208,7 +208,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=440001 MODES='order cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=3000 FIRST=441001 MODES='order cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
 
   threads:
     name: "Debug threads"
@@ -242,7 +242,7 @@ jobs:
           FLOWS=4500 FIRST=610001 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
 
   stop-b:
-    name: "Debug stop b"
+    name: "Debug choices with a disabled member"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 30
     steps:
@@ -250,7 +250,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4500 FIRST=620001 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=2500 FIRST=820001 WITH='on_complete disabled' MODES='stop grow' .venv/bin/python audit/evaluations/probe_random_flows.py
 
   restart-b:
     name: "Debug restart b"

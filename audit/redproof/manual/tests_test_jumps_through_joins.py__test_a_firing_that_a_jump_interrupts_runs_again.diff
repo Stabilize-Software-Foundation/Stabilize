@@ -2,7 +2,7 @@ test-id: tests/test_jumps_through_joins.py::test_a_firing_that_a_jump_interrupts
 test-id: tests/test_jumps_through_joins.py::test_a_firing_that_a_jump_interrupts_runs_again[postgres]
 --- a/src/stabilize/handlers/jump_to_stage/reset.py
 +++ b/src/stabilize/handlers/jump_to_stage/reset.py
-@@ -118,7 +118,6 @@
+@@ -119,7 +119,6 @@
      """
      outside = stage.requisite_stage_ref_ids - scope
      pruned = [ref for ref in stage.context.get(PRUNED_FROM) or () if ref in outside]

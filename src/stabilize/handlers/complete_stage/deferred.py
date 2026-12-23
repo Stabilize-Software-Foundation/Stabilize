@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.readiness import PRUNED
-from stabilize.handlers.deferred_choice import settle
+from stabilize.handlers.deferred_choice import DEFERRED_CHOICE_FAILED, settle
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import SkipStage
 
@@ -15,8 +15,6 @@ if TYPE_CHECKING:
     from stabilize.queue.messages import CompleteStage
 
 logger = logging.getLogger("stabilize.handlers.complete_stage.handler")
-
-DEFERRED_CHOICE_FAILED = "_deferred_choice_failed"
 
 
 class CompleteStageDeferredMixin:
@@ -36,7 +34,7 @@ class CompleteStageDeferredMixin:
                 return
             fresh.execution = execution
             with handler.repository.transaction(handler.queue) as txn:
-                decision = settle(txn, fresh, status, execution)
+                decision = settle(txn, handler.repository, fresh, status, execution)
                 now = handler.current_time_millis()
                 if decision.outcome == "winner":
                     handler.set_stage_status(fresh, status)

@@ -2,7 +2,7 @@ test-id: tests/test_slot_and_mutex_release.py::test_recovery_ends_a_workflow_who
 test-id: tests/test_slot_and_mutex_release.py::test_recovery_ends_a_workflow_whose_waiting_instance_can_never_start[postgres]
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -229,7 +229,7 @@
+@@ -244,7 +244,7 @@
  
          active = [s for s in stages if s.status in IN_PROGRESS]
          held = held_by({s.ref_id for s in stages if s.status.is_halt}, stages)

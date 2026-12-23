@@ -1,4 +1,4 @@
+tests/test_lost_choices.py
 tests/test_slot_and_mutex_release.py
 tests/test_failed_choices.py
 tests/test_stopped_branches.py
-tests/test_held_deliveries.py

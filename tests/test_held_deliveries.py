@@ -328,9 +328,7 @@ def test_a_stage_starts_beside_a_shell_command_that_is_being_retried(
             ready.touch()
             return TaskResult.success()
 
-    engine = Engine(
-        file_repository, file_queue, {"shell": ShellTask(), "after": AfterAnAttempt(), "opens": Opens()}
-    )
+    engine = Engine(file_repository, file_queue, {"shell": ShellTask(), "after": AfterAnAttempt(), "opens": Opens()})
     command = {"command": f"test -e {ready}", "restart_on_failure": True}
     first = stage("first", "opens", {"command", "quick"}, join_type=JoinType.DISCRIMINATOR)
     wf = engine.run([stage("command", "shell", context=command), stage("quick", "after"), first], timeout=20, idle=15)

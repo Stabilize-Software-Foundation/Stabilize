@@ -13,7 +13,8 @@ from stabilize.dag.readiness import PRUNED
 from stabilize.dag.startable import JUMP_BYPASS
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.cancel_hooks import run_cancel_hooks
-from stabilize.handlers.deferred_choice import record_settle_row
+from stabilize.handlers.deferred_choice import failure_left_by, record_settle_row, settles_on_complete
+from stabilize.models.failure import stage_error
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import (
     CompleteWorkflow,
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
     from stabilize.models.task import TaskExecution
     from stabilize.persistence.store import WorkflowStore
+    from stabilize.persistence.store.transaction import StoreTransaction
     from stabilize.queue import Queue
     from stabilize.resilience.config import HandlerConfig
     from stabilize.tasks.registry import TaskRegistry
@@ -129,6 +131,8 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
             # Atomic: store stage + push all downstream/parent messages together
             live_children = [s for s in stage.synthetic_stages() if not s.status.is_complete] if message.pruned else []
             with self.repository.transaction(self.queue) as txn:
+                if settles_on_complete(stage) and not execution.is_canceled:
+                    self._fail_choice_in(txn, stage, message)
                 txn.store_stage(stage)
                 record_settle_row(txn, execution.id, stage)
                 for child in live_children:
@@ -188,3 +192,19 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
                     )
 
         self.with_stage(message, on_stage)
+
+    def _fail_choice_in(self, txn: StoreTransaction, stage: StageExecution, message: SkipStage) -> None:
+        """Fail the choice of *stage*, inside *txn*, when a member failed before and no member can win any more."""
+        failed = failure_left_by(txn, self.repository, message.execution_id, stage)
+        if failed is None:
+            return
+        logger.info("Deferred choice %s failed with its member %s", failed.deferred_choice_group, failed.name)
+        txn.store_stage(failed)
+        txn.push_message(CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id))
+        if self.event_recorder:
+            self.set_event_context(message.execution_id)
+            self.event_recorder.record_stage_failed(
+                failed,
+                error=stage_error(failed.context) or "Unknown error",
+                source_handler="SkipStageHandler",
+            )

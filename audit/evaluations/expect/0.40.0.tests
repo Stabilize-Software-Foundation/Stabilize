@@ -112,6 +112,14 @@ tests/test_late_upstreams.py::test_a_parent_waits_for_the_outstanding_firing_of_
 tests/test_late_upstreams.py::test_a_split_may_leave_out_its_own_edge_into_a_join[sqlite-DISCRIMINATOR]|RUNNING first=RUNNING other=NOT_STARTED
 tests/test_late_upstreams.py::test_a_workflow_does_not_complete_before_an_outstanding_firing[sqlite-False]|SUCCEEDED quick=SUCCEEDED late=SUCCEEDED join=SUCCEEDED ran=[]
 tests/test_late_upstreams.py::test_stages_appended_to_a_graph_follow_one_another|Cannot connect stages with different parents
+tests/test_lost_choices.py::test_a_canceled_workflow_leaves_no_child_of_an_armed_merge_unstarted[sqlite]|'before': <WorkflowStatus.NOT_STARTED
+tests/test_lost_choices.py::test_a_member_that_fails_after_a_jump_passed_the_other_fails_the_choice[sqlite]|SUCCEEDED one=SKIPPED source=SUCCEEDED two=SKIPPED
+tests/test_lost_choices.py::test_a_member_that_is_canceled_after_the_failures_fails_the_choice[sqlite]|CANCELED one=SKIPPED two=CANCELED
+tests/test_lost_choices.py::test_a_member_that_waits_behind_a_stopped_branch_does_not_save_the_choice[sqlite]|SUCCEEDED one=SKIPPED slow=STOPPED two=NOT_STARTED
+tests/test_lost_choices.py::test_a_member_that_wins_in_the_next_pass_no_longer_counts_as_failed[sqlite]|assert '_deferred_choice_failed' not in
+tests/test_lost_choices.py::test_a_skip_that_comes_after_the_failures_fails_the_choice[sqlite-a split]|SUCCEEDED build=SUCCEEDED one=SKIPPED slow=SUCCEEDED
+tests/test_lost_choices.py::test_a_skip_that_comes_after_the_failures_fails_the_choice[sqlite-its own condition]|SUCCEEDED build=SUCCEEDED one=SKIPPED slow=SUCCEEDED
+tests/test_lost_choices.py::test_a_skip_waits_for_a_member_that_is_settling[sqlite]|the skip did not wait
 tests/test_model_calls.py::test_a_client_used_by_another_task_reports_a_refused_request_as_permanent|a 400 counts as transient
 tests/test_model_calls.py::test_a_rate_limited_call_is_made_again_after_the_named_time[sqlite]|one 429 ended the workflow
 tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[mapping]|assert 'string' == 'object'
@@ -143,7 +151,7 @@ tests/test_shell_placeholders.py::test_text_beside_shell_arithmetic_is_kept[here
 tests/test_shell_placeholders.py::test_text_that_is_not_a_placeholder_is_left_alone[escaped_brace]|AssertionError
 tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-fails]|live=NOT_STARTED
 tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-runs]|live=NOT_STARTED
-tests/test_slot_and_mutex_release.py::test_a_merge_that_waits_for_its_next_firing_holds_no_mutex[sqlite-merge]|RUNNING a=SUCCEEDED b=NOT_STARTED merge=NOT_STARTED
+tests/test_slot_and_mutex_release.py::test_a_merge_that_waits_for_its_next_firing_holds_no_mutex[sqlite-merge]|RUNNING merge=NOT_STARTED a=SUCCEEDED b=NOT_STARTED
 tests/test_slot_and_mutex_release.py::test_recovery_ends_a_workflow_whose_waiting_instance_can_never_start[sqlite]|RUNNING plan=CANCELED
 tests/test_sqlite_maintenance.py::test_a_file_of_an_older_release_is_told_how_to_upgrade|Regex pattern did not match
 tests/test_sqlite_maintenance.py::test_events_are_purged_after_the_workflows_of_their_tenant_are_gone[postgres]|No tenant has rows; nothing to do
@@ -162,7 +170,7 @@ tests/test_stage_start_conflicts.py::test_a_join_survives_two_upstreams_finishin
 tests/test_stage_start_conflicts.py::test_a_second_start_message_leaves_a_live_claim_to_its_owner[sqlite]|a stage whose claim is live was planned again
 tests/test_stage_start_conflicts.py::test_a_start_stage_survives_a_concurrent_write[sqlite-after_claim]|RUNNING a=SUCCEEDED b=RUNNING
 tests/test_stopped_branches.py::test_a_canceled_workflow_with_a_stopped_stage_and_an_outstanding_firing_ends_canceled[sqlite]|SUCCEEDED merge=SUCCEEDED a=STOPPED
-tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-N_OF_M]|RUNNING a=STOPPED b=NOT_STARTED loser=SKIPPED join=NOT_STARTED
+tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-N_OF_M]|RUNNING loser=SKIPPED join=NOT_STARTED a=STOPPED b=NOT_STARTED
 tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-AND-1]|RUNNING b0=NOT_STARTED a=CANCELED c=SUCCEEDED join=NOT_STARTED
 tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-AND-1]|RUNNING b0=NOT_STARTED a=TERMINAL c=SUCCEEDED join=NOT_STARTED
 tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-OR-1]|RUNNING b0=NOT_STARTED a=STOPPED c=SUCCEEDED join=NOT_STARTED

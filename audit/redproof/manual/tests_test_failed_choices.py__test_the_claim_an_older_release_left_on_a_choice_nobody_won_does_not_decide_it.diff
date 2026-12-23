@@ -2,8 +2,8 @@ test-id: tests/test_failed_choices.py::test_the_claim_an_older_release_left_on_a
 test-id: tests/test_failed_choices.py::test_the_claim_an_older_release_left_on_a_choice_nobody_won_does_not_decide_it[postgres]
 --- a/src/stabilize/handlers/deferred_choice.py
 +++ b/src/stabilize/handlers/deferred_choice.py
-@@ -61,7 +61,7 @@
-     members = group_members(execution, stage)
+@@ -119,7 +119,7 @@
+     others = other_members(repository, execution.id, stage)
      txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
      owner = txn.claim_owner(execution.id, key)
 -    if owner == FAILED_OWNER:

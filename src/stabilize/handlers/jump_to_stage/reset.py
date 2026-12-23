@@ -32,6 +32,7 @@ STAGE_RESET_KEYS: tuple[str, ...] = (
     "_gate_checked",
     "_on_failure_planned",
     "_concurrency_waiting_since",
+    "_deferred_choice_failed",
     "_jump_bypass",
     LAST_OUTPUTS,
     PLANNING_FAILED,

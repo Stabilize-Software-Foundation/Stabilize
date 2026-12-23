@@ -320,8 +320,10 @@ give it. This group therefore decides on completion.
   are pruned (a running task is cancelled and its ``on_cancel`` hook runs). Use it for a
   timer against a signal wait: the timer only wins if it fires before the signal arrives.
   A member that fails while a sibling is still live is pruned, marked
-  ``_deferred_choice_failed`` and keeps its ``exception``. When every member has failed,
-  the group fails once. A member that is running when the workflow is canceled ends CANCELED.
+  ``_deferred_choice_failed`` and keeps its ``exception``. When no other member can win any more,
+  because it failed, was skipped or canceled, or waits behind a halted stage, the group fails: the
+  member that failed last ends TERMINAL. If all members are skipped, nothing has failed and the
+  workflow goes on. A member that is running when the workflow is canceled ends CANCELED.
 
 All members of a group must name the same mode. ``Workflow.create`` refuses a mix. A member that
 was skipped, for example by ``stageEnabled``, has not decided the choice and leaves it open for the

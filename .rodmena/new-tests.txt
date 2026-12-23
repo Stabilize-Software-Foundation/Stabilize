@@ -16,6 +16,7 @@ tests/test_instances_of_waiting_parents.py
 tests/test_joins_choices_milestones.py
 tests/test_jumps_through_joins.py
 tests/test_late_upstreams.py
+tests/test_lost_choices.py
 tests/test_model_calls.py
 tests/test_monitor_command.py
 tests/test_nested_loops.py

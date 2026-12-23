@@ -21,8 +21,9 @@ them on the engine and compares.
   CONTROL  a model that expects one more run of the first stage is refuted by one of the first 20
 
 FLOWS is the number of workflows of each mode (default 150), JOBS the number of processes, FIRST the first
-seed and MODES the modes to run. A mode stops once 10 of its workflows differ. A failure prints its mode and
-seed, and the messages of two failures. `probe_random_flows.py MODE SEED TIMES` runs that workflow alone until
+seed and MODES the modes to run. WITH names features, as the counts in the output do, and passes over the
+workflows without them. A mode stops once 10 of its workflows differ. A failure prints its mode and seed, and
+the messages of two failures. `probe_random_flows.py MODE SEED TIMES` runs that workflow alone until
 it differs, at most TIMES times, and prints what each message changed.
 
     PYTHON=.venv/bin/python python audit/evaluations/probe_random_flows.py
@@ -344,14 +345,25 @@ def again(mode: str, seed: int, times: int) -> None:
             return
 
 
-def features(mode: str, seeds: list[int]) -> str:
+def features(mode: str, seed: int) -> set[str]:
+    nodes = drawn(mode, seed).values()
+    names = {n.join for n in nodes} | {n.body for n in nodes} | {n.claim for n in nodes if n.group}
+    return names | {name for name in FEATURES if any(getattr(n, name) for n in nodes)}
+
+
+def chosen(mode: str, first: int, amount: int, wanted: set[str]) -> list[int]:
+    """The first *amount* seeds from *first* on whose workflow has every wanted feature, and how often each occurs."""
     count: collections.Counter[str] = collections.Counter()
-    for seed in seeds:
-        nodes = drawn(mode, seed)
-        names = {n.join for n in nodes.values()} | {n.body for n in nodes.values()}
-        names |= {name for name in FEATURES if any(getattr(n, name) for n in nodes.values())}
-        count.update(names)
-    return " ".join(f"{name}={count[name]}" for name in sorted(count))
+    seeds: list[int] = []
+    for seed in range(first, first + amount * (1000 if wanted else 1)):
+        names = features(mode, seed)
+        if wanted <= names:
+            seeds.append(seed)
+            count.update(names)
+        if len(seeds) == amount:
+            break
+    print(f"  {mode}: seeds {seeds[:1]} to {seeds[-1:]}, " + " ".join(f"{n}={count[n]}" for n in sorted(count)))
+    return seeds
 
 
 def main() -> int:
@@ -363,12 +375,10 @@ def main() -> int:
         return 0
     amount, first = int(os.environ.get("FLOWS", "150")), int(os.environ.get("FIRST", "1"))
     modes = os.environ.get("MODES", "order loop pause cancel stop grow restart crash stale threads").split()
-    seeds = list(range(first, first + amount))
     refuted = (alone("order", seed, extra=1)[0] for seed in range(first, first + 20))
     control = next((differences for differences in refuted if differences), [])
     print(f"[PASS] CONTROL refuted: {control[0]}" if control else "[FAIL] CONTROL the comparison sees nothing")
-    for mode in ("order", "loop", "stop", "grow"):
-        print(f"  {mode}: {features(mode, seeds)}")
+    seeds = {mode: chosen(mode, first, amount, set(os.environ.get("WITH", "").split())) for mode in modes}
     bad = 0 if control else 1
     results = []
     for mode in modes:
@@ -376,14 +386,14 @@ def main() -> int:
             continue
         with multiprocessing.Pool(int(os.environ.get("JOBS", "4")), register) as pool:
             differ = 0
-            for result in pool.imap_unordered(_one, [(mode, seed) for seed in seeds]):
+            for result in pool.imap_unordered(_one, [(mode, seed) for seed in seeds[mode]]):
                 results.append(result)
                 differ += bool(result[2])
                 if differ >= ENOUGH:
                     pool.terminate()
                     break
     if "threads" in modes and os.environ.get("STABILIZE_PROBE_DSN"):
-        results += [("threads", 0, [], collections.Counter(), []), *together(seeds)]
+        results += [("threads", 0, [], collections.Counter(), []), *together(seeds["threads"])]
     for mode in modes:
         ran = [r for r in results if r[0] == mode]
         wrong = [r for r in ran if r[2]]
@@ -392,10 +402,10 @@ def main() -> int:
             print(f"[SKIP] {mode}: needs STABILIZE_PROBE_DSN")
             continue
         happened: collections.Counter[str] = sum((r[3] for r in ran), collections.Counter())
-        idle = [w for w in MUST_HAPPEN.get(mode, []) if not happened[w]]
+        idle = [w for w in MUST_HAPPEN.get(mode, []) if not happened[w]] + ([] if seeds[mode] else ["workflows"])
         bad += len(idle)
         verdict = "[FAIL]" if wrong or idle else "[PASS]"
-        checked = amount if mode == "threads" else len(ran)
+        checked = len(seeds[mode]) if mode == "threads" else len(ran)
         print(f"{verdict} {mode} {len(wrong)} of {checked} workflows differ; {dict(happened)}")
         wrong.sort(key=lambda r: r[1])
         for _mode, seed, differences, _happened, _trace in wrong[:25]:

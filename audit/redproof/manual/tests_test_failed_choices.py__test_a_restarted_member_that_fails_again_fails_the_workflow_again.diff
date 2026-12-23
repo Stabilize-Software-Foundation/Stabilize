@@ -2,20 +2,19 @@ test-id: tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_
 test-id: tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[postgres]
 --- a/src/stabilize/handlers/deferred_choice.py
 +++ b/src/stabilize/handlers/deferred_choice.py
-@@ -73,5 +73,7 @@
-         return Settlement("winner", [m for m in members if m.id != stage.id and not m.status.is_complete])
+@@ -131,4 +131,7 @@
+         return Settlement("winner", [m for m in others if not m.status.is_complete])
      if status == WorkflowStatus.CANCELED and (execution.is_canceled or execution.status.is_complete):
          return Settlement("canceled")
--    settled = txn.count_claims(execution.id, f"{key}:")
--    return Settlement("last_failed" if settled >= len(members) else "failed_loser")
-+    if txn.count_claims(execution.id, f"{key}:") < len(members):
+-    return Settlement("last_failed" if all(m.status.is_complete for m in others) else "failed_loser")
++    if not all(m.status.is_complete for m in others):
 +        return Settlement("failed_loser")
 +    txn.acquire_claim(execution.id, key, FAILED_OWNER)
 +    return Settlement("last_failed")
 --- a/src/stabilize/handlers/deferred_choice.py
 +++ b/src/stabilize/handlers/deferred_choice.py
-@@ -61,7 +61,7 @@
-     members = group_members(execution, stage)
+@@ -119,7 +119,7 @@
+     others = other_members(repository, execution.id, stage)
      txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
      owner = txn.claim_owner(execution.id, key)
 -    if owner == FAILED_OWNER:
