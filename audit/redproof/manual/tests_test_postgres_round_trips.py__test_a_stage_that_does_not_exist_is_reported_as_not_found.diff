@@ -1,12 +1,12 @@
 test-id: tests/test_postgres_round_trips.py::test_a_stage_that_does_not_exist_is_reported_as_not_found
 --- a/src/stabilize/persistence/postgres/loads.py
 +++ b/src/stabilize/persistence/postgres/loads.py
-@@ -87,7 +87,7 @@
-     try:
-         stage_row = stage_cur.fetchone()
-         if not stage_row:
--            raise ValueError(f"Stage {stage_id} not found")
-+            raise ValueError(f"Stage {stage_id} is missing")
-         stage = row_to_stage(stage_row)
-         owner_row = owner_cur.fetchone()
-         loaded = {stage.id: stage}
+@@ -92,7 +92,7 @@
+     """The stage from the rows of its own, its owner, its related stages and their tasks."""
+     stage_rows, owner_rows, related, task_rows = rows
+     if not stage_rows:
+-        raise ValueError(f"Stage {stage_id} not found")
++        raise ValueError(f"Stage {stage_id} is missing")
+     stage = row_to_stage(stage_rows[0])
+     loaded = {stage.id: stage}
+     if owner_rows:

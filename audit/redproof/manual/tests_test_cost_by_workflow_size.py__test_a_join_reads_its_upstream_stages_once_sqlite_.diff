@@ -1,0 +1,12 @@
+test-id: tests/test_cost_by_workflow_size.py::test_a_join_reads_its_upstream_stages_once[sqlite]
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -223,8 +223,6 @@
+     def _upstreams_of(self, stage: StageExecution) -> list[StageExecution]:
+         """The upstream stages read with *stage*; a store that did not read them all is asked for them."""
+         read = stage.upstream_stages()
+-        if {upstream.ref_id for upstream in read} == set(stage.requisite_stage_ref_ids):
+-            return read
+         return self.repository.get_upstream_stages(stage.execution.id, stage.ref_id)
+ 
+     def _end_unstartable(self, stage: StageExecution, message: StartStage, reason: str) -> None:

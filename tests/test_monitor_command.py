@@ -31,7 +31,7 @@ TERMINFO = "/etc/terminfo:/lib/terminfo:/usr/share/terminfo"
 class Screen:
     """The monitor command in a pseudo-terminal of 24 lines and 120 columns."""
 
-    def __init__(self, *args: str, term: str = "xterm") -> None:
+    def __init__(self, *args: str, term: str = "xterm-256color") -> None:
         self.text = ""
         self.fd, terminal = pty.openpty()
         fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 120, 0, 0))
@@ -57,10 +57,10 @@ class Screen:
                 break
         return self.text
 
-    def press(self, keys: str, seconds: float = 0.5) -> None:
+    def press(self, keys: str, seconds: float = 0.5, until: str | None = None) -> str:
         with contextlib.suppress(OSError):
             os.write(self.fd, keys.encode())
-        self.read(seconds)
+        return self.read(seconds, until)
 
     def close(self) -> None:
         for _ in range(3):
@@ -75,7 +75,7 @@ class Screen:
 
 
 @contextlib.contextmanager
-def monitor(*args: str, term: str = "xterm") -> Iterator[Screen]:
+def monitor(*args: str, term: str = "xterm-256color") -> Iterator[Screen]:
     screen = Screen(*args, term=term)
     try:
         yield screen
@@ -116,9 +116,9 @@ def test_a_waiting_workflow_is_cancelled_from_the_monitor(url: str) -> None:
         with monitor("--db-url", url, "--refresh", "1") as screen:
             assert "approval" in screen.read(30, until="approval"), screen.text[-2000:]
             screen.press("kkkkk")
-            screen.press("c", 1.0)
-            screen.press("late", 0.5)
-            screen.press("\n", 2.0)
+            screen.press("c", 20, until="Reason to cancel")
+            screen.press("late")
+            screen.press("\n", 20, until="Requested cancellation")
         wf = eng.drive(wf.id)
         assert wf.status == S.CANCELED, show(wf, eng)
         assert (wf.canceled_by, wf.cancellation_reason) == ("monitor", "late")

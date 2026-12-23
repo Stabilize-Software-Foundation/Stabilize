@@ -211,6 +211,10 @@ Each firing can tell which branch triggered it via
 ``stage.context["_mm_trigger"]``. An upstream that an OR-split did not choose starts no firing. A
 jump to a multi-merge stage runs it once, without a trigger.
 
+An upstream may complete after the merge stage has. The merge stage then runs once more, and the
+workflow does not complete before it has. Each firing also runs the before-stages and after-stages of
+the merge stage. Up to 0.40.0 an upstream that was slower than a whole firing started none.
+
 Three limits, stated rather than implied:
 
 * Firings are **serialised**, not concurrent.
@@ -256,8 +260,8 @@ A discriminator or an N-of-M join starts once. An upstream that completes after 
 started runs to its end and does not start the join again. The workflow completes when the
 stages after the join and the remaining upstreams have all completed.
 
-When upstreams were skipped or pruned and the threshold can no longer be reached, the join ends
-TERMINAL. Up to 0.40.0 it waited for ``max_stage_wait_retries`` deliveries of its ``StartStage``,
+When a branch has reached the join and too few others are left for the threshold, the join ends
+TERMINAL. A join that all branches have left out is SKIPPED. Up to 0.40.0 it waited for ``max_stage_wait_retries`` deliveries of its ``StartStage``,
 one hour with the default settings.
 
 Until 0.39.0 a join that had completed left its workflow RUNNING after the last upstream
@@ -1082,6 +1086,14 @@ Execution Order
 
 The ``ContinueParentStageHandler`` manages transitions between synthetic stages and notifies the parent when all children complete.
 
+``graph.append(stage)`` adds a stage that waits for the one appended before it, and ``graph.add(stage)`` adds one that waits for
+nothing. Up to 0.40.0 the second ``append`` on a graph raised ``ValueError``.
+
+A stage that is entered again by a jump, a loop or ``Orchestrator.restart()`` runs the before-stages and after-stages it already
+has, and their own synthetic stages, once more. ``before_stages()`` is not called a second time. On-failure stages of the earlier
+run are removed. Up to 0.40.0 each pass planned the before-stages again: with a fixed ``ref_id`` the workflow stopped there, and
+without one the second pass ran the setup twice and the third pass three times.
+
 Stage Concurrency Limits
 ------------------------
 
@@ -1203,6 +1215,8 @@ Use ``TaskResult.jump_to()`` to redirect execution to another stage:
 
 The target stage is reset to ``NOT_STARTED`` and re-executed with the merged context.
 
+The target starts at once and does not wait for its upstreams.
+
 A jump back also resets the stages on the paths between the target and the jumping stage, joins
 included, and the stages behind them. A branch that is not on such a path keeps its result.
 
@@ -1271,10 +1285,17 @@ Restarting a stage
 synthetic children, and it returns a workflow that had ended to ``RUNNING``. A restart of a stage in
 a canceled workflow is refused.
 
-Stages behind the restarted one that are ``NOT_STARTED`` start when it completes. Those that have
+Stages behind the restarted one that are ``NOT_STARTED`` start when it completes. When the restart
+reopens a workflow, the other stages that were ready to start when it ended start as well. Stages that have
 completed keep their status and their outputs and do not run again. To run them on the new outputs,
 restart them one after the other in the order of the graph, or let a task in the first of them use
 ``TaskResult.jump_to()``.
+
+The outputs of a stage are cleared while it runs again. A stage that starts in the meantime and does not
+name the restarted one in ``requisite_stage_ref_ids`` runs without them.
+
+A join that is restarted still leaves out the branches that a split did not choose. A stage that was
+skipped because a split did not choose it runs when it is restarted.
 
 
 StageExecution Control-Flow Fields Reference

@@ -1,0 +1,12 @@
+test-id: tests/test_shell_placeholders.py::test_a_word_that_bash_evaluates_takes_a_number_only[compared_single]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -300,7 +300,7 @@
+         if not opened or "]]" in test:
+             return None
+         if _COMPARED_BEFORE.search(test) or _COMPARED_AFTER.match(after):
+-            return _NUMERIC if value.strip() else None
++            return None
+         return _INERT if _NAMED_VARIABLE.search(test) else None
+ 
+     def _literal(self, key: str, end: int) -> str:

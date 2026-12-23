@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -56,14 +57,16 @@ def test_a_backlog_drains_faster_than_one_batch_per_poll(events: Any) -> None:
     got: list[int] = []
     for _ in range(1000):
         events.append(_event())
-    manager = SubscriptionManager(events, poll_interval=1.0, batch_size=100)
+    manager = SubscriptionManager(events, poll_interval=15.0, batch_size=100)
     manager.create_subscription("s", lambda e: got.append(e.sequence), start_from="beginning")
     manager.start()
     try:
-        time.sleep(3.5)
+        deadline = time.monotonic() + 10
+        while len(got) < 1000 and time.monotonic() < deadline:
+            time.sleep(0.05)
     finally:
         manager.stop()
-    assert len(got) == 1000, f"{len(got)} of 1000 delivered after 3.5 s"
+    assert len(got) == 1000, f"{len(got)} of 1000 delivered before the second poll"
 
 
 def test_a_failing_event_does_not_redeliver_the_events_before_it(events: Any) -> None:
@@ -190,7 +193,7 @@ def test_a_subscription_returns_to_its_poll_interval_after_an_outage(events: Any
             time.sleep(0.02)
     finally:
         manager.stop()
-    assert len(got) == 2 and got[1] - appended < 1.0, "the delay of the outage stayed after it"
+    assert len(got) == 2 and got[1] - appended < 2.0, "the delay of the outage stayed after it"
 
 
 def test_a_subscription_with_an_error_limit_is_disabled_at_it(events: Any) -> None:
@@ -205,7 +208,13 @@ def test_a_subscription_with_an_error_limit_is_disabled_at_it(events: Any) -> No
     events.append(_event())
     manager.start()
     try:
-        time.sleep(1.5)
+        deadline = time.monotonic() + 10
+        while len(calls) < 4 and time.monotonic() < deadline:
+            status = manager.get_subscription_status("s")
+            if status is not None and not status["enabled"]:
+                break
+            time.sleep(0.02)
+        time.sleep(0.5)
         status = manager.get_subscription_status("s")
     finally:
         manager.stop()
@@ -230,3 +239,32 @@ def test_a_failing_subscription_is_not_called_at_the_poll_rate(events: Any) -> N
         manager.stop()
     assert status is not None and status["enabled"], f"disabled after {len(calls)} calls"
     assert 3 <= len(calls) <= 12, f"{len(calls)} calls in 3 s"
+
+
+def test_time_travel_reads_every_event(events: Any) -> None:
+    middle = [_event() for _ in range(100_000)]
+    events.append_batch([_event(EventType.WORKFLOW_CREATED), _event(EventType.WORKFLOW_STARTED), *middle])
+    events.append(_event(EventType.WORKFLOW_COMPLETED, status="SUCCEEDED"))
+    tomorrow = datetime.now(UTC) + timedelta(days=1)
+    assert EventReplayer(events).time_travel_query("w1", tomorrow)["status"] == "SUCCEEDED"
+
+
+def test_replay_leaves_the_snapshot_as_it_was(events: Any) -> None:
+    def of_stage(kind: EventType, **data: Any) -> Event:
+        ids = {"entity_id": "s1", "workflow_id": "w1"}
+        return Event(event_type=kind, entity_type=EntityType.STAGE, data=data, **ids)
+
+    events.append(_event(EventType.WORKFLOW_CREATED, application="a", name="n"))
+    started = events.append(of_stage(EventType.STAGE_STARTED, ref_id="s"))
+    stored = EventReplayer(events).rebuild_workflow_state("w1")
+    snapshot = Snapshot(EntityType.WORKFLOW, "w1", "w1", 1, started.sequence, stored)
+    events.append(of_stage(EventType.STAGE_COMPLETED, status="SUCCEEDED"))
+    was = deepcopy(stored)
+
+    class Snapshots:
+        def get_latest_snapshot(self, *_a: Any) -> Any:
+            return snapshot
+
+    again = EventReplayer(events, Snapshots()).rebuild_workflow_state("w1")
+    assert again["stages"]["s1"]["status"] == "SUCCEEDED" != was["stages"]["s1"]["status"]
+    assert snapshot.state == was

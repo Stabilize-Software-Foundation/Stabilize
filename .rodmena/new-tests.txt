@@ -12,11 +12,13 @@ tests/test_http_response_text.py
 tests/test_identifier_line_breaks.py
 tests/test_joins_choices_milestones.py
 tests/test_jumps_through_joins.py
+tests/test_late_upstreams.py
 tests/test_model_calls.py
 tests/test_monitor_command.py
 tests/test_nested_loops.py
 tests/test_script_processes.py
 tests/test_shell_placeholders.py
 tests/test_sqlite_maintenance.py
+tests/test_stage_reentry.py
 tests/test_stage_start_conflicts.py
 tests/test_task_error_storage.py

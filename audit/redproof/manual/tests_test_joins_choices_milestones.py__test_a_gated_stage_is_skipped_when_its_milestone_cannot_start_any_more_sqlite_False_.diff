@@ -1,0 +1,12 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_is_skipped_when_its_milestone_cannot_start_any_more[sqlite-False]
+--- a/src/stabilize/dag/milestone.py
++++ b/src/stabilize/dag/milestone.py
+@@ -54,8 +54,6 @@
+     if milestone.ref_id in held_by({stage.ref_id}, stages) or (required.is_complete and _is_child(stage, milestone)):
+         return Gate.DEADLOCK, milestone
+     halted = {s.ref_id for s in stages if s.status.is_halt}
+-    if milestone.status == WorkflowStatus.NOT_STARTED and halted and milestone.ref_id in held_by(halted, stages):
+-        return Gate.PASSED, milestone
+     return Gate.WAIT, milestone
+ 
+ 

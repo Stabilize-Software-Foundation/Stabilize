@@ -1,0 +1,12 @@
+test-id: tests/test_shell_placeholders.py::test_a_word_that_bash_evaluates_takes_a_number_only[quoted_brackets]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -308,7 +308,7 @@
+         value = self.values[key]
+         kind = self.stack[-1]
+         quoted = self._enclosing() if kind == _PARAMETER else kind
+-        evaluated = _NUMERIC if self._in_arithmetic() else self._evaluated_word(value, end)
++        evaluated = self._evaluated_word(value, end)
+         if evaluated is not None and not evaluated.match(value):
+             wanted = "is not a number" if evaluated is _NUMERIC else "holds a $ or a backquote"
+             raise PlaceholderError(f"the value of {{{key}}} {wanted}, and it stands in shell arithmetic")

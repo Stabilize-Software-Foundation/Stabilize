@@ -1,0 +1,12 @@
+test-id: tests/test_monitor_command.py::test_the_monitor_opens_on_a_terminal_of_any_type[vt100]
+--- a/src/stabilize/monitor/display/rendering.py
++++ b/src/stabilize/monitor/display/rendering.py
+@@ -38,8 +38,6 @@
+ 
+ def init_colors() -> None:
+     """Initialize curses color pairs; a terminal without colors keeps its own."""
+-    if not curses.has_colors():
+-        return
+     curses.start_color()
+     background = -1
+     try:

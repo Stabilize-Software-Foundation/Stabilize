@@ -132,9 +132,11 @@ class StageGraphBuilder:
         Returns:
             self for method chaining
         """
-        if self._last_stage:
-            self.connect(self._last_stage, stage)
-        return self.add(stage)
+        previous = self._last_stage
+        self.add(stage)
+        if previous is not None:
+            self.connect(previous, stage)
+        return self
 
     def connect(self, previous: StageExecution, next_stage: StageExecution) -> None:
         """Connect two stages with a dependency.

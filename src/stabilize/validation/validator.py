@@ -49,11 +49,19 @@ def _is_multiple(value: float, step: float) -> bool:
         return False
 
 
-def _has_duplicates(items: list[Any]) -> bool:
+def _as_json(value: Any) -> Any:
+    """A hashable value that equals another one when the two are the same JSON: 1 is 1.0 and is not true."""
+    if isinstance(value, bool):
+        return (bool, value)
+    if isinstance(value, dict):
+        return (dict, frozenset((key, _as_json(item)) for key, item in value.items()))
+    if isinstance(value, (list, tuple)):
+        return (list, tuple(map(_as_json, value)))
     try:
-        return len(items) != len(set(items))
+        hash(value)
     except TypeError:
-        return any(item in items[:i] for i, item in enumerate(items))
+        return (type(value), repr(value))
+    return value
 
 
 class SchemaValidator:
@@ -129,10 +137,9 @@ class SchemaValidator:
         # Handle null/None
         if value is None:
             allowed = schema.get("type", "null")
-            if "null" in (allowed if isinstance(allowed, list) else [allowed]):
-                return []
-            errors.append(ValidationError(path, "value cannot be null", value))
-            return errors
+            if "null" not in (allowed if isinstance(allowed, list) else [allowed]):
+                errors.append(ValidationError(path, "value cannot be null", value))
+                return errors
 
         # Type validation
         if "type" in schema:
@@ -166,7 +173,7 @@ class SchemaValidator:
                 return errors
 
         # Enum validation
-        if "enum" in schema and value not in schema["enum"]:
+        if "enum" in schema and _as_json(value) not in map(_as_json, schema["enum"]):
             errors.append(
                 ValidationError(
                     path,
@@ -177,7 +184,7 @@ class SchemaValidator:
             )
 
         # Const validation
-        if "const" in schema and value != schema["const"]:
+        if "const" in schema and _as_json(value) != _as_json(schema["const"]):
             errors.append(
                 ValidationError(
                     path,
@@ -345,7 +352,7 @@ class SchemaValidator:
                 )
             )
 
-        if schema.get("uniqueItems") and _has_duplicates(value):
+        if schema.get("uniqueItems") and len(set(map(_as_json, value))) != len(value):
             errors.append(
                 ValidationError(
                     path,

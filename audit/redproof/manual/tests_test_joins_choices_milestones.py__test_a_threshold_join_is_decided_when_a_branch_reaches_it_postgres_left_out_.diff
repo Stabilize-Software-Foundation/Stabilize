@@ -1,0 +1,11 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_threshold_join_is_decided_when_a_branch_reaches_it[postgres-left_out]
+--- a/src/stabilize/dag/readiness.py
++++ b/src/stabilize/dag/readiness.py
+@@ -451,7 +451,6 @@
+     may_still_be_left_out = bool(active_ids) and not completed_ids and not failed_ids
+     if (
+         remaining_possible < threshold
+-        and not may_still_be_left_out
+         and not any(can_add_upstreams(u) for u in upstream_stages)
+     ):
+         return ReadinessResult(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import logging
 import threading
 from typing import Any
@@ -143,6 +144,31 @@ def test_an_unreachable_n_of_m_threshold_ends_promptly(repository: Any, queue: A
     assert ("join" in eng.mark.ran) == (selected == 2), show(wf, eng)
 
 
+@pytest.mark.parametrize("chosen", [False, True], ids=["left_out", "reached"])
+def test_a_threshold_join_is_decided_when_a_branch_reaches_it(
+    repository: Any, queue: Any, chosen: bool
+) -> None:
+    calls = itertools.count()
+
+    class Slow(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            return TaskResult.running() if next(calls) < 5 else TaskResult.success()
+
+    eng = Engine(repository, queue, {"slow": Slow()}, max_stage_wait_retries=100000)
+    first, second = {"slow": "True", "join": "False"}, {"end": "True", "join": str(chosen)}
+    wf = eng.run(
+        [
+            stage("root", "mark", split_type=SplitType.OR, split_conditions=first),
+            stage("slow", "slow", {"root"}, split_type=SplitType.OR, split_conditions=second),
+            stage("join", "mark", {"root", "slow"}, join_type=JoinType.N_OF_M, join_threshold=2),
+            stage("end", "mark", {"slow"}),
+        ],
+        timeout=8.0,
+    )
+    assert by_ref(wf, "join").status == (S.TERMINAL if chosen else S.SKIPPED), show(wf, eng)
+    assert wf.status == (S.TERMINAL if chosen else S.SUCCEEDED), show(wf, eng)
+
+
 def test_stage_enabled_reads_an_upstream_output(repository: Any, queue: Any) -> None:
     class Publish(Task):
         def execute(self, s: StageExecution) -> TaskResult:
@@ -279,3 +305,20 @@ def test_a_split_condition_can_guard_a_missing_value(
     assert ("b" in eng.mark.ran) is taken, show(wf, eng)
     assert "Failed to evaluate split condition" not in caplog.text
     assert wf.status == S.SUCCEEDED
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_gated_stage_is_skipped_when_its_milestone_cannot_start_any_more(
+    repository: Any, queue: Any, live: bool
+) -> None:
+    class Fails(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            return TaskResult.terminal("no")
+
+    eng = Engine(repository, queue, {"fails": Fails()})
+    before = stage("before", "mark" if live else "fails", context={"failPipeline": False})
+    gated = stage("gated", "mark", milestone_ref_id="ticket", milestone_status="SUCCEEDED")
+    wf = eng.run([before, stage("ticket", "mark", {"before"}), gated])
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert by_ref(wf, "gated").status == (S.SUCCEEDED if live else S.SKIPPED), show(wf, eng)
+    assert ("gated" in eng.mark.ran) == live

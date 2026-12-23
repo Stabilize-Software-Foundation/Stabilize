@@ -54,7 +54,7 @@ def default_handlers(
     return [
         StartWorkflowHandler(queue, store, handler_config=handler_config),
         StartWaitingWorkflowsHandler(queue, store, handler_config=handler_config),
-        StartStageHandler(queue, store, handler_config=handler_config),
+        StartStageHandler(queue, store, handler_config=handler_config, task_registry=task_registry),
         SkipStageHandler(queue, store, handler_config=handler_config, task_registry=task_registry),
         CancelStageHandler(queue, store, task_registry=task_registry, handler_config=handler_config),
         ContinueParentStageHandler(queue, store, handler_config=handler_config),

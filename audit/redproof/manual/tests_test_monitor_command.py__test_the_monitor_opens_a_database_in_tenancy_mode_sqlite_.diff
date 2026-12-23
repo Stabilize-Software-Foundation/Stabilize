@@ -1,0 +1,12 @@
+test-id: tests/test_monitor_command.py::test_the_monitor_opens_a_database_in_tenancy_mode[sqlite]
+--- a/src/stabilize/cli/commands.py
++++ b/src/stabilize/cli/commands.py
+@@ -146,7 +146,7 @@
+     """The tenant the monitor's store and queue are built for; the every-tenant view needs a name in tenancy mode."""
+     if watched is not None:
+         return watched
+-    return EVERY_TENANT if mode == MODE_TENANCY else ""
++    return ""
+ 
+ 
+ def monitor(

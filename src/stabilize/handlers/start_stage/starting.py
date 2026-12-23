@@ -9,9 +9,10 @@ from stabilize.dag.concurrency import WAITING
 from stabilize.dag.deferred_choice import ON_START, claim_mode
 from stabilize.dag.milestone import Gate, gate_of, is_gated, register_waiter
 from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, multi_merge_candidates
-from stabilize.dag.startable import JUMP_BYPASS
+from stabilize.dag.startable import JUMP_BYPASS, by_ref_id, fires_again
 from stabilize.errors import ConcurrencyError
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.multi_merge import rearm
 from stabilize.handlers.start_stage.conditions import StartStageConditionsMixin
 from stabilize.handlers.start_stage.orchestration import StartStageOrchestrationMixin
 from stabilize.handlers.start_stage.planner import StartStagePlannerMixin
@@ -19,10 +20,11 @@ from stabilize.handlers.start_stage.slots import admit, leave_slot_queue
 from stabilize.models.stage import JoinType
 from stabilize.models.stage.stage import CLAIM_MESSAGE, PLANNING_FAILED
 from stabilize.models.status import WorkflowStatus
-from stabilize.queue.messages import CancelStage, CompleteWorkflow, SkipStage, StartStage
+from stabilize.queue.messages import CancelStage, CompleteWorkflow, ContinueParentStage, SkipStage, StartStage
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
+    from stabilize.tasks.registry import TaskRegistry
 
 logger = logging.getLogger("stabilize.handlers.start_stage.handler")
 
@@ -42,6 +44,12 @@ class StartStageStarting(
     StabilizeHandler[StartStage],
 ):
     """The start step of StartStageHandler."""
+
+    task_registry: TaskRegistry | None
+
+    if TYPE_CHECKING:
+
+        def _upstreams_of(self, stage: StageExecution) -> list[StageExecution]: ...
 
     def _claimed_and_never_planned(self, stage: StageExecution, message: StartStage) -> bool:
         """Whether this delivery may plan a RUNNING stage: it is the claiming message, or that message is gone.
@@ -89,6 +97,27 @@ class StartStageStarting(
             ),
         )
         return True
+
+    def _after_the_end(self, stage: StageExecution, message: StartStage) -> None:
+        """An upstream completed after *stage* did: fire a multi-merge stage again, or drive what waits for both."""
+        if stage.join_type == JoinType.MULTI_MERGE and not stage.execution.is_canceled:
+            upstreams = self._upstreams_of(stage)
+            if fires_again(stage, by_ref_id(upstreams)):
+                with self.repository.transaction(self.queue) as txn:
+                    rearm(txn, stage, upstreams, self.repository, self.task_registry)
+                    self.mark_in(txn, message, "StartStage")
+                return
+        following: CompleteWorkflow | ContinueParentStage
+        if stage.parent_stage_id is None or stage.synthetic_stage_owner is None:
+            following = CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id)
+        else:
+            following = ContinueParentStage(
+                execution_type=message.execution_type,
+                execution_id=message.execution_id,
+                stage_id=stage.parent_stage_id,
+                phase=stage.synthetic_stage_owner,
+            )
+        self.push_marked(message, "StartStage", following)
 
     def _held_at_milestone(self, stage: StageExecution, message: StartStage) -> bool:
         """WCP-18: skip a stage whose milestone has passed, and keep one whose milestone is still to come waiting."""
@@ -224,19 +253,8 @@ class StartStageStarting(
                     stage.name,
                     stage.status,
                 )
-                if (
-                    stage.status.is_complete
-                    and stage.parent_stage_id is None
-                    and not stage.execution.status.is_complete
-                ):
-                    self.push_marked(
-                        message,
-                        "StartStage",
-                        CompleteWorkflow(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                        ),
-                    )
+                if stage.status.is_complete and not stage.execution.status.is_complete:
+                    self._after_the_end(stage, message)
                 return
 
         if stage.execution.status.is_complete:

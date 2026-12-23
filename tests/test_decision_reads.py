@@ -14,7 +14,7 @@ from stabilize.models.status import ACTIVE_STATUSES
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.persistence.store.decision_defaults import DecisionDefaults
 from stabilize.queue.messages import CompleteWorkflow
-from tests.flow_engine import stage
+from tests.flow_engine import Engine, show, stage
 
 ACTIVE = {S.RUNNING, S.PAUSED, S.SUSPENDED, S.BUFFERED}
 
@@ -185,3 +185,21 @@ def test_outputs_come_from_every_ancestor_and_no_other_stage(repository: Any, gr
     repository.store(workflow)
     assert repository.get_merged_ancestor_outputs(workflow.id, "x") == {f"o_{ref}": 1 for ref in ancestors}
     assert repository.get_merged_ancestor_outputs(workflow.id, "no-such-stage") == {}
+
+
+def test_a_store_without_the_decision_reads_runs_a_workflow_the_same_way(
+    repository: Any, queue: Any, monkeypatch: Any
+) -> None:
+    def run() -> tuple[str, list[str], dict[str, str]]:
+        eng = Engine(repository, queue, {})
+        body = [stage("a", "mark"), stage("b", "mark", {"a"}, mutex_key="m"), stage("c", "mark", {"a"}, mutex_key="m")]
+        wf = eng.run([*body, stage("join", "mark", {"b", "c"})])
+        assert not eng.errors, show(wf, eng)
+        return wf.status.name, sorted(eng.mark.ran), {s.ref_id: s.status.name for s in wf.stages}
+
+    own = run()
+    for name in ("retrieve_to_complete", "retrieve_to_start", "retrieve_sharing"):
+        assert name in vars(DecisionDefaults)
+        monkeypatch.setattr(repository, name, getattr(DecisionDefaults, name).__get__(repository))
+    assert run() == own
+    assert own[0] == "SUCCEEDED" and own[1] == ["a", "b", "c", "join"]

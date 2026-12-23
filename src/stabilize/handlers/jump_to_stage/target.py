@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Any
 from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER
 from stabilize.dag.startable import JUMP_BYPASS
 from stabilize.handlers.jump_to_stage.reset import keeping_upstreams, reset_stage_for_retry
-from stabilize.handlers.start_stage.planner import HYDRATED_KEYS
 from stabilize.models.stage import JoinType
+from stabilize.models.stage.engine_keys import HYDRATED_KEYS
 from stabilize.models.status import ACTIVE_STATUSES, WorkflowStatus
 
 if TYPE_CHECKING:

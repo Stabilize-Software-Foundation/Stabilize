@@ -1,0 +1,12 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_schema_rules_follow_json_schema[schema14-1.0-True]
+--- a/src/stabilize/validation/validator.py
++++ b/src/stabilize/validation/validator.py
+@@ -61,7 +61,7 @@
+         hash(value)
+     except TypeError:
+         return (type(value), repr(value))
+-    return value
++    return (type(value), value)
+ 
+ 
+ class SchemaValidator:

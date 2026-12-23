@@ -33,6 +33,26 @@ print("completed", m.wait_for_shutdown(timeout=6), "callback", bool(done))
 '''
 
 
+EXIT = """
+import sys, threading, time
+from stabilize.lifecycle import LifecycleManager
+m = LifecycleManager(shutdown_timeout=5)
+begun = threading.Event()
+m.add_shutdown_callback(lambda: (begun.set(), time.sleep(1.0), print("callback ended", flush=True)))
+m.install_handlers()
+if sys.argv[1] == "running":
+    m.request_shutdown()
+    begun.wait(5)
+print("leaving", flush=True)
+"""
+
+
+@pytest.mark.parametrize("shutdown", ["running", "not_begun"])
+def test_the_exit_waits_for_a_shutdown(shutdown: str) -> None:
+    out = subprocess.run([sys.executable, "-c", EXIT, shutdown], capture_output=True, text=True, timeout=40)
+    assert out.stdout.split("\n") == ["leaving", "callback ended", ""], out.stdout + out.stderr[-500:]
+
+
 @pytest.mark.parametrize("how", ["request", "signal"])
 def test_wait_for_shutdown_waits_for_a_shutdown_that_runs(how: str) -> None:
     out = subprocess.run([sys.executable, "-c", LIFECYCLE, how], capture_output=True, text=True, timeout=40)
@@ -101,6 +121,14 @@ def test_a_stage_definition_keeps_every_declared_field() -> None:
         ({"type": "number", "multipleOf": 0.01}, 19.995, False),
         ({"type": "array", "uniqueItems": True}, [{"a": 1}, {"a": 1}], False),
         ({"type": "array", "uniqueItems": True}, [{"a": 1}, {"a": 2}], True),
+        ({"type": "array", "uniqueItems": True}, [1, True, "1"], True),
+        ({"type": "array", "uniqueItems": True}, [1, 1.0], False),
+        ({"enum": [1, "a"]}, True, False),
+        ({"enum": [1, "a"]}, 1.0, True),
+        ({"const": [False]}, [0], False),
+        ({"const": [False]}, [False], True),
+        ({"type": ["string", "null"], "enum": ["a"]}, None, False),
+        ({"type": ["string", "null"], "enum": ["a", None]}, None, True),
     ],
 )
 def test_schema_rules_follow_json_schema(schema: dict[str, Any], value: Any, ok: bool) -> None:

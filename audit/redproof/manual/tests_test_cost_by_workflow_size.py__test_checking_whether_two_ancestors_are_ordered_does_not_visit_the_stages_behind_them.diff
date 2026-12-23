@@ -1,0 +1,12 @@
+test-id: tests/test_cost_by_workflow_size.py::test_checking_whether_two_ancestors_are_ordered_does_not_visit_the_stages_behind_them
+--- a/src/stabilize/dag/merge.py
++++ b/src/stabilize/dag/merge.py
+@@ -82,8 +82,6 @@
+         for successor in graph.get(current, ()):
+             if successor == target:
+                 return True
+-            if position[successor] > limit:
+-                continue
+             if successor not in seen:
+                 seen.add(successor)
+                 queue.append(successor)

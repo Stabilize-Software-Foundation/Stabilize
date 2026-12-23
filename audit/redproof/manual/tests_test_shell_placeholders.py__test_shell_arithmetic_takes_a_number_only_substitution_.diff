@@ -1,0 +1,12 @@
+test-id: tests/test_shell_placeholders.py::test_shell_arithmetic_takes_a_number_only[substitution]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -39,7 +39,7 @@
+ _QUOTES = (_SINGLE, _ANSI, _DOUBLE)
+ _WORD_BREAKS = " \t\n;&|()`"
+ _ORDINARY = re.compile(r"[A-Za-z0-9_@%+=:,./-]*\Z")
+-_NUMERIC = re.compile(r"[+-]?[0-9][0-9A-Za-z_.]*\Z")
++_NUMERIC = re.compile(r".*\Z")
+ _INERT = re.compile(r"[^$`]*\Z")
+ _ASSOCIATIVE = re.compile(r"\b(?:declare|typeset|local|readonly|export)\s+-[A-Za-z]*A")
+ _PARAMETER_SUBSCRIPT = re.compile(r"\$\{[!#]?\w+\[[^\]]*\Z")

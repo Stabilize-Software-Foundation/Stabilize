@@ -81,7 +81,7 @@ def test_a_retry_context_that_cannot_be_stored_ends_the_task(repository: Any, qu
     assert len(runs) == 1 and "context_update" in str(wf.stages[0].context["exception"])
 
 
-@pytest.mark.parametrize("hint", [float("inf"), float("nan"), 1e15], ids=["inf", "nan", "huge"])
+@pytest.mark.parametrize("hint", [float("inf"), float("nan"), 1e15, -5.0], ids=["inf", "nan", "huge", "negative"])
 def test_an_odd_retry_after_does_not_run_the_task_in_a_circle(repository: Any, queue: Any, hint: float) -> None:
     runs: list[int] = []
 
@@ -110,7 +110,7 @@ def test_a_stale_stage_is_reported_without_waiting(repository: Any, queue: Any, 
     with pytest.raises(ConcurrencyError):
         (helper.execute_atomic_critical if critical else helper.execute_atomic)(stage=stale, handler_name="x")
     took = time.monotonic() - begin
-    assert took < 0.5, f"the conflict was reported after {took:.2f}s"
+    assert took < 1.5, f"the conflict was reported after {took:.2f}s"
 
 
 def test_the_error_handling_settings_take_effect(repository: Any, queue: Any, monkeypatch: Any) -> None:

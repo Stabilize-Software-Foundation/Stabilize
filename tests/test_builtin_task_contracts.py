@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import gc
 import os
+import struct
 import threading
 import time
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
@@ -161,6 +164,21 @@ class Busy(Task):
         raise TwoArgumentsError("db", 5432)
 
 
+class DiesWhileSending(Task):
+    def execute(self, s: StageExecution) -> TaskResult:
+        for held in gc.get_objects():
+            if isinstance(held, Connection) and not held.closed and held.writable and not held.readable:
+                os.write(held.fileno(), struct.pack("!i", 1000) + b"part")
+        os._exit(9)
+
+
+@pytest.mark.timeout(60)
+def test_a_worker_that_dies_while_it_sends_is_reported_with_its_exit_code() -> None:
+    result = ProcessIsolatedTaskExecutor(timeout_seconds=25).execute(DiesWhileSending(), stage("s", "x"))
+    assert result.status == S.TERMINAL
+    assert "exit code 9" in str(result.context), result.context
+
+
 def test_an_isolated_task_that_exits_is_reported_with_its_exit_code() -> None:
     result = ProcessIsolatedTaskExecutor(timeout_seconds=25).execute(Exits(), stage("s", "x"))
     assert result.status == S.TERMINAL
@@ -220,3 +238,13 @@ def test_an_explicit_outputs_map_of_the_child_is_kept(file_repository: Any, file
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     outputs = by_ref(wf, "p").outputs["sub_workflow_outputs"]
     assert outputs.get("declared") == "yes" and outputs.get("answer") == 42, outputs
+
+
+@pytest.mark.parametrize("where", ["stage", "workflow"])
+def test_the_nesting_depth_is_read_from_the_workflow(file_repository: Any, file_queue: Any, where: str) -> None:
+    eng = Engine(file_repository, file_queue, {"sub": SubWorkflowTask()})
+    depth = {"_recursion_depth": 10}
+    config = {"_sub_workflow_config": _child([stage("c", "mark")])}
+    context = {**config, **(depth if where == "stage" else {})}
+    wf = eng.run([stage("p", "sub", context=context)], depth if where == "workflow" else {}, timeout=30, idle=4)
+    assert wf.status == (S.SUCCEEDED if where == "stage" else S.TERMINAL), show(wf, eng)

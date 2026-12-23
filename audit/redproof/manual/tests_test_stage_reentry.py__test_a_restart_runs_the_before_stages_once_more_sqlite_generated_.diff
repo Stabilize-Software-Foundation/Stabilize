@@ -1,0 +1,12 @@
+test-id: tests/test_stage_reentry.py::test_a_restart_runs_the_before_stages_once_more[sqlite-generated]
+--- a/src/stabilize/handlers/start_stage/planner.py
++++ b/src/stabilize/handlers/start_stage/planner.py
+@@ -101,7 +101,7 @@
+             stage.tasks[0].stage_start = True
+             stage.tasks[-1].stage_end = True
+ 
+-        planned = [] if stage.context.get(BEFORE_PLANNED) else self._plan_before_stages(stage, builder)
++        planned = self._plan_before_stages(stage, builder)
+ 
+         # Add context flags
+         builder.add_context_flags(stage)

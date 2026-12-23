@@ -1,0 +1,12 @@
+test-id: tests/test_late_upstreams.py::test_a_split_may_leave_out_its_own_edge_into_a_join[sqlite-N_OF_M]
+--- a/src/stabilize/handlers/complete_stage/fan_out.py
++++ b/src/stabilize/handlers/complete_stage/fan_out.py
+@@ -71,7 +71,7 @@
+         if True:
+             txn.store_stage(stage)
+             handler._record_completion_event(stage, status)
+-            handler._update_join_tracking(stage, activated_downstreams, txn)
++            handler._update_join_tracking(stage, downstream_stages, txn)
+ 
+             if message.message_id:
+                 txn.mark_message_processed(

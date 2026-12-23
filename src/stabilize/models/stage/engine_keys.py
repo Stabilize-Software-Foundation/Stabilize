@@ -20,10 +20,12 @@ was chosen for and covers every key rather than three.
 
 from __future__ import annotations
 
+HYDRATED_KEYS = "_hydrated_keys"
+
 HYDRATION_KEYS = frozenset(
     {
         "_declared_values",
-        "_hydrated_keys",
+        HYDRATED_KEYS,
         "_planned_digests",
     }
 )
@@ -56,6 +58,7 @@ LOOP_KEYS = frozenset(
 CONTROL_FLOW_KEYS = frozenset(
     {
         "_activated_branches",
+        "_before_planned",
         "_blocking_failure",
         "_claim_message",
         "_completed_branches",

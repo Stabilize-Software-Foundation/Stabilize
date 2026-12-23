@@ -448,7 +448,12 @@ def _evaluate_n_of_m(
 
     # Check if threshold is still achievable
     remaining_possible = len(completed_ids) + len(active_ids)
-    if remaining_possible < threshold and not any(can_add_upstreams(u) for u in upstream_stages):
+    may_still_be_left_out = bool(active_ids) and not completed_ids and not failed_ids
+    if (
+        remaining_possible < threshold
+        and not may_still_be_left_out
+        and not any(can_add_upstreams(u) for u in upstream_stages)
+    ):
         return ReadinessResult(
             phase=PredicatePhase.SKIP,
             reason=f"N-of-M join: only {remaining_possible} possible completions, need {threshold}",

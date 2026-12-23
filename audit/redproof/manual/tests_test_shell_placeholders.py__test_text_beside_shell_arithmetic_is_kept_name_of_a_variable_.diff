@@ -1,0 +1,12 @@
+test-id: tests/test_shell_placeholders.py::test_text_beside_shell_arithmetic_is_kept[name_of_a_variable]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -301,7 +301,7 @@
+             return None
+         if _COMPARED_BEFORE.search(test) or _COMPARED_AFTER.match(after):
+             return _NUMERIC if value.strip() else None
+-        return _INERT if _NAMED_VARIABLE.search(test) else None
++        return _NUMERIC if _NAMED_VARIABLE.search(test) else None
+ 
+     def _literal(self, key: str, end: int) -> str:
+         """The value of *key* in the form the shell reads back as that value in the present state."""

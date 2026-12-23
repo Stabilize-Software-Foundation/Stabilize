@@ -1,0 +1,12 @@
+test-id: tests/test_stage_reentry.py::test_a_restart_runs_the_before_stages_once_more[sqlite-fixed]
+--- a/src/stabilize/handlers/workflow_control.py
++++ b/src/stabilize/handlers/workflow_control.py
+@@ -218,7 +218,7 @@
+             startable = self._startable_beside(stage) if reopen else []
+             with self.repository.transaction(self.queue) as txn:
+                 txn.store_stage(stage)
+-                for child in kept:
++                for child in kept[1:]:
+                     txn.store_stage(child)
+                 for child in dropped:
+                     txn.remove_stage(child.id)

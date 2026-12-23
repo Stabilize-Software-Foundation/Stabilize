@@ -9,6 +9,10 @@ and so does ``\{name}`` in unquoted text.
 
 ``PlaceholderError`` is raised for a value that has no literal form at its position,
 and for a value with characters special to a shell where the state is not known.
+A word that bash evaluates as arithmetic takes a number only: text in ``$((...))``
+and ``$[...]``, an operand of ``-eq`` or ``-lt`` in ``[[ ]]``, an argument of ``let``
+and ``declare -i``, the offset in ``${name:offset}`` and the subscript of an array. A subscript takes any text without
+``$`` and backquotes when the command declares an associative array.
 """
 
 from __future__ import annotations
@@ -29,11 +33,26 @@ _BACKQUOTE = "backquote"
 _SUBSTITUTION = "substitution"
 _GROUP = "group"
 _ARITHMETIC = "arithmetic"
+_BRACKET = "bracket"
 _PARAMETER = "parameter"
 
+_QUOTES = (_SINGLE, _ANSI, _DOUBLE)
 _WORD_BREAKS = " \t\n;&|()`"
 _ORDINARY = re.compile(r"[A-Za-z0-9_@%+=:,./-]*\Z")
-_NUMERIC = re.compile(r"[A-Za-z0-9_.+-]+\Z")
+_NUMERIC = re.compile(r"[+-]?[0-9][0-9A-Za-z_.]*\Z")
+_INERT = re.compile(r"[^$`]*\Z")
+_ASSOCIATIVE = re.compile(r"\b(?:declare|typeset|local|readonly|export)\s+-[A-Za-z]*A")
+_PARAMETER_SUBSCRIPT = re.compile(r"\$\{[!#]?\w+\[[^\]]*\Z")
+_PARAMETER_OFFSET = re.compile(r"\$\{(?:\w+|[@*])(?:\[[^\]]*\])?:(?![-=+?])")
+_SUBSCRIPT_START = re.compile(r"(?:^|[\s;&|(])\w*\[[^\]]*\Z")
+_SUBSCRIPT_END = re.compile(r"[^\]]*\]+\+?=")
+_ARITHMETIC_COMMAND = re.compile(
+    r"(?:^|[;&|(\n]|\b(?:do|then|else))[ \t]*"
+    r"(?:let|(?:declare|typeset|local|readonly|export)[ \t]+-[A-Za-z]*i[A-Za-z]*)[ \t][^;&|\n]*\Z"
+)
+_COMPARED_BEFORE = re.compile(r"\s-(?:eq|ne|lt|le|gt|ge)\s+\S*\Z")
+_COMPARED_AFTER = re.compile(r"\S*\s+-(?:eq|ne|lt|le|gt|ge)\s")
+_NAMED_VARIABLE = re.compile(r"\s-v\s+\S*\Z")
 _HEREDOC_OPERATOR = re.compile(
     r"<<(?P<tabs>-?)[ \t]*"
     r"(?:'(?P<single>[^'\n]*)'|\"(?P<double>[^\"\n]*)\"|\\(?P<escaped>[^\s;&|<>()'\"\\`$]+)"
@@ -59,6 +78,7 @@ class _Filler:
         self.values = values
         self.placeholder = re.compile(r"\{(" + "|".join(re.escape(key) for key in values) + r")\}")
         self.stack = [base]
+        self.opened = [0]
         self.pending: list[tuple[str, bool, bool]] = []
         self.out: list[str] = []
         self.pos = 0
@@ -68,7 +88,7 @@ class _Filler:
         while self.pos < len(self.text):
             match = self.placeholder.match(self.text, self.pos)
             if match is not None:
-                self.out.append(self._literal(match.group(1)))
+                self.out.append(self._literal(match.group(1), match.end()))
                 self.pos = match.end()
             else:
                 self._step()
@@ -80,10 +100,12 @@ class _Filler:
 
     def _enter(self, kind: str, count: int) -> None:
         self.stack.append(kind)
+        self.opened.append(self.pos)
         self._take(count)
 
     def _leave(self, count: int) -> None:
         self.stack.pop()
+        self.opened.pop()
         self._take(count)
 
     def _enclosing(self, depth: int | None = None, through: str = _PARAMETER) -> str:
@@ -129,7 +151,7 @@ class _Filler:
 
     def _step_in_plain(self, kind: str, char: str) -> None:
         two = self.text[self.pos : self.pos + 2]
-        shell_syntax = kind not in (_ARITHMETIC, _PARAMETER)
+        shell_syntax = kind not in (_ARITHMETIC, _BRACKET, _PARAMETER)
         if char == "\\":
             self.unknown = self.unknown or _BACKQUOTE in self.stack
             self._take(2)
@@ -143,6 +165,8 @@ class _Filler:
             return
         elif char == "}" and kind == _PARAMETER:
             self._leave(1)
+        elif kind == _BRACKET and char in "[]":
+            self._enter(_BRACKET, 1) if char == "[" else self._leave(1)
         elif two == "((" and self._at_word_start():
             self._enter(_ARITHMETIC, 2)
         elif two == "))" and kind == _ARITHMETIC:
@@ -172,12 +196,17 @@ class _Filler:
             if _BACKQUOTE in self.stack:
                 opened = len(self.stack) - 1 - self.stack[::-1].index(_BACKQUOTE)
                 self.unknown = self.unknown or opened != len(self.stack) - 1
-                del self.stack[opened:]
+                del self.stack[opened:], self.opened[opened:]
                 self._take(1)
             else:
                 self._enter(_BACKQUOTE, 1)
             return True
-        for token, kind in (("$((", _ARITHMETIC), ("$(", _SUBSTITUTION), ("${", _PARAMETER)):
+        for token, kind in (
+            ("$((", _ARITHMETIC),
+            ("$(", _SUBSTITUTION),
+            ("${", _PARAMETER),
+            ("$[", _BRACKET),
+        ):
             if self.text.startswith(token, self.pos):
                 self._enter(kind, len(token))
                 return True
@@ -240,15 +269,50 @@ class _Filler:
     def _ends_heredoc(line: str, name: str, strips_tabs: bool) -> bool:
         return (line.lstrip("\t") if strips_tabs else line) == name
 
-    def _literal(self, key: str) -> str:
+    def _in_arithmetic(self) -> bool:
+        for kind in reversed(self.stack):
+            if kind in (_ARITHMETIC, _BRACKET):
+                return True
+            if kind not in (_GROUP, _PARAMETER, *_QUOTES):
+                break
+        return False
+
+    def _evaluated_word(self, value: str, end: int) -> re.Pattern[str] | None:
+        """What a value has to match where bash evaluates the word around it, or None where it does not."""
+        quoted = self.stack[-1] in _QUOTES
+        depth = len(self.stack) - (2 if quoted else 1)
+        while depth and self.stack[depth] == _GROUP:
+            depth -= 1
+        before = self.text[self.opened[depth] : self.opened[-1] if quoted else self.pos]
+        after = self.text[end:]
+        subscript = _INERT if _ASSOCIATIVE.search(self.text) else _NUMERIC
+        if self.stack[depth] == _PARAMETER:
+            if _PARAMETER_SUBSCRIPT.match(before):
+                return subscript
+            return _NUMERIC if _PARAMETER_OFFSET.match(before) else None
+        if self.stack[depth] == _HEREDOC:
+            return None
+        if _SUBSCRIPT_START.search(before) and _SUBSCRIPT_END.match(after):
+            return subscript
+        if _ARITHMETIC_COMMAND.search(before):
+            return _NUMERIC
+        _, opened, test = before.rpartition("[[")
+        if not opened or "]]" in test:
+            return None
+        if _COMPARED_BEFORE.search(test) or _COMPARED_AFTER.match(after):
+            return _NUMERIC if value.strip() else None
+        return _INERT if _NAMED_VARIABLE.search(test) else None
+
+    def _literal(self, key: str, end: int) -> str:
         """The value of *key* in the form the shell reads back as that value in the present state."""
         value = self.values[key]
         kind = self.stack[-1]
         quoted = self._enclosing() if kind == _PARAMETER else kind
-        if self._enclosing(through=_GROUP) == _ARITHMETIC:
-            if not _NUMERIC.match(value):
-                raise PlaceholderError(f"the value of {{{key}}} is not a number, and it stands in shell arithmetic")
-        elif (self.unknown or (kind == _PARAMETER and quoted != _PLAIN)) and not _ORDINARY.match(value):
+        evaluated = _NUMERIC if self._in_arithmetic() else self._evaluated_word(value, end)
+        if evaluated is not None and not evaluated.match(value):
+            wanted = "is not a number" if evaluated is _NUMERIC else "holds a $ or a backquote"
+            raise PlaceholderError(f"the value of {{{key}}} {wanted}, and it stands in shell arithmetic")
+        if (self.unknown or (kind == _PARAMETER and quoted != _PLAIN)) and not _ORDINARY.match(value):
             raise PlaceholderError(
                 f"the value of {{{key}}} holds characters that are special to a shell, "
                 "and the quoting at its placeholder cannot be determined"

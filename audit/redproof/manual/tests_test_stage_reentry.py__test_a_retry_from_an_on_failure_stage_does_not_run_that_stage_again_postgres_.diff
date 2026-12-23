@@ -1,0 +1,12 @@
+test-id: tests/test_stage_reentry.py::test_a_retry_from_an_on_failure_stage_does_not_run_that_stage_again[postgres]
+--- a/src/stabilize/handlers/reentry.py
++++ b/src/stabilize/handlers/reentry.py
+@@ -39,7 +39,7 @@
+     pending = [(child, False) for child in children_of(stage_id)]
+     while pending:
+         stage, goes = pending.pop(0)
+-        goes = goes or bool(stage.context.get(ON_FAILURE_CHILD))
++        goes = bool(goes)
+         (removed if goes else kept).append(stage)
+         pending += [(child, goes) for child in children_of(stage.id)]
+     return kept, removed

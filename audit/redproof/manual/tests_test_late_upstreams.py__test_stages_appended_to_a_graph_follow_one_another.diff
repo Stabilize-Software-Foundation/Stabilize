@@ -1,0 +1,12 @@
+test-id: tests/test_late_upstreams.py::test_stages_appended_to_a_graph_follow_one_another
+--- a/src/stabilize/dag/graph.py
++++ b/src/stabilize/dag/graph.py
+@@ -135,7 +135,7 @@
+         previous = self._last_stage
+         self.add(stage)
+         if previous is not None:
+-            self.connect(previous, stage)
++            self.connect(stage, previous)
+         return self
+ 
+     def connect(self, previous: StageExecution, next_stage: StageExecution) -> None:

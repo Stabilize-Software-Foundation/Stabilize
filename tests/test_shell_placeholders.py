@@ -16,6 +16,7 @@ VALUES = [
     "", "plain", "two words", " lead", "\ttab", "it's", "'", '"', "\\", "$", "a\\b", "ends\\\\", 'say "hi"', "é", "*",
     "~", "#x", "!x", "}", "{v}", "$HOME", "$'x'", "$(touch MARK)", "`touch MARK`", "; touch MARK;", "&& touch MARK",
     "'; touch MARK; '", '"; touch MARK; "', '"$(touch MARK)"', "line1\nline2", "EOF", "a\nEOF\ntouch MARK",
+    "a[$(touch MARK)]",
 ]  # fmt: skip
 
 
@@ -108,12 +109,89 @@ def test_text_that_is_not_a_placeholder_is_left_alone(tmp_path: Path, command: s
     assert (result.outputs or {}).get("stdout") == expected, error
 
 
-@pytest.mark.parametrize(("value", "expected"), [("41", "[42]"), ("x[$(touch MARK)]", None), ("1; 2", None)])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("41", "[42]"), ("-3", "[-2]"), ("0x1F", "[32]"), ("x[$(touch MARK)]", None), ("1; 2", None), ("HOME", None)],
+    ids=["number", "negative", "hexadecimal", "substitution", "two_commands", "name"],
+)
 def test_shell_arithmetic_takes_a_number_only(tmp_path: Path, value: str, expected: str | None) -> None:
     result, error = run("printf '[%s]' $(( {v} + 1 ))", "bash", tmp_path, v=value)
     assert not (tmp_path / "MARK").exists(), "the value ran as a command"
     assert (result.outputs or {}).get("stdout") == expected, error
     assert ("was not run" in error) == (expected is None), error
+
+
+EVALUATED = {
+    "arithmetic": ("echo $(( {v} + 1 ))", "3"),
+    "quoted_arithmetic": ('echo $(( "{v}" + 1 ))', "3"),
+    "default_in_arithmetic": ("echo $(( ${none:-{v}} + 1 ))", "3"),
+    "subscript_in_arithmetic": ("a=(5 6 7); echo $(( a[{v}] ))", "7"),
+    "arithmetic_command": ("if (( {v} > 1 )); then echo more; fi", "more"),
+    "arithmetic_loop": ("for (( i=0; i<{v}; i++ )); do printf x; done", "xx"),
+    "brackets": ("echo $[ {v} + 1 ]", "3"),
+    "quoted_brackets": ('echo "$[ {v} + 1 ]"', "3"),
+    "subscript_in_brackets": ("a=(5 6 7); echo $[ a[{v}] + 1 ]", "8"),
+    "compared_left": ("[[ {v} -gt 1 ]] && echo more", "more"),
+    "compared_right": ("[[ 1 -lt {v} ]] && echo more", "more"),
+    "compared_double": ('[[ "{v}" -gt 1 ]] && echo more', "more"),
+    "compared_single": ("[[ '{v}' -gt 1 ]] && echo more", "more"),
+    "compared_in_a_group": ("[[ ! ( {v} -gt 3 ) ]] && echo less", "less"),
+    "compared_on_a_line": ("[[ a == a &&\n{v} -gt 1\n]] && echo more", "more"),
+    "subscript": ("a=(5 6 7); echo ${a[{v}]}", "7"),
+    "quoted_subscript": ('a=(5 6 7); echo "${a[{v}]}"', "7"),
+    "assigned_subscript": ("a=(5 6 7); a[{v}]=9; echo ${a[2]}", "9"),
+    "assigned_spaced_subscript": ("a=(5 6 7); a[ {v} ]+=1; echo ${a[2]}", "71"),
+    "compound_subscript": ("a=([{v}]=9); echo ${a[2]}", "9"),
+    "offset": ("x=hello; echo ${x:{v}}", "llo"),
+    "quoted_length": ('x=hello; echo "${x:0:{v}}"', "he"),
+    "let": ("let x={v}+1; echo $x", "3"),
+    "integer": ("declare -i x={v}; echo $x", "2"),
+}
+
+
+@pytest.mark.parametrize("place", list(EVALUATED))
+def test_a_word_that_bash_evaluates_takes_a_number_only(tmp_path: Path, place: str) -> None:
+    command, expected = EVALUATED[place]
+    result, error = run(command, "bash", tmp_path, v="2")
+    assert (result.outputs or {}).get("stdout") == expected, error
+    for value in ("a[$(touch MARK)]", "payload"):
+        prefix = "payload='a[$(touch MARK)]'; " if value == "payload" else ""
+        result, error = run(prefix + command, "bash", tmp_path, v=value)
+        assert not (tmp_path / "MARK").exists(), f"{value!r} ran a command"
+        assert result.status == S.TERMINAL and "is not a number" in error, f"{value!r}: {error or result.outputs}"
+
+
+@pytest.mark.parametrize(
+    ("command", "value", "expected"),
+    [
+        pytest.param("[[ {v} == *x* && 1 -eq 1 ]] && echo has", "a x$(b)", "has", id="text_beside_a_comparison"),
+        pytest.param("[[ $(wc -c <<< {v}) -eq 5 ]] && echo five", "$(x)", "five", id="argument_in_a_comparison"),
+        pytest.param("[[ 1 -eq 1 ]]; echo {v} -eq 2", "$(x)", "$(x) -eq 2", id="after_a_comparison"),
+        pytest.param("[[ {v} -gt 5 ]] || echo small", "", "small", id="empty_operand"),
+        pytest.param("[ {v} = 5 ] || echo differs", "$(x)", "differs", id="single_bracket"),
+        pytest.param("echo $[ 1 + 1 ] '{v}'", "it's $(x)", "2 it's $(x)", id="after_brackets"),
+        pytest.param("echo x[{v}]y", "$(x)", "x[$(x)]y", id="brackets_in_a_word"),
+        pytest.param("echo 'a[{v}]=1 [[ {v} -eq 1 ]]'", "$(x)", "a[$(x)]=1 [[ $(x) -eq 1 ]]", id="quoted_text"),
+        pytest.param("cat <<EOF\n[[ {v} -eq 1 ]]\nEOF", "$(x)", "[[ $(x) -eq 1 ]]", id="heredoc"),
+        pytest.param("declare -A m; m[{v}]=1; echo ${!m[@]}", "my key", "my key", id="associative_array"),
+        pytest.param("x=1; [[ -v {v} ]] && echo set", "x", "set", id="name_of_a_variable"),
+        pytest.param("echo let {v}", "$(x)", "let $(x)", id="the_word_let"),
+    ],
+)
+def test_text_beside_shell_arithmetic_is_kept(tmp_path: Path, command: str, value: str, expected: str) -> None:
+    result, error = run(command, "bash", tmp_path, v=value)
+    assert (result.outputs or {}).get("stdout") == expected, error
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["declare -A m; m[{v}]=1; echo done", "declare -A m; echo ${m[{v}]}", "[[ -v {v} ]]; echo done"],
+    ids=["written_key", "read_key", "name_of_a_variable"],
+)
+def test_a_key_with_a_substitution_is_refused(tmp_path: Path, command: str) -> None:
+    result, error = run(command, "bash", tmp_path, v="a[$(touch MARK)]")
+    assert not (tmp_path / "MARK").exists(), "the value ran as a command"
+    assert result.status == S.TERMINAL and "holds a $ or a backquote" in error, error
 
 
 def test_a_masked_value_is_not_logged_in_its_quoted_form(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

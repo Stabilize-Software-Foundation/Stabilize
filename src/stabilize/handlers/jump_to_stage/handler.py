@@ -44,6 +44,7 @@ from stabilize.handlers.jump_to_stage.traversal import (
     get_resettable_downstream_stages,
     get_skipped_stages,
 )
+from stabilize.handlers.reentry import among, kept_and_removed
 from stabilize.models.status import WorkflowStatus
 from stabilize.persistence.transaction import TransactionHelper
 from stabilize.queue.messages import (
@@ -69,6 +70,7 @@ logger = logging.getLogger(__name__)
 # Default maximum number of jumps allowed per execution
 DEFAULT_MAX_JUMPS = 10
 JUMP_HISTORY_LIMIT = 100
+REMOVED = object()
 
 
 class JumpToStageHandler(StabilizeHandler[JumpToStage]):
@@ -108,24 +110,16 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
             f"jumping to stage {message.target_stage_ref_id}",
         )
 
-    def _synthetic_reset_mutations(
-        self,
-        execution_id: str,
-        parent_stage_id: str,
-    ) -> list[tuple[str, Any]]:
-        """Collect reset mutations for a stage's synthetic children."""
-        synthetics = self.repository.get_synthetic_stages(execution_id, parent_stage_id) or []
-        return [(s.id, self._reset) for s in synthetics]
+    def _synthetic_reset_mutations(self, execution: Workflow, stage_id: str) -> list[tuple[str, Any]]:
+        """The mutations that prepare the synthetic stages under a stage for its next run."""
+        kept, removed = kept_and_removed(among(execution.stages), stage_id)
+        return [*((s.id, self._reset) for s in kept), *((s.id, REMOVED) for s in removed)]
 
-    def _synthetic_end_mutations(
-        self,
-        execution_id: str,
-        parent_stage_id: str,
-        end_time: int,
-    ) -> list[tuple[str, Any]]:
-        """Collect the mutations that end the unfinished synthetic children of a detached stage."""
-        synthetics = self.repository.get_synthetic_stages(execution_id, parent_stage_id) or []
-        return [(s.id, partial(end_unfinished, end_time=end_time)) for s in synthetics if not s.status.is_complete]
+    def _synthetic_end_mutations(self, execution: Workflow, stage_id: str, end_time: int) -> list[tuple[str, Any]]:
+        """The mutations that end the unfinished synthetic stages under a detached stage."""
+        kept, removed = kept_and_removed(among(execution.stages), stage_id)
+        ends = partial(end_unfinished, end_time=end_time)
+        return [(s.id, ends) for s in (*kept, *removed) if not s.status.is_complete]
 
     def _apply_jump(
         self,
@@ -147,6 +141,10 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
             with self.repository.transaction(self.queue) as txn:
                 for stage_id, mutate in mutations:
                     fresh = self.repository.retrieve_stage(stage_id)
+                    if mutate is REMOVED:
+                        txn.discard_signals(message.execution_id, fresh.ref_id)
+                        txn.remove_stage(stage_id)
+                        continue
                     mutate(fresh)
                     txn.store_stage(fresh)
                     txn.purge_stage_messages(stage_id, except_message_id=message.message_id)
@@ -238,11 +236,11 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                 if downstream.ref_id in detached:
                     logger.debug("Detaching the instance %s of an earlier pass", downstream.ref_id)
                     mutations.append((downstream.id, partial(detach, end_time=now)))
-                    mutations.extend(self._synthetic_end_mutations(message.execution_id, downstream.id, now))
+                    mutations.extend(self._synthetic_end_mutations(execution, downstream.id, now))
                     continue
                 logger.debug("Resetting downstream stage: %s", downstream.ref_id)
                 mutations.append((downstream.id, reset_of(downstream)))
-                mutations.extend(self._synthetic_reset_mutations(message.execution_id, downstream.id))
+                mutations.extend(self._synthetic_reset_mutations(execution, downstream.id))
 
             # Determine if this is a forward or backward jump
             downstream_stages = get_downstream_stages(execution, target_stage.ref_id)
@@ -323,9 +321,9 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
 
                 # Reset synthetic stages for source if backward jump
                 if source_stage.ref_id in detached:
-                    mutations.extend(self._synthetic_end_mutations(message.execution_id, source_stage.id, now))
+                    mutations.extend(self._synthetic_end_mutations(execution, source_stage.id, now))
                 elif is_backward_jump:
-                    mutations.extend(self._synthetic_reset_mutations(message.execution_id, source_stage.id))
+                    mutations.extend(self._synthetic_reset_mutations(execution, source_stage.id))
 
             to_target: Any = partial(
                 apply_jump_to_target,
@@ -340,7 +338,7 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
             mutations.append((target_stage.id, to_target))
 
             # Reset synthetic stages for target
-            mutations.extend(self._synthetic_reset_mutations(message.execution_id, target_stage.id))
+            mutations.extend(self._synthetic_reset_mutations(execution, target_stage.id))
 
             # Apply every mutation + mark processed + StartStage push in ONE
             # transaction: a crash rolls the whole jump back to a consistent

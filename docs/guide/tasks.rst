@@ -55,9 +55,28 @@ and is left alone. Write ``\{key}`` to pass the text ``{key}`` to the program.
 
 The task fails with an error that names the key when a value holds shell syntax and stands where no
 quoting can protect it, for example in a ``case`` pattern inside ``$(...)`` or in the default of
-``"${VAR:-{key}}"``. It also fails for a value with a line that would end the here-document around it,
-and for anything but a number inside ``$((...))``. Up to 0.40.0 a placeholder inside single quotes
-left its value unquoted, and a value with shell syntax in it ran as a command.
+``"${VAR:-{key}}"``. It also fails for a value with a line that would end the here-document around it.
+
+Bash evaluates some words as arithmetic after it has removed the quotes, and it runs a command that
+stands in the subscript of a value such as ``a[$(cmd)]``. In these places the value has to be a number,
+otherwise the task fails before the command runs:
+
+* ``$((...))``, ``((...))`` and ``$[...]``
+* an operand of ``-eq``, ``-ne``, ``-lt``, ``-le``, ``-gt`` or ``-ge`` in ``[[ ]]``, which may also be empty
+* an argument of ``let`` or ``declare -i``
+* the offset and the length in ``${name:offset:length}``, and the subscript of an array
+
+The key of an associative array and the name in ``[[ -v name ]]`` may be any text without ``$`` and
+backquotes.
+
+.. warning::
+
+   Quoting does not protect a value from a command that evaluates its own arguments. Examples are
+   ``eval``, ``sh -c``, ``ssh``, ``read``, ``printf -v``, ``${!name}``, and an assignment to a variable
+   that was declared an integer earlier. Pass such a value through ``env`` and check it in the script.
+
+Up to 0.40.0 a placeholder inside single quotes left its value unquoted, and a value with shell syntax
+in it ran as a command.
 
 PythonTask
 ~~~~~~~~~~

@@ -102,8 +102,11 @@ def schema_mode(db_url: str) -> str:
         return str(postgres_mode(conn))
 
 
+TENANT_TABLES = ("pipeline_executions", "processed_messages", "events")
+
+
 def tenants_in(db_url: str) -> list[str]:
-    """Every tenant with a row in pipeline_executions or processed_messages."""
+    """Every tenant with a row in one of the TENANT_TABLES that the database has."""
     if db_url.startswith("sqlite"):
         import sqlite3
 
@@ -111,20 +114,20 @@ def tenants_in(db_url: str) -> list[str]:
 
         conn = sqlite3.connect(get_connection_manager()._parse_sqlite_path(db_url))
         try:
-            rows = conn.execute(
-                "SELECT DISTINCT stabilize_tenant FROM pipeline_executions "
-                "UNION SELECT DISTINCT stabilize_tenant FROM processed_messages"
-            ).fetchall()
+            return _tenants_of(conn, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
         finally:
             conn.close()
-        return sorted(str(r[0]) for r in rows)
     psycopg = import_psycopg()
     with psycopg.connect(db_url) as conn:
-        rows = conn.execute(
-            "SELECT DISTINCT stabilize_tenant FROM pipeline_executions "
-            "UNION SELECT DISTINCT stabilize_tenant FROM processed_messages"
-        ).fetchall()
-    return sorted(str(r[0]) for r in rows)
+        return _tenants_of(conn, "SELECT to_regclass(%s)")
+
+
+def _tenants_of(conn: Any, table_exists: str) -> list[str]:
+    present = [table for table in TENANT_TABLES if (conn.execute(table_exists, (table,)).fetchone() or (None,))[0]]
+    if not present:
+        return []
+    each = " UNION ".join(f"SELECT DISTINCT stabilize_tenant FROM {table}" for table in present)
+    return sorted(str(row[0]) for row in conn.execute(each).fetchall())
 
 
 def one_at_a_time(tenants: list[str]) -> Iterator[str]:

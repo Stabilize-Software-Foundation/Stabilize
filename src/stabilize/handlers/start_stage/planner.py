@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.graph import StageGraphBuilder
+from stabilize.models.stage.engine_keys import HYDRATED_KEYS
 from stabilize.models.stage.planned_digests import PLANNED_DIGESTS, planned_digests
 from stabilize.stages.builder import (
     get_default_factory,
@@ -17,9 +18,10 @@ from stabilize.stages.builder import (
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
     from stabilize.persistence.store import WorkflowStore
+    from stabilize.stages.builder import StageDefinitionBuilder
 
-HYDRATED_KEYS = "_hydrated_keys"
 DECLARED_VALUES = "_declared_values"
+BEFORE_PLANNED = "_before_planned"
 
 
 class StartStagePlannerMixin:
@@ -99,14 +101,22 @@ class StartStagePlannerMixin:
             stage.tasks[0].stage_start = True
             stage.tasks[-1].stage_end = True
 
-        # Build before stages
+        planned = [] if stage.context.get(BEFORE_PLANNED) else self._plan_before_stages(stage, builder)
+
+        # Add context flags
+        builder.add_context_flags(stage)
+        return planned
+
+    def _plan_before_stages(self, stage: StageExecution, builder: StageDefinitionBuilder) -> list[StageExecution]:
+        """Plan the before-stages once; a stage that is entered again runs the ones it has."""
         graph = StageGraphBuilder.before_stages(stage)
         builder.before_stages(stage, graph)
 
         planned = list(graph.build())
-        for s in planned:
-            s.execution = stage.execution
-
-        # Add context flags
-        builder.add_context_flags(stage)
+        if planned:
+            stage.context[BEFORE_PLANNED] = True
+        present = {child.ref_id for child in stage.before_stages()}
+        planned = [child for child in planned if child.ref_id not in present]
+        for child in planned:
+            child.execution = stage.execution
         return planned

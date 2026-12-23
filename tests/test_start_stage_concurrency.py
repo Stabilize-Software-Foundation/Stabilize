@@ -116,7 +116,6 @@ class TestStartStageConcurrencyHandling:
             stage_id=stage_d.id,
         )
 
-        # Another handler starts stage D between this handler's read and its claim
         original = repository.transaction
         others: list[StartStageHandler] = []
 

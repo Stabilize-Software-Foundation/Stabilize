@@ -1,0 +1,12 @@
+test-id: tests/test_late_upstreams.py::test_a_multi_merge_runs_for_an_upstream_that_completes_after_it[postgres]
+--- a/src/stabilize/dag/startable.py
++++ b/src/stabilize/dag/startable.py
+@@ -14,7 +14,7 @@
+     from stabilize.models.stage import StageExecution
+ 
+ JUMP_BYPASS = "_jump_bypass"
+-_FIRED = frozenset({WorkflowStatus.SUCCEEDED, WorkflowStatus.FAILED_CONTINUE})
++_FIRED = frozenset({WorkflowStatus.FAILED_CONTINUE})
+ 
+ 
+ def by_ref_id(stages: Iterable[StageExecution]) -> dict[str, StageExecution]:

@@ -4,6 +4,7 @@ concurrency:
   group: ci-${{ ref }}
   cancel_in_progress: true
 
+
 jobs:
   lint:
     name: "Lint of the fixes"
@@ -78,16 +79,15 @@ jobs:
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: New tests on the fixes
-        run: PATH="$PWD/.venv/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rfE --tb=short --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; true
+        run: PATH="$PWD/.venv/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rfEp --tb=short --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; true
       - name: Surrogate cases without xdist
-        run: PATH="$PWD/.venv/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rfE --tb=short --show-capture=no -k "surrogate" 2>&1 | cut -c1-900; true
+        run: PATH="$PWD/.venv/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rfEp --tb=short --show-capture=no -k "surrogate" 2>&1 | cut -c1-900; true
 
-  proof-1:
-    name: "Engine mutants against the new tests, part 1 of 6"
+  suite-1:
+    name: "Existing suite on the fixes, part 1 of 2"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    resources: { memory_mb: 1536 }
-    timeout_minutes: 75
+    timeout_minutes: 60
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -99,19 +99,17 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Search
-        run: REDPROOF_SUITES="tests/test_composite_stage_ends.py tests/test_sqlite_maintenance.py tests/test_identifier_line_breaks.py tests/test_http_response_text.py" REDPROOF_PG="${DATABASE_URL%/*}" REDPROOF_PG_CONTAINER= REDPROOF_PYTHON="$(command -v python3.14)" .venv/bin/python audit/redproof/run.py all --out "$PWD/.redproof" --workers 2 --sha HEAD --budget-hours 0.5 2>&1 | grep -v 'NOT PROVEN RED' | cut -c1-300; true
-      - name: Proofs
-        run: cut -f1,2 .redproof/proof.tsv
-      - name: Unproven
-        run: cat .redproof/unproven.tsv
+      - name: Unit and golden tests
+        run: |
+          git ls-files 'tests/test_*.py' 'tests/*/test_*.py' 'golden_standard_tests/test_*.py' | grep -vxFf .rodmena/new-tests.txt | awk 'NR%2==0' > /tmp/files.txt
+          wc -l < /tmp/files.txt
+          STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat /tmp/files.txt) -q -n 3 -p no:cacheprovider -rfEp --tb=short --show-capture=no 2>&1 | cut -c1-900
 
-  proof-2:
-    name: "Engine mutants against the new tests, part 2 of 6"
+  suite-2:
+    name: "Existing suite on the fixes, part 2 of 2"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    resources: { memory_mb: 1536 }
-    timeout_minutes: 75
+    timeout_minutes: 60
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -123,19 +121,17 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Search
-        run: REDPROOF_SUITES="tests/test_joins_choices_milestones.py tests/test_failure_text.py" REDPROOF_PG="${DATABASE_URL%/*}" REDPROOF_PG_CONTAINER= REDPROOF_PYTHON="$(command -v python3.14)" .venv/bin/python audit/redproof/run.py all --out "$PWD/.redproof" --workers 2 --sha HEAD --budget-hours 0.5 2>&1 | grep -v 'NOT PROVEN RED' | cut -c1-300; true
-      - name: Proofs
-        run: cut -f1,2 .redproof/proof.tsv
-      - name: Unproven
-        run: cat .redproof/unproven.tsv
+      - name: Unit and golden tests
+        run: |
+          git ls-files 'tests/test_*.py' 'tests/*/test_*.py' 'golden_standard_tests/test_*.py' | grep -vxFf .rodmena/new-tests.txt | awk 'NR%2==1' > /tmp/files.txt
+          wc -l < /tmp/files.txt
+          STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat /tmp/files.txt) -q -n 3 -p no:cacheprovider -rfEp --tb=short --show-capture=no 2>&1 | cut -c1-900
 
-  proof-3:
-    name: "Engine mutants against the new tests, part 3 of 6"
+  manual-1:
+    name: "Manual red-proofs shard 1 of 5: each diff makes its test fail and the clean tree pass"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    resources: { memory_mb: 1536 }
-    timeout_minutes: 75
+    timeout_minutes: 80
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -147,19 +143,16 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Search
-        run: REDPROOF_SUITES="tests/test_builtin_task_contracts.py tests/test_script_processes.py tests/test_definition_and_lifecycle_contracts.py" REDPROOF_PG="${DATABASE_URL%/*}" REDPROOF_PG_CONTAINER= REDPROOF_PYTHON="$(command -v python3.14)" .venv/bin/python audit/redproof/run.py all --out "$PWD/.redproof" --workers 2 --sha HEAD --budget-hours 0.5 2>&1 | grep -v 'NOT PROVEN RED' | cut -c1-300; true
-      - name: Proofs
-        run: cut -f1,2 .redproof/proof.tsv
-      - name: Unproven
-        run: cat .redproof/unproven.tsv
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=1/5 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  proof-4:
-    name: "Engine mutants against the new tests, part 4 of 6"
+  manual-2:
+    name: "Manual red-proofs shard 2 of 5: each diff makes its test fail and the clean tree pass"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    resources: { memory_mb: 1536 }
-    timeout_minutes: 75
+    timeout_minutes: 80
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -171,19 +164,16 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Search
-        run: REDPROOF_SUITES="tests/test_decision_reads.py tests/test_cost_by_workflow_size.py tests/test_stage_start_conflicts.py tests/test_nested_loops.py" REDPROOF_PG="${DATABASE_URL%/*}" REDPROOF_PG_CONTAINER= REDPROOF_PYTHON="$(command -v python3.14)" .venv/bin/python audit/redproof/run.py all --out "$PWD/.redproof" --workers 2 --sha HEAD --budget-hours 0.5 2>&1 | grep -v 'NOT PROVEN RED' | cut -c1-300; true
-      - name: Proofs
-        run: cut -f1,2 .redproof/proof.tsv
-      - name: Unproven
-        run: cat .redproof/unproven.tsv
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=2/5 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  proof-5:
-    name: "Engine mutants against the new tests, part 5 of 6"
+  manual-3:
+    name: "Manual red-proofs shard 3 of 5: each diff makes its test fail and the clean tree pass"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    resources: { memory_mb: 1536 }
-    timeout_minutes: 75
+    timeout_minutes: 80
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -195,19 +185,16 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Search
-        run: REDPROOF_SUITES="tests/test_event_delivery_and_replay.py tests/test_jumps_through_joins.py tests/test_highway_task_runs.py" REDPROOF_PG="${DATABASE_URL%/*}" REDPROOF_PG_CONTAINER= REDPROOF_PYTHON="$(command -v python3.14)" .venv/bin/python audit/redproof/run.py all --out "$PWD/.redproof" --workers 2 --sha HEAD --budget-hours 0.5 2>&1 | grep -v 'NOT PROVEN RED' | cut -c1-300; true
-      - name: Proofs
-        run: cut -f1,2 .redproof/proof.tsv
-      - name: Unproven
-        run: cat .redproof/unproven.tsv
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=3/5 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  proof-6:
-    name: "Engine mutants against the new tests, part 6 of 6"
+  manual-4:
+    name: "Manual red-proofs shard 4 of 5: each diff makes its test fail and the clean tree pass"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    resources: { memory_mb: 1536 }
-    timeout_minutes: 75
+    timeout_minutes: 80
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -219,9 +206,123 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Search
-        run: REDPROOF_SUITES="tests/test_task_error_storage.py tests/test_breaker_isolation.py tests/test_shell_placeholders.py tests/test_model_calls.py tests/test_monitor_command.py tests/test_cli_schema_selection.py" REDPROOF_PG="${DATABASE_URL%/*}" REDPROOF_PG_CONTAINER= REDPROOF_PYTHON="$(command -v python3.14)" .venv/bin/python audit/redproof/run.py all --out "$PWD/.redproof" --workers 2 --sha HEAD --budget-hours 0.5 2>&1 | grep -v 'NOT PROVEN RED' | cut -c1-300; true
-      - name: Proofs
-        run: cut -f1,2 .redproof/proof.tsv
-      - name: Unproven
-        run: cat .redproof/unproven.tsv
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=4/5 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+
+  manual-5:
+    name: "Manual red-proofs shard 5 of 5: each diff makes its test fail and the clean tree pass"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 80
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=5/5 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+
+  counts:
+    name: "Statements and round trips per stage, 0.40.0 and the fixes"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 40
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install both
+        run: |
+          uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+          uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest testcontainers
+      - name: Statements on 0.40.0
+        run: PATH="$PWD/.old/bin:$PATH" STABILIZE_PROBE_DSN="$DATABASE_URL" .old/bin/python audit/evaluations/measure_queries_per_stage.py; true
+      - name: Statements on the fixes
+        run: PATH="$PWD/.venv/bin:$PATH" STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/measure_queries_per_stage.py; true
+      - name: Round trips on 0.40.0
+        run: PATH="$PWD/.old/bin:$PATH" STABILIZE_PROBE_DSN="$DATABASE_URL" .old/bin/python audit/evaluations/probe_round_trips_per_stage.py; true
+      - name: Round trips on the fixes
+        run: PATH="$PWD/.venv/bin:$PATH" STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_round_trips_per_stage.py; true
+
+  flows-old:
+    name: "Random workflows on published 0.40.0"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 40
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install stabilize 0.40.0 from PyPI, not the checkout
+        run: uv venv .venv && uv pip install -p .venv/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest testcontainers && .venv/bin/python -c "import stabilize; print(stabilize.__version__, stabilize.__file__)"
+      - name: Random workflows
+        run: FLOWS=60 STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py; true
+
+  flows-1:
+    name: "Random workflows on the fixes: order, loop, pause"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 60
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Random workflows
+        run: FLOWS=2000 FIRST=20001 MODES="order loop pause" .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  flows-2:
+    name: "Random workflows on the fixes: cancel, restart"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 60
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Random workflows
+        run: FLOWS=2000 FIRST=30001 MODES="cancel restart" .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  flows-3:
+    name: "Random workflows on the fixes: crash, stale"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 60
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Random workflows
+        run: FLOWS=1000 FIRST=40001 MODES="crash stale" .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  flows-4:
+    name: "Random workflows on the fixes: three threaded processors on PostgreSQL"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 60
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Random workflows
+        run: FLOWS=600 FIRST=50001 MODES="threads" STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py

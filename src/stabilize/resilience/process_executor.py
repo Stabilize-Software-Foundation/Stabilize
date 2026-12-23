@@ -199,12 +199,12 @@ class ProcessIsolatedTaskExecutor:
 
     @staticmethod
     def _answer(reader: Connection) -> ProcessResult | None:
-        """What the worker sent, or None when it sent nothing."""
+        """What the worker sent, or None when it ended before it had sent a whole answer."""
         if not reader.poll(0):
             return None
         try:
             received: ProcessResult = reader.recv()
-        except EOFError:
+        except (EOFError, OSError):
             return None
         return received
 

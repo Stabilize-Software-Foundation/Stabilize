@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from stabilize.dag.startable import by_ref_id, fires_again
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.live_children import cancel_messages
 from stabilize.models.stage import SyntheticStageOwner
@@ -34,6 +35,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _ACTIVE = frozenset({WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED})
+
+
+def _unsettled(children: list[StageExecution]) -> bool:
+    """Whether a child is active, or is a multi-merge stage whose next firing is queued."""
+    known = by_ref_id(children)
+    return any(child.status in _ACTIVE or fires_again(child, known) for child in children)
 
 
 class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
@@ -133,7 +140,7 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
             self._complete_parent(stage, message)
             return
 
-        if not all_complete and any(s.status in _ACTIVE for s in before_stages):
+        if _unsettled(before_stages):
             logger.debug("ContinueParentStage for %s: a before-stage is still active", stage.name)
             return
 
@@ -254,7 +261,7 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
             self._complete_parent(stage, message)
             return
 
-        if not all_complete and any(s.status in _ACTIVE for s in after_stages):
+        if _unsettled(after_stages):
             logger.debug("ContinueParentStage for %s: a after-stage is still active", stage.name)
             return
 

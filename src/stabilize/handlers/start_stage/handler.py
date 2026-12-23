@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from stabilize.persistence.store import WorkflowStore
     from stabilize.queue import Queue
     from stabilize.resilience.config import HandlerConfig
+    from stabilize.tasks.registry import TaskRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +62,10 @@ class StartStageHandler(StartStageStarting):
         retry_delay: timedelta | None = None,
         handler_config: HandlerConfig | None = None,
         event_recorder: EventRecorder | None = None,
+        task_registry: TaskRegistry | None = None,
     ) -> None:
         super().__init__(queue, repository, retry_delay, handler_config, event_recorder)
+        self.task_registry = task_registry
 
     @property
     def message_type(self) -> type[StartStage]:

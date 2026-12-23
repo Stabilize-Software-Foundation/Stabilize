@@ -79,5 +79,5 @@ def test_a_retried_task_names_its_last_error(events: SqliteEventStore, repositor
     wf = eng.run([stage("a", "busy")])
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     retried = [e.data for e in events.get_events_for_workflow(wf.id) if e.event_type == EventType.TASK_RETRIED]
-    assert [r["last_error"].split(" (")[0] for r in retried] == ["db is busy"], retried
+    assert [str(r["last_error"]).split(" (")[0] for r in retried] == ["db is busy"], f"retried with {retried}"
     assert by_ref(wf, "a").tasks[0].task_exception_details == {}

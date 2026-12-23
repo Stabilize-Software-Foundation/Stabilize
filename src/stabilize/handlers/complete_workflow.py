@@ -11,12 +11,13 @@ from typing import TYPE_CHECKING
 
 from stabilize import metrics
 from stabilize.dag.concurrency import waits_for_slot
-from stabilize.dag.startable import by_ref_id, start_would_act
+from stabilize.dag.startable import by_ref_id, fires_again, start_would_act
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.models.status import CONTINUABLE_STATUSES, WorkflowStatus
 from stabilize.queue.messages import (
     CancelStage,
     CompleteWorkflow,
+    StartStage,
     StartWaitingWorkflows,
 )
 
@@ -206,13 +207,20 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         stages = execution.top_level_stages()
         statuses = [s.status for s in stages]
 
+        known = by_ref_id(stages)
+        due = [] if execution.is_canceled else [s for s in stages if fires_again(s, known)]
+
         # All succeeded/skipped/failed_continue -> SUCCEEDED
-        if all(s in CONTINUABLE_STATUSES for s in statuses):
+        if not due and all(s in CONTINUABLE_STATUSES for s in statuses):
             return WorkflowStatus.SUCCEEDED
 
         # Any TERMINAL -> TERMINAL
         if WorkflowStatus.TERMINAL in statuses:
             return WorkflowStatus.TERMINAL
+
+        if due:
+            self._fire_again(due, message)
+            return None
 
         if WorkflowStatus.STOPPED in statuses and not self._other_branches_incomplete(stages):
             if self._should_override_success(execution):
@@ -264,6 +272,14 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         )
         self.push_marked(message, "CompleteWorkflow", (new_message, self.retry_delay))
         return None
+
+    def _fire_again(self, due: list[StageExecution], message: CompleteWorkflow) -> None:
+        """Start each completed multi-merge stage that has an upstream it has not fired for."""
+        starts = [
+            StartStage(execution_type=message.execution_type, execution_id=message.execution_id, stage_id=stage.id)
+            for stage in due
+        ]
+        self.push_marked(message, "CompleteWorkflow", *starts)
 
     def _other_branches_incomplete(self, stages: list[StageExecution]) -> bool:
         """Check if a stage is running, or waits for a StartStage message that would act on it."""

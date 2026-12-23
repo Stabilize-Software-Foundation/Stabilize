@@ -1,0 +1,12 @@
+test-id: tests/test_stage_reentry.py::test_a_restart_of_an_ended_workflow_starts_what_was_about_to_start[sqlite]
+--- a/src/stabilize/handlers/workflow_control.py
++++ b/src/stabilize/handlers/workflow_control.py
+@@ -215,7 +215,7 @@
+             dropped_ids = {s.id for s in dropped}
+             execution.stages[:] = [s for s in execution.stages if s.id not in dropped_ids]
+             reopen = execution.status.is_complete
+-            startable = self._startable_beside(stage) if reopen else []
++            startable = [] if reopen else self._startable_beside(stage)
+             with self.repository.transaction(self.queue) as txn:
+                 txn.store_stage(stage)
+                 for child in kept:

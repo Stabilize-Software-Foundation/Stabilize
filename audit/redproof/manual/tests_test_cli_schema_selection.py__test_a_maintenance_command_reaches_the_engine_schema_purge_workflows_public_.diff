@@ -1,0 +1,12 @@
+test-id: tests/test_cli_schema_selection.py::test_a_maintenance_command_reaches_the_engine_schema[purge-workflows-public]
+--- a/src/stabilize/cli/config.py
++++ b/src/stabilize/cli/config.py
+@@ -177,7 +177,7 @@
+ def configured_url(config: dict[str, Any]) -> str:
+     """The URL of *config*, with its schema carried as the search path."""
+     schema = config.get("schema")
+-    if not schema:
++    if schema:
+         return build_db_url(config)
+     params = dict(config.get("connect_params") or {})
+     params["options"] = f"{params.get('options', '')} -c search_path={validate_schema_name(schema)}".strip()

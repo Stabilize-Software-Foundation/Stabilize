@@ -1,0 +1,12 @@
+test-id: tests/test_shell_placeholders.py::test_a_word_that_bash_evaluates_takes_a_number_only[compound_subscript]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -292,8 +292,6 @@
+             return _NUMERIC if _PARAMETER_OFFSET.match(before) else None
+         if self.stack[depth] == _HEREDOC:
+             return None
+-        if _SUBSCRIPT_START.search(before) and _SUBSCRIPT_END.match(after):
+-            return subscript
+         if _ARITHMETIC_COMMAND.search(before):
+             return _NUMERIC
+         _, opened, test = before.rpartition("[[")
