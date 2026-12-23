@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from stabilize.models.status import WorkflowStatus
+
 TENANT_COLUMN = "stabilize_tenant"
 
 PIPELINE_EXECUTIONS: tuple[str, ...] = (
@@ -225,12 +227,7 @@ def select_list(table: str, backend: str, alias: str | None = None) -> str:
     return ", ".join(f"{prefix}{column}" for column in columns(table, backend))
 
 
-def settled_outputs(last_firing: str) -> str:
-    """The outputs column of a stage row; *last_firing* reads those of the last firing in its context.
-
-    A multi-merge stage that runs again for another upstream has no outputs of its own until it completes.
-    """
-    return (
-        "CASE WHEN join_type = 'MULTI_MERGE' AND status NOT IN ('SUCCEEDED', 'FAILED_CONTINUE') "
-        f"THEN COALESCE({last_firing}, outputs) ELSE outputs END AS outputs"
-    )
+def context_if_unfinished() -> str:
+    """The context column of a stage row, NULL for a stage that has completed."""
+    ended = ", ".join(f"'{status.name}'" for status in WorkflowStatus if status.is_complete)
+    return f"CASE WHEN status IN ({ended}) THEN NULL ELSE context END AS unfinished"

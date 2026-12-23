@@ -22,9 +22,7 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _processor(repository: WorkflowStore, queue: Queue):
-    return make_processor(
-        repository, queue, slots.TASKS, task_backoff_min_delay_ms=100, task_backoff_max_delay_ms=100
-    )
+    return make_processor(repository, queue, slots.TASKS, task_backoff_min_delay_ms=100, task_backoff_max_delay_ms=100)
 
 
 def _run_threaded(repository: WorkflowStore, queue: Queue, wf: Workflow, key: str | None) -> tuple[int, Workflow]:

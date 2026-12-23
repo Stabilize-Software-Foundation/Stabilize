@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from stabilize import StageExecution, Task, TaskResult, Workflow
 from stabilize.handlers.jump_to_stage.traversal import get_downstream_stages
-from stabilize.models.stage import JoinType
+from stabilize.models.stage import JoinType, SplitType
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.stages.loop_builder import LoopBuilder
+from stabilize.tasks.interface import RetryableTask
 from tests.flow_engine import Engine, by_ref, show, stage
 
 
@@ -138,6 +140,74 @@ def test_a_jump_runs_a_multi_merge_once(repository: Any, queue: Any, shape: str,
     wf = eng.run(stages)
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     assert eng.mark.ran.count("mm") == expected, show(wf, eng)
+
+
+class Polls(RetryableTask):
+    def get_timeout(self) -> timedelta:
+        return timedelta(seconds=20)
+
+    def get_backoff_period(self, s: StageExecution, duration: timedelta) -> timedelta:
+        return timedelta(milliseconds=5)
+
+
+class Triggers(Polls):
+    """Records the upstream it runs for. When it waits, its first run ends only by a reset of the stage."""
+
+    def __init__(self, waits: bool) -> None:
+        self.waits = waits
+        self.seen: list[str | None] = []
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        if self.waits and s.tasks[0].generation == 0:
+            return TaskResult.running()
+        self.seen.append(s.context.get("_mm_trigger"))
+        return TaskResult.success()
+
+
+class Round(Task):
+    def __init__(self) -> None:
+        self.runs = 0
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        self.runs += 1
+        return TaskResult.success(outputs={"round": self.runs})
+
+
+@pytest.mark.parametrize(("condition", "second"), [("round == 2", "x"), ("False", None)], ids=["chosen", "left_out"])
+def test_a_merge_runs_in_each_pass_of_a_loop(repository: Any, queue: Any, condition: str, second: str | None) -> None:
+    jump = Jump("x")
+    merge = Triggers(waits=False)
+    eng = Engine(repository, queue, {"jump": jump, "round": Round(), "merge": merge})
+    stages = [
+        stage("outside", "mark"),
+        stage("x", "round", split_type=SplitType.OR, split_conditions={"mm": condition}),
+        stage("mm", "merge", {"outside", "x"}, join_type=JoinType.MULTI_MERGE),
+        stage("check", "jump", {"mm", "x"}),
+    ]
+    wf = eng.run(stages, timeout=8)
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert merge.seen == ["outside", second], show(wf, eng)
+
+
+def test_a_firing_that_a_jump_interrupts_runs_again(file_repository: Any, file_queue: Any) -> None:
+    jump = Jump("x")
+    merge = Triggers(waits=True)
+
+    class AfterTheMerge(Polls):
+        def execute(self, s: StageExecution) -> TaskResult:
+            started = by_ref(file_repository.retrieve(s.execution.id), "mm").status == S.RUNNING
+            return TaskResult.success() if started or jump.ran else TaskResult.running()
+
+    eng = Engine(file_repository, file_queue, {"jump": jump, "after": AfterTheMerge(), "merge": merge})
+    stages = [
+        stage("outside", "mark"),
+        stage("x", "after"),
+        stage("mm", "merge", {"outside", "x"}, join_type=JoinType.MULTI_MERGE),
+        stage("check", "jump", {"mm", "x"}, join_type=JoinType.DISCRIMINATOR),
+    ]
+    wf = eng.run(stages, timeout=10)
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert (jump.ran, sorted(map(str, merge.seen))) == (2, ["outside", "x"]), show(wf, eng)
 
 
 def test_a_jump_target_is_found_behind_a_long_chain() -> None:

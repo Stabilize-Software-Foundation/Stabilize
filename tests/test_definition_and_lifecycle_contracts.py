@@ -16,7 +16,7 @@ from stabilize.models.stage.definition import stage_from_definition, stage_to_de
 from stabilize.validation import SchemaValidator
 from tests.flow_engine import by_ref, stage
 
-LIFECYCLE = '''
+LIFECYCLE = """
 import sys, threading, time
 from stabilize.lifecycle import LifecycleManager
 m = LifecycleManager(shutdown_timeout=3)
@@ -30,7 +30,7 @@ else:
     os.kill(os.getpid(), signal.SIGTERM)
     time.sleep(0.2)
 print("completed", m.wait_for_shutdown(timeout=6), "callback", bool(done))
-'''
+"""
 
 
 EXIT = """

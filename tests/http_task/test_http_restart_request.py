@@ -202,9 +202,7 @@ def test_the_record_of_a_failed_attempt_holds_only_the_request_keys_the_response
     assert "was" not in record["body"]
 
 
-def test_a_request_value_changed_between_the_failure_and_the_restart_is_sent(
-    stack: Stack, failing_server: str
-) -> None:
+def test_a_request_value_changed_between_the_failure_and_the_restart_is_sent(stack: Stack, failing_server: str) -> None:
     _, _, second = _fail_then_restart(
         stack,
         edit={"body": "set after the failure"},

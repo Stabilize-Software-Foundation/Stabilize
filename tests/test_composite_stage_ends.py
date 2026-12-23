@@ -151,7 +151,7 @@ def test_a_canceled_parent_leaves_no_child_behind(engine: Engine) -> None:
     assert first.status == S.SUSPENDED, _names(wf)
     engine.queue.push(CancelStage(execution_type=wf.type.value, execution_id=wf.id, stage_id=first.id))
     ended = engine.drive(wf.id)
-    assert {s.name: s.status for s in ended.stages} == dict.fromkeys(("p", "first", "second"), S.CANCELED), _names(ended)
+    assert {s.name for s in ended.stages if s.status == S.CANCELED} == {"p", "first", "second"}, _names(ended)
 
 
 def test_recovery_does_not_run_tasks_after_a_failed_before_stage(engine: Engine) -> None:

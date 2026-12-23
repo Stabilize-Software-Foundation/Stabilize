@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 from stabilize.dag.merge import merged_ancestors
-from stabilize.persistence.columns import select_list, settled_outputs
+from stabilize.persistence.columns import context_if_unfinished, select_list
 from stabilize.persistence.postgres.converters import (
     row_to_stage,
     row_to_task,
@@ -61,14 +61,13 @@ _DOWNSTREAM = (
     "execution_id = %(execution_id)s AND %(ref_id)s = ANY(requisite_stage_ref_ids) AND stabilize_tenant = %(tenant)s"
 )
 _SYNTHETIC = "execution_id = %(execution_id)s AND parent_stage_id = %(parent_id)s AND stabilize_tenant = %(tenant)s"
-_OUTPUTS = settled_outputs("context->'_mm_firings'->-1->'outputs'")
 _ANCESTORS_SQL = (
     "WITH RECURSIVE ancestor(ref_id) AS ("
     "SELECT unnest(requisite_stage_ref_ids) FROM stage_executions "
     "WHERE execution_id = %(execution_id)s AND ref_id = %(ref_id)s AND stabilize_tenant = %(tenant)s "
     "UNION SELECT unnest(s.requisite_stage_ref_ids) FROM ancestor a JOIN stage_executions s ON s.ref_id = a.ref_id "
     "AND s.execution_id = %(execution_id)s AND s.stabilize_tenant = %(tenant)s) "
-    f"SELECT ref_id, requisite_stage_ref_ids, {_OUTPUTS} "
+    f"SELECT ref_id, requisite_stage_ref_ids, outputs, {context_if_unfinished()} "
     "FROM stage_executions WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s "
     "AND ref_id = ANY(ARRAY(SELECT ref_id FROM ancestor))"
 )
@@ -131,6 +130,10 @@ def get_synthetic_stages(engine: Any, execution_id: str, parent_stage_id: str) -
         return _stages_then_tasks(conn, _SYNTHETIC, key)
 
 
+def _object(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else json.loads(value or "{}")
+
+
 def get_merged_ancestor_outputs(engine: Any, execution_id: str, stage_ref_id: str) -> dict[str, Any]:
     """Get merged outputs from all ancestor stages."""
     key = {"execution_id": execution_id, "ref_id": stage_ref_id, "tenant": engine.tenant}
@@ -138,11 +141,12 @@ def get_merged_ancestor_outputs(engine: Any, execution_id: str, stage_ref_id: st
         (rows,) = rows_of(conn, (_ANCESTORS_SQL,), key)
     requisites_of: dict[str, set[str]] = {}
     outputs_of: dict[str, dict[str, Any]] = {}
+    unfinished: dict[str, dict[str, Any]] = {}
     for row in rows:
-        outputs = row["outputs"]
         requisites_of[row["ref_id"]] = set(row["requisite_stage_ref_ids"] or [])
-        outputs_of[row["ref_id"]] = outputs if isinstance(outputs, dict) else json.loads(outputs or "{}")
-    return merged_ancestors(stage_ref_id, requisites_of, outputs_of)
+        outputs_of[row["ref_id"]] = _object(row["outputs"])
+        unfinished[row["ref_id"]] = _object(row["unfinished"])
+    return merged_ancestors(stage_ref_id, requisites_of, outputs_of, unfinished)
 
 
 def retrieve_by_pipeline_config_id(

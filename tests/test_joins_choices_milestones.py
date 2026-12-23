@@ -64,7 +64,8 @@ def test_a_gated_stage_runs_only_while_the_milestone_is_in_its_status(
 def test_a_milestone_status_name_is_checked_when_the_workflow_is_built(status: str) -> None:
     def build() -> Any:
         return Workflow.create(
-            application="r", name="x",
+            application="r",
+            name="x",
             stages=[stage("a", "mark"), stage("g", "mark", milestone_ref_id="a", milestone_status=status)],
         )
 
@@ -145,9 +146,7 @@ def test_an_unreachable_n_of_m_threshold_ends_promptly(repository: Any, queue: A
 
 
 @pytest.mark.parametrize("chosen", [False, True], ids=["left_out", "reached"])
-def test_a_threshold_join_is_decided_when_a_branch_reaches_it(
-    repository: Any, queue: Any, chosen: bool
-) -> None:
+def test_a_threshold_join_is_decided_when_a_branch_reaches_it(repository: Any, queue: Any, chosen: bool) -> None:
     calls = itertools.count()
 
     class Slow(Task):

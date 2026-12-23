@@ -31,7 +31,7 @@ from stabilize.handlers.jump_to_stage.detach import (
     in_turn,
 )
 from stabilize.handlers.jump_to_stage.reset import (
-    keeping_upstreams,
+    reset_for_jump,
     reset_stage_for_retry,
     reset_stage_to_skipped,
     reset_stage_to_succeeded,
@@ -43,6 +43,7 @@ from stabilize.handlers.jump_to_stage.traversal import (
     get_released_stages,
     get_resettable_downstream_stages,
     get_skipped_stages,
+    readers_outside,
 )
 from stabilize.handlers.reentry import among, kept_and_removed
 from stabilize.models.status import WorkflowStatus
@@ -215,10 +216,18 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                 return
             new_jump_count = jump_count + 1
             now = self.current_time_millis()
+            readers = readers_outside(execution, scope)
 
             def reset_of(stage: StageExecution) -> Any:
-                outside = stage.requisite_stage_ref_ids - scope
-                steps: list[Any] = [keeping_upstreams(self._reset, outside) if outside else self._reset]
+                steps: list[Any] = [
+                    partial(
+                        reset_for_jump,
+                        source_id=source_stage.id,
+                        scope=scope,
+                        readers=readers.get(stage.ref_id, set()),
+                        task_registry=self.task_registry,
+                    )
+                ]
                 if detached & stage.requisite_stage_ref_ids:
                     steps.append(partial(forget, refs=detached))
                 if stage.ref_id == counted_on:
@@ -331,6 +340,8 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                 jump_count=new_jump_count,
                 history=jump_history,
                 passed=passed,
+                scope=scope,
+                readers=readers.get(target_stage.ref_id, set()),
                 task_registry=self.task_registry,
             )
             if target_stage.ref_id == counted_on:

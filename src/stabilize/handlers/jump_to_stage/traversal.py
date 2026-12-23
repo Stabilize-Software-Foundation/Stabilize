@@ -5,8 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+from stabilize.models.status import WorkflowStatus
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from collections.abc import Set as AbstractSet
 
     from stabilize.models.stage import StageExecution
     from stabilize.models.workflow import Workflow
@@ -88,6 +91,22 @@ def _enclosed_by(execution: Workflow, scope: Iterable[str]) -> list[StageExecuti
                 enclosed.append(stage)
                 pending.append(stage.ref_id)
     return enclosed
+
+
+def readers_outside(execution: Workflow, scope: AbstractSet[str]) -> dict[str, set[str]]:
+    """For each stage in *scope*, the started stages outside it that depend on it directly or through *scope*."""
+    requisites = {stage.ref_id: stage.requisite_stage_ref_ids for stage in execution.stages}
+    readers: dict[str, set[str]] = defaultdict(set)
+    for stage in execution.stages:
+        if stage.ref_id in scope or stage.status == WorkflowStatus.NOT_STARTED:
+            continue
+        pending = [stage.ref_id]
+        while pending:
+            for ref_id in requisites.get(pending.pop(), set()) & scope:
+                if stage.ref_id not in readers[ref_id]:
+                    readers[ref_id].add(stage.ref_id)
+                    pending.append(ref_id)
+    return readers
 
 
 def get_resettable_downstream_stages(

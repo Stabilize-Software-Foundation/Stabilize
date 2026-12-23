@@ -7,6 +7,7 @@ tests/test_decision_reads.py
 tests/test_definition_and_lifecycle_contracts.py
 tests/test_event_delivery_and_replay.py
 tests/test_failure_text.py
+tests/test_held_deliveries.py
 tests/test_highway_task_runs.py
 tests/test_http_response_text.py
 tests/test_identifier_line_breaks.py

@@ -69,6 +69,7 @@ CONTROL_FLOW_KEYS = frozenset(
         "_jump_count",
         "_jump_history",
         "_jump_outputs",
+        "_last_outputs",
         "_mi_detached",
         "_mi_dynamic",
         "_mi_dynamic_refused",

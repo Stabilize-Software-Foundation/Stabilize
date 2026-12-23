@@ -17,14 +17,19 @@ from __future__ import annotations
 import logging
 import os
 from collections import deque
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from stabilize.models.stage.engine_keys import LOOP_KEYS
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from collections.abc import Set as AbstractSet
 
 logger = logging.getLogger(__name__)
 
 STRICT_ENV = "STABILIZE_MERGE_STRICT"
 LOOP_ITERATIONS = "_loop_iterations"
+LAST_OUTPUTS = "_last_outputs"
 
 
 class AmbiguousOutputMergeError(Exception):
@@ -193,10 +198,29 @@ def merge_ancestor_outputs(
     return merged
 
 
+def _read_by(ancestors: AbstractSet[str], outputs: dict[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
+    """What a stage with *ancestors* reads of one that has not completed: its last complete run, or its outputs.
+
+    The last run counts when an ancestor has read it, or when it names no reader.
+    """
+    last = context.get(LAST_OUTPUTS)
+    if not last:
+        return outputs
+    readers = last["readers"]
+    return dict(last["outputs"]) if readers is None or not ancestors.isdisjoint(readers) else outputs
+
+
 def merged_ancestors(
-    stage_ref_id: str, requisites_of: dict[str, set[str]], outputs_of: dict[str, dict[str, Any]]
+    stage_ref_id: str,
+    requisites_of: dict[str, set[str]],
+    outputs_of: dict[str, dict[str, Any]],
+    unfinished: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """The merged outputs of the stages given, which are a stage's ancestors; the stage itself is left out."""
+    """The merged outputs of the stages given, which are a stage's ancestors; the stage itself is left out.
+
+    *unfinished* holds the context of each ancestor that has not completed.
+    """
     ancestors = set(requisites_of) - {stage_ref_id}
     ordered = topological_order(ancestors, requisites_of)
-    return merge_ancestor_outputs(ordered, outputs_of, requisites_of, stage_ref_id=stage_ref_id)
+    read = {ref: _read_by(ancestors, outputs, unfinished.get(ref, {})) for ref, outputs in outputs_of.items()}
+    return merge_ancestor_outputs(ordered, read, requisites_of, stage_ref_id=stage_ref_id)

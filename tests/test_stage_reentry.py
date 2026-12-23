@@ -115,6 +115,20 @@ def test_a_restart_of_an_ended_workflow_starts_what_was_about_to_start(engine: E
     assert sorted(engine.mark.ran) == ["a", "c", "d"], show(wf, engine)
 
 
+@pytest.mark.parametrize("ended", [S.CANCELED, S.TERMINAL], ids=lambda s: s.name)
+def test_a_restart_of_a_stage_that_can_never_start_ends_the_workflow_again(engine: Engine, ended: S) -> None:
+    stages = [stage("a", "mark"), stage("b", "mark", {"a"}), stage("c", "mark", {"b"})]
+    wf = Workflow.create(application="repro", name="repro", stages=stages)
+    wf.status = ended
+    for ref, status in (("a", ended), ("c", S.SUCCEEDED)):
+        one = by_ref(wf, ref)
+        one.status = one.tasks[0].status = status
+    engine.store.store(wf)
+    wf = _restart(engine, wf, "c")
+    assert wf.status == ended, show(wf, engine)
+    assert (by_ref(wf, "c").status, engine.mark.ran) == (S.NOT_STARTED, []), show(wf, engine)
+
+
 def test_a_failed_stage_leaves_no_cancellation_that_could_meet_its_restart(engine: Engine) -> None:
     wf = Workflow.create(application="repro", name="repro", stages=[stage("a", "fails_first")])
     engine.store.store(wf)

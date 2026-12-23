@@ -20,9 +20,7 @@ ONE_STAGE = "FROM stage_executions WHERE id = %(id)s AND stabilize_tenant = %(te
 _OWNER = f"(SELECT execution_id {ONE_STAGE})"
 
 STAGE_SQL = f"SELECT {_STAGE} {ONE_STAGE}"
-STAGE_OWNER_SQL = (
-    f"SELECT {_PIPELINE} FROM pipeline_executions WHERE id = {_OWNER} AND stabilize_tenant = %(tenant)s"
-)
+STAGE_OWNER_SQL = f"SELECT {_PIPELINE} FROM pipeline_executions WHERE id = {_OWNER} AND stabilize_tenant = %(tenant)s"
 
 
 def related_sql(upstream_when: str = "TRUE") -> str:

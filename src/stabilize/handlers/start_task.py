@@ -12,6 +12,7 @@ from stabilize.error_codes import classify_error
 from stabilize.errors import truncate_error
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.run_task.execution import resolve_task
+from stabilize.handlers.run_task.generation import same_generation
 from stabilize.models.stage.completion_records import mark_gate_checked, record_completion
 from stabilize.models.stage.consumed_signal import retire_signal
 from stabilize.models.status import WorkflowStatus
@@ -78,13 +79,15 @@ class StartTaskHandler(StabilizeHandler[StartTask]):
         """Inner handle logic to be retried."""
 
         def on_task(stage: StageExecution, task_model: TaskExecution) -> None:
-            # Idempotency check - only start tasks that are NOT_STARTED
-            if task_model.status != WorkflowStatus.NOT_STARTED:
+            of_an_earlier_run = message.generation is not None and not same_generation(task_model, message)
+            if of_an_earlier_run or task_model.status != WorkflowStatus.NOT_STARTED:
                 logger.debug(
-                    "Ignoring StartTask for %s (%s) - already %s",
+                    "Ignoring StartTask for %s (%s) of generation %s - it is %s in generation %d",
                     task_model.name,
                     task_model.id,
+                    message.generation,
                     task_model.status,
+                    task_model.generation,
                 )
                 # Mark message as processed to prevent infinite reprocessing
                 if message.message_id:

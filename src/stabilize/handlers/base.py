@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from datetime import timedelta
 from typing import TYPE_CHECKING, Generic, TypeVar
 
+from stabilize.dag.merge import LAST_OUTPUTS
 from stabilize.errors import ConcurrencyError
 from stabilize.handlers.conflict_retry import retry_conflicts
 from stabilize.handlers.event_recording import EventRecordingMixin
@@ -360,6 +361,7 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
         )
         stage.status = new_status
         if new_status.is_complete:
+            stage.context.pop(LAST_OUTPUTS, None)
             drop_context_signals(stage, new_status)
         self.record_status_transition("stage", stage.id, _workflow_id_of(stage), old_status, new_status, stage.version)
 

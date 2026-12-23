@@ -86,9 +86,9 @@ def test_a_member_that_finished_and_then_lost_passes_nothing_downstream(stack: S
     assert stack.store.retrieve(workflow.id).status == WorkflowStatus.SUCCEEDED
     winner, loser = _winner_and_loser(stack, workflow)
     assert loser.outputs == {}, f"a member that lost the deferred choice kept its outputs: {loser.outputs}"
-    assert After.seen == [
-        {"member": winner.ref_id, f"from_{winner.ref_id}": True, f"from_{loser.ref_id}": None}
-    ], f"the stage after the choice received the loser's outputs: {After.seen}"
+    assert After.seen == [{"member": winner.ref_id, f"from_{winner.ref_id}": True, f"from_{loser.ref_id}": None}], (
+        f"the stage after the choice received the loser's outputs: {After.seen}"
+    )
 
 
 def test_the_winner_of_the_choice_passes_its_outputs_downstream(stack: Stack) -> None:
@@ -125,6 +125,6 @@ def test_a_finished_member_pruned_by_the_winner_passes_nothing_downstream(stack:
     _, loser = _winner_and_loser(stack, workflow)
     assert loser.id == other.id
     assert loser.outputs == {}, f"a finished member pruned by the winner kept its outputs: {loser.outputs}"
-    assert After.seen == [
-        {"member": winner.ref_id, f"from_{winner.ref_id}": True, f"from_{loser.ref_id}": None}
-    ], f"the stage after the choice received the loser's outputs: {After.seen}"
+    assert After.seen == [{"member": winner.ref_id, f"from_{winner.ref_id}": True, f"from_{loser.ref_id}": None}], (
+        f"the stage after the choice received the loser's outputs: {After.seen}"
+    )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from stabilize.dag.merge import LAST_OUTPUTS
 from stabilize.dag.readiness import MM_FIRINGS, MM_TRIGGER, multi_merge_candidates
 from stabilize.handlers.jump_to_stage.reset import reset_stage_for_retry, reset_tasks
 from stabilize.handlers.reentry import kept_and_removed, stored
@@ -41,12 +42,13 @@ def rearm(
     firings = list(stage.context.get(MM_FIRINGS) or ())
     firings.append(
         {
-            "trigger": stage.context.get(MM_TRIGGER),
+            "trigger": stage.context.pop(MM_TRIGGER, None),
             "status": stage.status.name,
             "outputs": dict(stage.outputs or {}),
         }
     )
     stage.context[MM_FIRINGS] = firings
+    stage.context[LAST_OUTPUTS] = {"outputs": dict(stage.outputs or {}), "readers": None}
 
     stage.status = WorkflowStatus.NOT_STARTED
     stage.start_time = None

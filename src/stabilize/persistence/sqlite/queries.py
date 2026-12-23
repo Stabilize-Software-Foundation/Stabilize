@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.merge import merged_ancestors
-from stabilize.persistence.columns import select_list, settled_outputs
+from stabilize.persistence.columns import context_if_unfinished, select_list
 from stabilize.persistence.sqlite.converters import row_to_stage, row_to_task
 from stabilize.persistence.store.criteria import cursor_sql, order_sql, time_window_sql, version_sql
 
@@ -14,7 +14,6 @@ _STAGE = select_list("stage_executions", "sqlite")
 _TASK = select_list("task_executions", "sqlite")
 _STAGE_QUALIFIED = select_list("stage_executions", "sqlite", alias="stage_executions")
 _REQUISITES = "json_each(COALESCE(NULLIF(s.requisite_stage_ref_ids, ''), '[]')) r"
-_OUTPUTS = settled_outputs("json_extract(context, '$._mm_firings[#-1].outputs')")
 _ANCESTORS_SQL = f"""
     WITH RECURSIVE ancestor(ref_id) AS (
         SELECT r.value FROM stage_executions s, {_REQUISITES}
@@ -23,7 +22,7 @@ _ANCESTORS_SQL = f"""
         SELECT r.value FROM ancestor a, stage_executions s, {_REQUISITES}
         WHERE s.execution_id = :execution_id AND s.ref_id = a.ref_id AND s.stabilize_tenant = :tenant
     )
-    SELECT ref_id, requisite_stage_ref_ids, {_OUTPUTS}
+    SELECT ref_id, requisite_stage_ref_ids, outputs, {context_if_unfinished()}
     FROM stage_executions WHERE execution_id = :execution_id AND stabilize_tenant = :tenant
     AND ref_id IN (SELECT ref_id FROM ancestor)
 """
@@ -190,7 +189,8 @@ def get_merged_ancestor_outputs(
     ).fetchall()
     requisites_of = {row["ref_id"]: set(json.loads(row["requisite_stage_ref_ids"] or "[]")) for row in rows}
     outputs_of = {row["ref_id"]: json.loads(row["outputs"] or "{}") for row in rows}
-    return merged_ancestors(stage_ref_id, requisites_of, outputs_of)
+    unfinished = {row["ref_id"]: json.loads(row["unfinished"]) for row in rows if row["unfinished"]}
+    return merged_ancestors(stage_ref_id, requisites_of, outputs_of, unfinished)
 
 
 def retrieve_by_pipeline_config_id(

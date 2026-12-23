@@ -8,6 +8,7 @@ import pytest
 from stabilize import StageExecution, Workflow
 from stabilize.dag.readiness import PredicatePhase, evaluate_readiness
 from stabilize.handlers.complete_workflow import CompleteWorkflowHandler
+from stabilize.handlers.jump_to_stage.reset import last_outputs
 from stabilize.models.stage import JoinType
 from stabilize.models.stage.stage import CLAIM_MESSAGE
 from stabilize.models.status import ACTIVE_STATUSES
@@ -129,9 +130,7 @@ def test_a_stage_that_is_planned_comes_without_its_upstreams(
     repository: Any, status: S, names: list[str], context: dict[str, Any], refs: set[str]
 ) -> None:
     target = _with(status, stage("c", names, {"a"}, context=context))
-    workflow = Workflow.create(
-        application="decide", name="p", stages=[_with(S.SUCCEEDED, stage("a", "mark")), target]
-    )
+    workflow = Workflow.create(application="decide", name="p", stages=[_with(S.SUCCEEDED, stage("a", "mark")), target])
     repository.store(workflow)
     read = repository.retrieve_to_start(target.id, workflow.id)
     assert {s.ref_id for s in read.execution.stages} == refs
@@ -187,19 +186,52 @@ def test_outputs_come_from_every_ancestor_and_no_other_stage(repository: Any, gr
     assert repository.get_merged_ancestor_outputs(workflow.id, "no-such-stage") == {}
 
 
-@pytest.mark.parametrize("status", [S.NOT_STARTED, S.RUNNING, S.SUCCEEDED], ids=lambda s: s.name)
-def test_a_multi_merge_that_runs_again_keeps_its_last_outputs_for_the_stages_behind_it(
-    repository: Any, status: S
+LAST = {"_last_outputs": {"outputs": {"n": 1}, "readers": ["kept", "reset"]}}
+ANY_READER = {"_last_outputs": {"outputs": {"n": 1}, "readers": None}}
+
+
+@pytest.mark.parametrize(
+    ("status", "context", "outputs", "readers", "expected"),
+    [
+        (S.SUCCEEDED, {}, {"n": 2}, {"b", "a"}, ({"n": 2}, ["a", "b"])),
+        (S.SUCCEEDED, LAST, {"n": 2}, {"a"}, ({"n": 2}, ["a"])),
+        (S.SUCCEEDED, {}, {"n": 2}, set(), None),
+        (S.SUCCEEDED, {}, {}, {"a"}, None),
+        (S.RUNNING, LAST, {"n": 2}, {"a"}, ({"n": 1}, ["a", "kept"])),
+        (S.NOT_STARTED, LAST, {}, set(), ({"n": 1}, ["kept"])),
+        (S.RUNNING, ANY_READER, {"n": 2}, {"a"}, ({"n": 1}, ["a"])),
+        (S.RUNNING, ANY_READER, {"n": 2}, set(), None),
+        (S.RUNNING, {}, {"n": 2}, {"a"}, None),
+    ],
+)
+def test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers(
+    status: S, context: dict[str, Any], outputs: dict[str, Any], readers: set[str], expected: Any
 ) -> None:
-    merge = _with(status, stage("merge", "mark", {"a", "b"}, join_type=JoinType.MULTI_MERGE))
-    merge.context["_mm_firings"] = [{"trigger": "a", "outputs": {"n": 1}}, {"trigger": "b", "outputs": {"n": 2}}]
-    merge.outputs = {"n": 3} if status == S.SUCCEEDED else {}
-    branches = [_with(S.SUCCEEDED, stage(ref, "mark")) for ref in ("a", "b")]
-    behind = [_with(S.SUCCEEDED, stage("mid", "mark", {"merge"})), stage("x", "mark", {"mid"})]
-    workflow = Workflow.create(application="decide", name="m", stages=[*branches, merge, *behind])
+    one = _with(status, stage("p", "mark", context=context))
+    one.outputs = outputs
+    kept = last_outputs(one, readers, {"reset"}).get("_last_outputs")
+    assert (kept and (kept["outputs"], kept["readers"])) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "readers", "expected"),
+    [
+        (S.NOT_STARTED, None, {"n": 1}),
+        (S.RUNNING, ["mid"], {"n": 1}),
+        (S.RUNNING, ["other"], {"n": 2}),
+        (S.SUCCEEDED, ["mid"], {"n": 2}),
+    ],
+)
+def test_the_last_complete_run_is_read_while_a_stage_runs_again(
+    repository: Any, status: S, readers: list[str] | None, expected: dict[str, int]
+) -> None:
+    again = _with(status, stage("again", "mark"))
+    again.context["_last_outputs"] = {"outputs": {"n": 1}, "readers": readers}
+    again.outputs = {"n": 2}
+    behind = [_with(S.SUCCEEDED, stage("mid", "mark", {"again"})), stage("x", "mark", {"mid"})]
+    workflow = Workflow.create(application="decide", name="m", stages=[again, *behind])
     repository.store(workflow)
-    seen = repository.get_merged_ancestor_outputs(workflow.id, "x")
-    assert seen == {"n": 3 if status == S.SUCCEEDED else 2}
+    assert repository.get_merged_ancestor_outputs(workflow.id, "x") == expected
 
 
 def test_a_store_without_the_decision_reads_runs_a_workflow_the_same_way(

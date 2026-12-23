@@ -1,0 +1,176 @@
+"""A second worker holds a message while a jump, a restart or another firing resets stages."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import timedelta
+from typing import Any
+
+import pytest
+
+from stabilize import StageExecution, Task, TaskResult, Workflow
+from stabilize.handlers.start_stage import StartStageHandler
+from stabilize.handlers.start_task import StartTaskHandler
+from stabilize.models.stage import JoinType
+from stabilize.models.status import WorkflowStatus as S
+from stabilize.queue.messages import RestartStage, StartTask
+from stabilize.tasks.interface import RetryableTask
+from tests.flow_engine import Engine, by_ref, show, stage
+
+
+class Held:
+    """Keeps back the first message that *handler_class* gets for one stage, until release()."""
+
+    def __init__(self, monkeypatch: Any, store: Any, handler_class: Any, ref_id: str) -> None:
+        self.message: Any = None
+        self.release: Callable[[], None] = lambda: None
+        original = handler_class.handle
+
+        def handle(handler: Any, message: Any) -> None:
+            if self.message is None and store.retrieve_stage(message.stage_id).ref_id == ref_id:
+                self.message = message
+                self.release = lambda: original(handler, message)
+                return
+            original(handler, message)
+
+        monkeypatch.setattr(handler_class, "handle", handle)
+
+
+class Again(Task):
+    """Releases the held message in its second run."""
+
+    def __init__(self, held: Held) -> None:
+        self.held = held
+        self.runs = 0
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        self.runs += 1
+        if self.runs == 2:
+            self.held.release()
+        return TaskResult.success(outputs={f"from_{s.ref_id}": self.runs})
+
+
+class Polls(RetryableTask):
+    def get_timeout(self) -> timedelta:
+        return timedelta(seconds=20)
+
+    def get_backoff_period(self, s: StageExecution, duration: timedelta) -> timedelta:
+        return timedelta(milliseconds=5)
+
+
+class OnceHeld(Polls):
+    """Waits until the message is held; then succeeds, or jumps to *target* the first time."""
+
+    def __init__(self, held: Held, target: str | None = None) -> None:
+        self.held = held
+        self.target = target
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        if self.held.message is None:
+            return TaskResult.running()
+        target, self.target = self.target, None
+        return TaskResult.jump_to(target) if target else TaskResult.success()
+
+
+class Seen(Task):
+    def __init__(self) -> None:
+        self.read: dict[str, Any] = {}
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        self.read = {key: value for key, value in s.context.items() if key.startswith("from_")}
+        return TaskResult.success()
+
+
+def test_a_task_start_held_over_a_jump_does_not_start_the_next_run(
+    file_repository: Any, file_queue: Any, monkeypatch: Any
+) -> None:
+    held = Held(monkeypatch, file_repository, StartTaskHandler, "beside")
+    engine = Engine(file_repository, file_queue, {"again": Again(held), "back": OnceHeld(held, "x")})
+    wf = engine.run([stage("x", "again"), stage("beside", "mark", {"x"}), stage("back", "back", {"x"})], timeout=8)
+    assert held.message is not None
+    assert wf.status == S.SUCCEEDED, show(wf, engine)
+    assert engine.mark.ran == ["beside"], show(wf, engine)
+
+
+@pytest.mark.parametrize(("generation", "runs"), [(None, 1), (1, 1), (0, 0), (2, 0)])
+def test_a_task_start_counts_for_its_own_run(repository: Any, queue: Any, generation: int | None, runs: int) -> None:
+    engine = Engine(repository, queue, {})
+    one = stage("p", "mark")
+    wf = Workflow.create(application="repro", name="repro", stages=[one])
+    wf.status = one.status = S.RUNNING
+    one.start_time = 1
+    one.tasks[0].generation = 1
+    repository.store(wf)
+    task_id = by_ref(repository.retrieve(wf.id), "p").tasks[0].id
+    queue.push(
+        StartTask(
+            execution_type=wf.type.value, execution_id=wf.id, stage_id=one.id, task_id=task_id, generation=generation
+        )
+    )
+    while engine.processor.process_one():
+        pass
+    assert len(engine.mark.ran) == runs, show(repository.retrieve(wf.id), engine)
+
+
+@pytest.mark.parametrize("again", ["jump", "restart", "firing"])
+def test_a_stage_reads_the_last_outputs_of_an_ancestor_that_runs_again(
+    file_repository: Any, file_queue: Any, monkeypatch: Any, again: str
+) -> None:
+    held, seen = Held(monkeypatch, file_repository, StartStageHandler, "end"), Seen()
+    registered = {"again": Again(held), "back": OnceHeld(held, "x"), "late": OnceHeld(held), "seen": seen}
+    engine = Engine(file_repository, file_queue, registered)
+    stages = [
+        stage("outside", "mark"),
+        stage("a", "mark", {"x"}),
+        stage("kept", "mark", {"a", "outside"}),
+        stage("end", "seen", {"kept"}),
+    ]
+    if again == "firing":
+        stages += [stage("quick", "mark"), stage("late", "late")]
+        stages.append(stage("x", "again", {"quick", "late"}, join_type=JoinType.MULTI_MERGE))
+    else:
+        stages.append(stage("x", "again"))
+    if again == "jump":
+        stages.append(stage("back", "back", {"a"}))
+    wid = engine.start(stages)
+    wf = engine.drive(wid, timeout=8)
+    if again == "restart":
+        file_queue.push(
+            RestartStage(execution_type=wf.type.value, execution_id=wf.id, stage_id=by_ref(wf, "x").id),
+        )
+        wf = engine.drive(wid, timeout=8)
+    assert wf.status == S.SUCCEEDED, show(wf, engine)
+    assert {"from_outside", "from_a", "from_kept", "from_x"} <= set(seen.read), seen.read
+    assert seen.read["from_x"] == 1
+    assert "_last_outputs" not in by_ref(wf, "x").context
+
+
+def test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not_finished(
+    file_repository: Any, file_queue: Any
+) -> None:
+    passes: list[dict[str, Any]] = []
+
+    class Slow(Polls):
+        def execute(self, s: StageExecution) -> TaskResult:
+            return TaskResult.running() if len(passes) == 1 else TaskResult.success(outputs={"from_slow": 1})
+
+    class Back(Polls):
+        def execute(self, s: StageExecution) -> TaskResult:
+            stages = file_repository.retrieve(s.execution.id).stages
+            if not passes and not all(o.status.is_complete for o in stages if o.ref_id == "slow"):
+                return TaskResult.running()
+            passes.append(dict(s.context))
+            return TaskResult.jump_to("x") if len(passes) == 1 else TaskResult.success()
+
+    engine = Engine(file_repository, file_queue, {"slow": Slow(), "back": Back()})
+    stages = [
+        stage("x", "mark"),
+        stage("fast", "mark", {"x"}),
+        stage("slow", "slow", {"x"}),
+        stage("join", "mark", {"fast", "slow"}, join_type=JoinType.DISCRIMINATOR),
+        stage("back", "back", {"join"}),
+    ]
+    wf = engine.run(stages, timeout=10)
+    assert wf.status == S.SUCCEEDED, show(wf, engine)
+    assert len(passes) == 2, show(wf, engine)
+    assert "from_fast" in passes[1] and "from_slow" not in passes[1], passes[1]
