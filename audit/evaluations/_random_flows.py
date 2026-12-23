@@ -178,9 +178,9 @@ def _known(nodes: dict[str, Node], node: Node, fates: dict[str, Fate]) -> bool:
 
 
 def carries(nodes: dict[str, Node], fates: dict[str, Fate], upstream: str, ref: str) -> bool:
-    """Whether *ref* is reached from *upstream*. A stage that is skipped starts all stages behind it."""
-    skipped = fates[upstream].status == {"SKIPPED"}
-    return not fates[upstream].pruned and (skipped or nodes[upstream].split.get(ref, True))
+    """Whether *ref* waits for *upstream*. The split of a stage that is skipped or halts is not evaluated."""
+    undecided = fates[upstream].status == {"SKIPPED"} or fates[upstream].status & HALTS
+    return not fates[upstream].pruned and bool(undecided or nodes[upstream].split.get(ref, True))
 
 
 def _waits_for_good(node: Node, live: int, blocked: int) -> bool:

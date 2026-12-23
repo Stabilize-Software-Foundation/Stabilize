@@ -92,6 +92,7 @@ class Family(StageDefinitionBuilder):
         for i in range(int(stage.context.get(place) or 0)):
             child = StageExecution(ref_id=f"{stage.ref_id}<{place}{i}", type="child", name=f"{stage.ref_id}.{place}{i}")
             child.tasks = [TaskExecution.create("quiet", "quiet", stage_start=True, stage_end=True)]
+            child.cancel_region = stage.cancel_region
             graph.append(child)
 
 

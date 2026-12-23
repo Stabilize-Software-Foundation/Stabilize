@@ -221,7 +221,7 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         if WorkflowStatus.STOPPED in statuses and not goes_on:
             if self._should_override_success(execution):
                 return WorkflowStatus.TERMINAL
-            cut_short = execution.is_canceled and WorkflowStatus.NOT_STARTED in statuses
+            cut_short = execution.is_canceled and (due or WorkflowStatus.NOT_STARTED in statuses)
             if cut_short or WorkflowStatus.CANCELED in statuses:
                 return WorkflowStatus.CANCELED
             return WorkflowStatus.SUCCEEDED

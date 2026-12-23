@@ -127,9 +127,9 @@ def _cannot_start(stage: StageExecution, held: set[str]) -> bool:
     stuck = sum(ref_id in held for ref_id in live)
     if not stuck:
         return False
-    activated = stage.context.get("_activated_branches")
-    if stage.join_type == JoinType.OR and activated is not None:
-        return any(ref_id in held for ref_id in live if ref_id in activated)
+    if stage.join_type == JoinType.OR:
+        activated = stage.context.get("_activated_branches")
+        return activated is None or any(ref_id in held for ref_id in live if ref_id in activated)
     if stage.join_type == JoinType.AND or (stage.join_type == JoinType.N_OF_M and stage.join_threshold <= 0):
         return True
     needed = stage.join_threshold if stage.join_type == JoinType.N_OF_M else 1

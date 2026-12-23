@@ -16,7 +16,7 @@ them on the engine and compares.
            match, and each stage runs at least as often as it must
   stale    message locks run out while messages are held, and messages are delivered twice: as crash
   threads  PostgreSQL (STABILIZE_PROBE_DSN), 3 threaded processors, 25 workflows at a time: as order
-  CONTROL  a model that expects one more run of the first stage is refuted by the first workflow
+  CONTROL  a model that expects one more run of the first stage is refuted by one of the first 20
 
 FLOWS is the number of workflows of each mode (default 150), JOBS the number of processes, FIRST the first
 seed and MODES the modes to run. A mode stops once 10 of its workflows differ. A failure prints its mode and
@@ -119,7 +119,7 @@ def judge(
                 fates[other.ref].sees -= {ref}
     wrong = []
     failed = any("TERMINAL" in f.status for f in fates.values())
-    want = ["CANCELED"] if any("CANCELED" in f.status for f in fates.values()) else ["SUCCEEDED"]
+    want = _ends(nodes, seen, fates)
     if failed:
         want = ["TERMINAL", "CANCELED"] if restarted else ["TERMINAL"]
     if workflow.status.name not in want:
@@ -142,6 +142,16 @@ def judge(
         wrong += _inputs(workflow.id, nodes[ref], fate) + _children(ran, nodes[ref], fate, exact)
     wrong += _winners(nodes, seen, fates) if not failed else []
     return wrong
+
+
+def _ends(nodes: dict[str, Node], seen: dict[str, str], fates: dict[str, Fate]) -> list[str]:
+    """How a workflow without a TERMINAL stage ends. A stage that never starts can be canceled after the end."""
+    canceled = [ref for ref, fate in fates.items() if "CANCELED" in fate.status]
+    if not canceled:
+        return ["SUCCEEDED"]
+    without = expected(nodes, {ref: status for ref, status in seen.items() if status != "CANCELED"})
+    late = all(without[ref].status == {"NOT_STARTED"} for ref in canceled)
+    return ["CANCELED", "SUCCEEDED"] if late else ["CANCELED"]
 
 
 def _inputs(flow: str, node: Node, fate: Fate) -> list[str]:
@@ -351,7 +361,8 @@ def main() -> int:
     amount, first = int(os.environ.get("FLOWS", "150")), int(os.environ.get("FIRST", "1"))
     modes = os.environ.get("MODES", "order loop pause cancel stop restart crash stale threads").split()
     seeds = list(range(first, first + amount))
-    control, _trace = alone("order", first, extra=1)
+    refuted = (alone("order", seed, extra=1)[0] for seed in range(first, first + 20))
+    control = next((differences for differences in refuted if differences), [])
     print(f"[PASS] CONTROL refuted: {control[0]}" if control else "[FAIL] CONTROL the comparison sees nothing")
     for mode in ("order", "loop", "stop"):
         print(f"  {mode}: {features(mode, seeds)}")

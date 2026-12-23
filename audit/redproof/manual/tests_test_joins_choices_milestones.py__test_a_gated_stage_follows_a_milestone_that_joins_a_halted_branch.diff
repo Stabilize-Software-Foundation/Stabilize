@@ -1,0 +1,17 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[sqlite-AND-False]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[sqlite-N_OF_M-False]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[sqlite-OR-False]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[postgres-AND-False]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[postgres-N_OF_M-False]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[postgres-OR-False]
+--- a/src/stabilize/dag/milestone.py
++++ b/src/stabilize/dag/milestone.py
+@@ -54,7 +54,7 @@
+     if milestone.ref_id in held_by({stage.ref_id}, stages) or (required.is_complete and _is_child(stage, milestone)):
+         return Gate.DEADLOCK, milestone
+     halted = {s.ref_id for s in stages if s.status.is_halt}
+-    if milestone.status == WorkflowStatus.NOT_STARTED and halted and milestone.ref_id in held_by(halted, stages):
++    if halted is None and milestone.ref_id in held_by(halted, stages):
+         return Gate.PASSED, milestone
+     return Gate.WAIT, milestone
+ 

@@ -1,0 +1,15 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[sqlite-DISCRIMINATOR-True]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[sqlite-MULTI_MERGE-True]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[postgres-DISCRIMINATOR-True]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[postgres-MULTI_MERGE-True]
+--- a/src/stabilize/dag/milestone.py
++++ b/src/stabilize/dag/milestone.py
+@@ -133,7 +133,7 @@
+     if stage.join_type == JoinType.AND or (stage.join_type == JoinType.N_OF_M and stage.join_threshold <= 0):
+         return True
+     needed = stage.join_threshold if stage.join_type == JoinType.N_OF_M else 1
+-    return len(live) - stuck < needed
++    return True
+ 
+ 
+ def _is_child(stage: StageExecution, milestone: StageExecution) -> bool:

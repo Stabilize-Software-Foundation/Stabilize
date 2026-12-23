@@ -321,3 +321,29 @@ def test_a_gated_stage_is_skipped_when_its_milestone_cannot_start_any_more(
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     assert by_ref(wf, "gated").status == (S.SUCCEEDED if live else S.SKIPPED), show(wf, eng)
     assert ("gated" in eng.mark.ran) == live
+
+
+@pytest.mark.parametrize(
+    ("join", "reached"),
+    [("AND", False), ("OR", False), ("N_OF_M", False), ("DISCRIMINATOR", True), ("MULTI_MERGE", True)],
+)
+def test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch(
+    repository: Any, queue: Any, join: str, reached: bool
+) -> None:
+    class Fails(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            return TaskResult.terminal("no")
+
+    eng = Engine(repository, queue, {"fails": Fails()})
+    wf = eng.run(
+        [
+            stage("halts", "fails", context={"failPipeline": False}),
+            stage("behind", "mark", {"halts"}),
+            stage("other", "mark"),
+            stage("ticket", "mark", {"behind", "other"}, join_type=JoinType[join], join_threshold=2),
+            stage("gated", "mark", milestone_ref_id="ticket", milestone_status="SUCCEEDED"),
+        ]
+    )
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert by_ref(wf, "ticket").status == (S.SUCCEEDED if reached else S.NOT_STARTED), show(wf, eng)
+    assert by_ref(wf, "gated").status == (S.SUCCEEDED if reached else S.SKIPPED), show(wf, eng)

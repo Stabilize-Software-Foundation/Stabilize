@@ -1,2 +1,3 @@
 tests/test_stopped_branches.py
 tests/test_held_deliveries.py
+tests/test_joins_choices_milestones.py

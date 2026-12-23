@@ -198,7 +198,7 @@ def test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_a
     engine = Engine(file_repository, file_queue, registered)
     stages = [
         stage("outside", "mark"),
-        stage("x", "again"),
+        stage("x", "again", {"outside"}),
         stage("off", "mark", {"x", "outside"}, {"stageEnabled": False}),
         stage("end", "seen", {"off"}),
     ]

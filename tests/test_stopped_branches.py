@@ -103,14 +103,13 @@ def test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_ope
 def test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_branch_runs(
     file_repository: Any, file_queue: Any
 ) -> None:
-    engine = Engine(file_repository, file_queue, {"fails": Fails()})
     restarted: list[str] = []
 
     def c_has_run_again(statuses: dict[str, S]) -> bool:
         return not restarted or (engine.mark.ran.count("c") == 2 and statuses["c"] == S.SUCCEEDED)
 
     late = Until(file_repository, c_has_run_again, TaskResult.success())
-    engine.processor.task_registry.register("late", late)
+    engine = Engine(file_repository, file_queue, {"fails": Fails(), "late": late})
     stages = [
         stage("a", "fails"),
         stage("b", "mark", {"a"}),
@@ -197,3 +196,21 @@ def test_the_other_branches_decide_how_a_workflow_with_a_stopped_stage_ends(
     expected = S.TERMINAL if then_fail else S.SUCCEEDED if canceled == "nothing" else S.CANCELED
     assert wf.status == expected, show(wf, engine)
     assert by_ref(wf, "c").status == (S.SUCCEEDED if canceled == "nothing" else S.CANCELED), show(wf, engine)
+
+
+def test_a_canceled_workflow_with_a_stopped_stage_and_an_outstanding_firing_ends_canceled(
+    repository: Any, queue: Any
+) -> None:
+    engine = Engine(repository, queue, {})
+    merge = stage("merge", "mark", {"quick", "late"}, {"_mm_consumed": ["quick"]}, join_type=JoinType.MULTI_MERGE)
+    stages = [stage("a", "mark"), stage("quick", "mark"), stage("late", "mark"), merge]
+    wf = Workflow.create(application="repro", name="repro", stages=stages)
+    wf.status = S.RUNNING
+    for one in wf.stages:
+        one.status = S.STOPPED if one.ref_id == "a" else S.SUCCEEDED
+    repository.store(wf)
+    repository.cancel(wf.id, "a user", "no longer needed")
+    queue.push(CompleteWorkflow(**_ids(wf.id)))
+    assert engine.processor.process_one()
+    after = repository.retrieve(wf.id)
+    assert after.status == S.CANCELED, show(after, engine)
