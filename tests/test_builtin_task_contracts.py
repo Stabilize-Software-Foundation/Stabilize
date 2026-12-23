@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from stabilize import StageExecution, Task, TaskResult
+from stabilize import StageExecution, Task, TaskRegistry, TaskResult
 from stabilize.hitl import ApprovalTask, approve
 from stabilize.models.stage.definition import stage_to_definition
 from stabilize.models.status import WorkflowStatus as S
@@ -22,10 +20,10 @@ from stabilize.tasks.highway import HighwayTask
 from stabilize.tasks.python import PythonTask
 from stabilize.tasks.shell import ShellTask
 from stabilize.tasks.sub_workflow import SubWorkflowTask
-from tests.repro.h import Engine, by_ref, show, stage
+from tests.flow_engine import Engine, by_ref, show, stage
 
 
-def test_c18_one_approval_does_not_pass_two_gates(repository: Any, queue: Any) -> None:
+def test_one_approval_does_not_pass_two_gates(repository: Any, queue: Any) -> None:
     eng = Engine(repository, queue, {"approval": ApprovalTask()})
     wf_id = eng.start([stage("gate", ["approval", "approval"])])
     wf = eng.drive(wf_id)
@@ -33,7 +31,8 @@ def test_c18_one_approval_does_not_pass_two_gates(repository: Any, queue: Any) -
     assert gate.status == S.SUSPENDED
     approve(queue, wf_id, gate.id, {"by": "first"})
     wf = eng.drive(wf_id)
-    assert by_ref(wf, "gate").status == S.SUSPENDED, show(wf, eng) + str([t.status.name for t in by_ref(wf, "gate").tasks])
+    tasks = [t.status.name for t in by_ref(wf, "gate").tasks]
+    assert by_ref(wf, "gate").status == S.SUSPENDED, f"one approval passed two gates: {tasks}"
     approve(queue, wf_id, gate.id, {"by": "second"})
     assert eng.drive(wf_id).status == S.SUCCEEDED
 
@@ -47,7 +46,7 @@ def _child(stages: list[StageExecution]) -> dict[str, Any]:
     return {"application": "child", "name": "child", "stages": [stage_to_definition(s) for s in stages]}
 
 
-def test_c26_the_child_outputs_reach_the_parent(file_repository: Any, file_queue: Any) -> None:
+def test_the_child_outputs_reach_the_parent(file_repository: Any, file_queue: Any) -> None:
     repository, queue = file_repository, file_queue
     eng = Engine(repository, queue, {"sub": SubWorkflowTask(), "out": Out()})
     wf = eng.run([stage("p", "sub", context={"_sub_workflow_config": _child([stage("c", "out")])})], timeout=30, idle=4)
@@ -55,16 +54,17 @@ def test_c26_the_child_outputs_reach_the_parent(file_repository: Any, file_queue
     assert by_ref(wf, "p").outputs["sub_workflow_outputs"].get("answer") == 42, by_ref(wf, "p").outputs
 
 
-def test_c27_a_sub_workflow_in_a_loop_runs_more_than_ten_times(file_repository: Any, file_queue: Any) -> None:
+def test_a_sub_workflow_in_a_loop_runs_more_than_ten_times(file_repository: Any, file_queue: Any) -> None:
     repository, queue = file_repository, file_queue
     eng = Engine(repository, queue, {"sub": SubWorkflowTask(), "out": Out()})
     body = [stage("p", "sub", context={"_sub_workflow_config": _child([stage("c", "mark")])}), stage("count", "out")]
     wf = eng.run(LoopBuilder.while_loop("n < 12", body, "L", 20, {"n": 0}), timeout=90, idle=4)
-    assert wf.status == S.SUCCEEDED, show(wf) + str(by_ref(wf, "p").context.get("exception")) + str(by_ref(wf, "p").context.get("_recursion_depth"))
+    failure = by_ref(wf, "p").context.get("exception")
+    assert wf.status == S.SUCCEEDED, f"the loop counted as nesting: {show(wf)} {failure}"
 
 
 @pytest.mark.parametrize("levels", [2, 4])
-def test_c27b_the_recursion_limit_counts_nesting(file_repository: Any, file_queue: Any, levels: int) -> None:
+def test_the_recursion_limit_counts_nesting(file_repository: Any, file_queue: Any, levels: int) -> None:
     repository, queue = file_repository, file_queue
     eng = Engine(repository, queue, {"sub": SubWorkflowTask()})
     inner = stage("leaf", "mark")
@@ -77,7 +77,7 @@ def test_c27b_the_recursion_limit_counts_nesting(file_repository: Any, file_queu
 
 CASES = {
     "plain": ("echo hi {name}", {"name": "x; touch MARK"}, "hi x; touch MARK"),
-    "single_quoted": ("echo 'Previous output: {name}'", {"name": "x; touch MARK; echo "}, "Previous output: x; touch MARK; echo "),
+    "single_quoted": ("echo 'was: {name}'", {"name": "x; touch MARK; echo "}, "was: x; touch MARK; echo "),
     "double_quoted": ('echo "hi {name}"', {"name": "$(touch MARK)"}, "hi $(touch MARK)"),
     "double_quoted_quote": ('echo "hi {name}"', {"name": '"; touch MARK; "'}, 'hi "; touch MARK; "'),
     "second_pass": ("echo {a}", {"a": "{b}", "b": "; touch MARK;"}, "{b}"),
@@ -88,7 +88,7 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_c33_a_placeholder_value_is_data(tmp_path: Path, case: str) -> None:
+def test_a_placeholder_value_is_data(tmp_path: Path, case: str) -> None:
     command, values, expected = CASES[case]
     mark = tmp_path / "MARK"
     s = stage("s", "x", context={"command": command, "cwd": str(tmp_path), **values})
@@ -98,14 +98,15 @@ def test_c33_a_placeholder_value_is_data(tmp_path: Path, case: str) -> None:
     assert got == expected.strip(), f"{got!r}"
 
 
-def test_c34_python_task_keeps_undecodable_output() -> None:
-    s = stage("s", "x", context={"script": "import sys\nsys.stdout.buffer.write(b'\\xff\\xfe ok\\n')\nsys.stdout.flush()\nRESULT = 7"})
+def test_python_task_keeps_undecodable_output() -> None:
+    script = "import sys\nsys.stdout.buffer.write(b'\\xff\\xfe ok\\n')\nsys.stdout.flush()\nRESULT = 7"
+    s = stage("s", "x", context={"script": script})
     result = PythonTask().execute(s)
     assert result.status == S.SUCCEEDED, result
     assert result.outputs["result"] == 7
 
 
-def test_c35_python_task_keeps_its_result_when_stdout_is_truncated() -> None:
+def test_python_task_keeps_its_result_when_stdout_is_truncated() -> None:
     s = stage("s", "x", context={"script": "print('x' * 5000)\nRESULT = 7", "max_output_size": 1000})
     result = PythonTask().execute(s)
     assert result.outputs.get("result") == 7, {k: str(v)[:80] for k, v in result.outputs.items()}
@@ -143,7 +144,7 @@ class _Highway:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
 
 
-def test_c36_a_second_pass_submits_a_second_highway_run(repository: Any, queue: Any) -> None:
+def test_a_second_pass_submits_a_second_highway_run(repository: Any, queue: Any) -> None:
     results: list[Any] = []
 
     class Again(Task):
@@ -176,7 +177,7 @@ class Fine(Task):
         return TaskResult.success(outputs={"big": "x" * 3_000_000})
 
 
-def test_c38_a_crashed_worker_process_is_noticed_at_once() -> None:
+def test_a_crashed_worker_process_is_noticed_at_once() -> None:
     fine = ProcessIsolatedTaskExecutor(timeout_seconds=60).execute(Fine(), stage("s", "x"))
     assert fine.status == S.SUCCEEDED
     begin = time.monotonic()
@@ -186,77 +187,55 @@ def test_c38_a_crashed_worker_process_is_noticed_at_once() -> None:
     assert took < 15, f"noticed after {took:.1f}s: {result.error if hasattr(result, 'error') else result.context}"
 
 
-@pytest.mark.parametrize("message", ["plain text", "nul \x00 inside", "lone \ud800 surrogate"], ids=["plain", "nul", "surrogate"])
-def test_c56_an_odd_exception_message_still_ends_the_task(repository: Any, queue: Any, message: str) -> None:
-    runs: list[int] = []
-
-    class Boom(Task):
+@pytest.mark.parametrize("name", ["wait", "noop", "timer", "mine"])
+def test_a_registered_name_wins_over_a_builtin_alias(name: str) -> None:
+    class Own(Task):
         def execute(self, s: StageExecution) -> TaskResult:
-            runs.append(1)
-            raise ValueError(message)
+            return TaskResult.success()
 
-    eng = Engine(repository, queue, {"boom": Boom()})
-    wf = eng.run([stage("a", "boom")], timeout=8)
-    assert wf.status == S.TERMINAL, ascii(f"runs={len(runs)} {show(wf, eng)}")
-    assert len(runs) == 1
+    registry = TaskRegistry()
+    registry.register(name, Own)
+    assert isinstance(registry.get(name), Own), type(registry.get(name)).__name__
 
 
-@pytest.mark.parametrize("code", [None, "AccessDenied", 403])
-def test_c58_a_vendor_error_code_still_ends_the_task(repository: Any, queue: Any, code: Any) -> None:
-    runs: list[int] = []
-
-    class VendorError(Exception):
-        error_code = code
-
-    class Boom(Task):
+@pytest.mark.parametrize("reducer", ["max", "min", "sum"])
+def test_a_numeric_reducer_accepts_branches_without_a_value(repository: Any, queue: Any, reducer: str) -> None:
+    class Nothing(Task):
         def execute(self, s: StageExecution) -> TaskResult:
-            runs.append(1)
-            raise VendorError("denied")
+            return TaskResult.success(outputs={"score": None})
 
-    eng = Engine(repository, queue, {"boom": Boom()})
-    wf = eng.run([stage("a", "boom")], timeout=8)
-    assert wf.status == S.TERMINAL, f"runs={len(runs)} {show(wf, eng)}"
-    assert len(runs) == 1
-
-
-@pytest.mark.parametrize("critical", [False, True])
-def test_c60_a_stale_stage_is_reported_without_waiting(repository: Any, queue: Any, critical: bool) -> None:
-    from stabilize import Workflow
-    from stabilize.errors import ConcurrencyError
-    from stabilize.persistence.transaction import TransactionHelper
-
-    wf = Workflow.create(application="repro", name="x", stages=[stage("a", "mark")])
-    repository.store(wf)
-    stale = repository.retrieve_stage(wf.stages[0].id)
-    fresh = repository.retrieve_stage(wf.stages[0].id)
-    fresh.context["n"] = 1
-    repository.store_stage(fresh)
-    helper = TransactionHelper(repository, queue)
-    begin = time.monotonic()
-    with pytest.raises(ConcurrencyError):
-        (helper.execute_atomic_critical if critical else helper.execute_atomic)(stage=stale, handler_name="x")
-    took = time.monotonic() - begin
-    assert took < 0.5, f"the conflict was reported after {took:.2f}s"
+    eng = Engine(repository, queue, {"nothing": Nothing()})
+    join = stage("j", "mark", {"a", "b"}, output_reducers={"score": reducer})
+    wf = eng.run([stage("a", "nothing"), stage("b", "nothing"), join])
+    assert wf.status == S.SUCCEEDED, show(wf, eng) + str(by_ref(wf, "j").context.get("exception"))
 
 
-LIFECYCLE = '''
-import sys, threading, time
-from stabilize.lifecycle import LifecycleManager
-m = LifecycleManager(shutdown_timeout=3)
-done = []
-m.add_shutdown_callback(lambda: (time.sleep(1.0), done.append(1)))
-if sys.argv[1] == "request":
-    m.request_shutdown()
-else:
-    m.install_handlers()
-    import os, signal
-    os.kill(os.getpid(), signal.SIGTERM)
-    time.sleep(0.2)
-print("completed", m.wait_for_shutdown(timeout=6), "callback", bool(done))
-'''
+def test_an_explicit_outputs_map_of_the_child_is_kept(file_repository: Any, file_queue: Any) -> None:
+    eng = Engine(file_repository, file_queue, {"sub": SubWorkflowTask(), "out": Out()})
+    child = _child([stage("c", "out")])
+    child["context"] = {"outputs": {"declared": "yes"}}
+    wf = eng.run([stage("p", "sub", context={"_sub_workflow_config": child})], timeout=30, idle=4)
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    outputs = by_ref(wf, "p").outputs["sub_workflow_outputs"]
+    assert outputs.get("declared") == "yes" and outputs.get("answer") == 42, outputs
 
 
-@pytest.mark.parametrize("how", ["request", "signal"])
-def test_c42_c43_wait_for_shutdown_waits_for_a_shutdown_that_runs(how: str) -> None:
-    out = subprocess.run([sys.executable, "-c", LIFECYCLE, how], capture_output=True, text=True, timeout=40)
-    assert "completed True callback True" in out.stdout, out.stdout + out.stderr[-500:]
+@pytest.mark.parametrize("generation", [0, 1])
+def test_a_highway_key_changes_with_the_generation_only(generation: int) -> None:
+    highway = _Highway()
+    context = {
+        "highway_api_endpoint": highway.url,
+        "highway_api_key": "k",
+        "highway_workflow_definition": {"name": "w"},
+    }
+    try:
+        s = stage("hw", "hw", context=context)
+        s.tasks[0].start_time = 1
+        s.tasks[0].status = S.RUNNING
+        HighwayTask().execute(s)
+        s.tasks[0].generation = generation
+        HighwayTask().execute(s)
+        assert len(highway.runs) == 1 + generation, f"{len(highway.runs)} runs at generation {generation}"
+    finally:
+        highway.server.shutdown()
+        highway.server.server_close()

@@ -4,7 +4,16 @@ import time
 from datetime import timedelta
 from typing import Any
 
-from stabilize import Orchestrator, QueueProcessor, StageExecution, Task, TaskExecution, TaskRegistry, TaskResult, Workflow
+from stabilize import (
+    Orchestrator,
+    QueueProcessor,
+    StageExecution,
+    Task,
+    TaskExecution,
+    TaskRegistry,
+    TaskResult,
+    Workflow,
+)
 from stabilize.resilience.config import HandlerConfig
 
 
@@ -16,7 +25,13 @@ def tasks(names: list[str]) -> list[TaskExecution]:
     ]
 
 
-def stage(ref: str, names: list[str] | str, needs: set[str] | None = None, context: dict[str, Any] | None = None, **kw: Any) -> StageExecution:
+def stage(
+    ref: str,
+    names: list[str] | str,
+    needs: set[str] | None = None,
+    context: dict[str, Any] | None = None,
+    **kw: Any,
+) -> StageExecution:
     if isinstance(names, str):
         names = [names]
     kw.setdefault("type", "repro")
