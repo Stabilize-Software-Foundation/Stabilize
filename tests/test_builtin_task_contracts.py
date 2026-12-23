@@ -1,22 +1,20 @@
 from __future__ import annotations
 
-import json
 import os
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from stabilize import StageExecution, Task, TaskRegistry, TaskResult
+from stabilize.errors import TransientError
 from stabilize.hitl import ApprovalTask, approve
 from stabilize.models.stage.definition import stage_to_definition
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.resilience.process_executor import ProcessIsolatedTaskExecutor
 from stabilize.stages.loop_builder import LoopBuilder
-from stabilize.tasks.highway import HighwayTask
 from stabilize.tasks.python import PythonTask
 from stabilize.tasks.shell import ShellTask
 from stabilize.tasks.sub_workflow import SubWorkflowTask
@@ -35,6 +33,17 @@ def test_one_approval_does_not_pass_two_gates(repository: Any, queue: Any) -> No
     assert by_ref(wf, "gate").status == S.SUSPENDED, f"one approval passed two gates: {tasks}"
     approve(queue, wf_id, gate.id, {"by": "second"})
     assert eng.drive(wf_id).status == S.SUCCEEDED
+
+
+def test_a_task_behind_a_gate_still_reads_the_approval(repository: Any, queue: Any) -> None:
+    eng = Engine(repository, queue, {"approval": ApprovalTask(), "python": PythonTask()})
+    context = {"script": "RESULT = INPUT['_signal_data']['by']"}
+    wf_id = eng.start([stage("gate", ["approval", "python"], context=context)])
+    eng.drive(wf_id)
+    approve(queue, wf_id, by_ref(repository.retrieve(wf_id), "gate").id, {"by": "ada"})
+    wf = eng.drive(wf_id, idle=4)
+    assert wf.status == S.SUCCEEDED, f"{show(wf, eng)} {by_ref(wf, 'gate').context.get('exception')}"
+    assert by_ref(wf, "gate").outputs["result"] == "ada"
 
 
 class Out(Task):
@@ -106,65 +115,20 @@ def test_python_task_keeps_undecodable_output() -> None:
     assert result.outputs["result"] == 7
 
 
+@pytest.mark.parametrize("task", ["shell", "python"])
+def test_a_nul_byte_in_the_output_does_not_fail_the_task(repository: Any, queue: Any, task: str) -> None:
+    eng = Engine(repository, queue, {"shell": ShellTask(), "python": PythonTask()})
+    context = {"shell": {"command": "printf 'a\\000b'"}, "python": {"script": "print('a\\0b')"}}[task]
+    wf = eng.run([stage("s", task, context=context)], idle=4)
+    assert wf.status == S.SUCCEEDED, f"{show(wf, eng)} {by_ref(wf, 's').context.get('exception')}"
+    assert by_ref(wf, "s").outputs["stdout"] == "a\ufffdb"
+
+
 def test_python_task_keeps_its_result_when_stdout_is_truncated() -> None:
     s = stage("s", "x", context={"script": "print('x' * 5000)\nRESULT = 7", "max_output_size": 1000})
     result = PythonTask().execute(s)
     assert result.outputs.get("result") == 7, {k: str(v)[:80] for k, v in result.outputs.items()}
     assert result.outputs["truncated"] is True
-
-
-class _Highway:
-    def __init__(self) -> None:
-        self.runs: dict[str, str] = {}
-        outer = self
-
-        class H(BaseHTTPRequestHandler):
-            def _send(self, body: dict[str, Any]) -> None:
-                raw = json.dumps(body).encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
-
-            def do_POST(self) -> None:
-                self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                key = self.headers["X-Idempotency-Key"]
-                run = outer.runs.setdefault(key, f"run-{len(outer.runs) + 1}")
-                self._send({"data": {"workflow_run_id": run}})
-
-            def do_GET(self) -> None:
-                run = self.path.rsplit("/", 1)[1]
-                self._send({"data": {"state": "completed", "result": run}})
-
-            def log_message(self, *a: Any) -> None:
-                return
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-
-def test_a_second_pass_submits_a_second_highway_run(repository: Any, queue: Any) -> None:
-    results: list[Any] = []
-
-    class Again(Task):
-        def execute(self, s: StageExecution) -> TaskResult:
-            results.append(s.context.get("highway_result"))
-            return TaskResult.jump_to("hw") if len(results) == 1 else TaskResult.success()
-
-    highway = _Highway()
-    try:
-        eng = Engine(repository, queue, {"hw": HighwayTask(), "again": Again()})
-        ctx = {
-            "highway_api_endpoint": highway.url, "highway_api_key": "k", "highway_poll_interval_seconds": 0.05,
-            "highway_workflow_definition": {"name": "w"},
-        }
-        wf = eng.run([stage("hw", "hw", context=ctx), stage("again", "again", {"hw"})], idle=4)
-        assert wf.status == S.SUCCEEDED, show(wf, eng)
-        assert len(highway.runs) == 2 and results == ["run-1", "run-2"], f"{highway.runs} {results}"
-    finally:
-        highway.server.shutdown()
-        highway.server.server_close()
 
 
 class Crash(Task):
@@ -175,6 +139,44 @@ class Crash(Task):
 class Fine(Task):
     def execute(self, s: StageExecution) -> TaskResult:
         return TaskResult.success(outputs={"big": "x" * 3_000_000})
+
+
+class Exits(Task):
+    def execute(self, s: StageExecution) -> TaskResult:
+        raise SystemExit(4)
+
+
+class Unsendable(Task):
+    def execute(self, s: StageExecution) -> TaskResult:
+        return TaskResult.success(outputs={"lock": threading.Lock()})
+
+
+class NeedsTwoArguments(TransientError):
+    def __init__(self, host: str, port: int) -> None:
+        super().__init__(f"{host}:{port} is busy")
+
+
+class Busy(Task):
+    def execute(self, s: StageExecution) -> TaskResult:
+        raise NeedsTwoArguments("db", 5432)
+
+
+def test_an_isolated_task_that_exits_is_reported_with_its_exit_code() -> None:
+    result = ProcessIsolatedTaskExecutor(timeout_seconds=25).execute(Exits(), stage("s", "x"))
+    assert result.status == S.TERMINAL
+    assert "exit code 4" in str(result.context), result.context
+
+
+def test_an_isolated_result_that_cannot_be_sent_fails_at_once() -> None:
+    begin = time.monotonic()
+    with pytest.raises(Exception, match="pickle"):
+        ProcessIsolatedTaskExecutor(timeout_seconds=25).execute(Unsendable(), stage("s", "x"))
+    assert time.monotonic() - begin < 15
+
+
+def test_an_isolated_transient_error_stays_transient() -> None:
+    with pytest.raises(TransientError, match="db:5432 is busy"):
+        ProcessIsolatedTaskExecutor(timeout_seconds=25).execute(Busy(), stage("s", "x"))
 
 
 def test_a_crashed_worker_process_is_noticed_at_once() -> None:
@@ -218,24 +220,3 @@ def test_an_explicit_outputs_map_of_the_child_is_kept(file_repository: Any, file
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     outputs = by_ref(wf, "p").outputs["sub_workflow_outputs"]
     assert outputs.get("declared") == "yes" and outputs.get("answer") == 42, outputs
-
-
-@pytest.mark.parametrize("generation", [0, 1])
-def test_a_highway_key_changes_with_the_generation_only(generation: int) -> None:
-    highway = _Highway()
-    context = {
-        "highway_api_endpoint": highway.url,
-        "highway_api_key": "k",
-        "highway_workflow_definition": {"name": "w"},
-    }
-    try:
-        s = stage("hw", "hw", context=context)
-        s.tasks[0].start_time = 1
-        s.tasks[0].status = S.RUNNING
-        HighwayTask().execute(s)
-        s.tasks[0].generation = generation
-        HighwayTask().execute(s)
-        assert len(highway.runs) == 1 + generation, f"{len(highway.runs)} runs at generation {generation}"
-    finally:
-        highway.server.shutdown()
-        highway.server.server_close()

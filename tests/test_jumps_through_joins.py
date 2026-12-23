@@ -4,8 +4,11 @@ from typing import Any
 
 import pytest
 
-from stabilize import StageExecution, Task, TaskResult
+from stabilize import StageExecution, Task, TaskResult, Workflow
+from stabilize.handlers.jump_to_stage.traversal import get_downstream_stages
+from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
+from stabilize.stages.loop_builder import LoopBuilder
 from tests.flow_engine import Engine, by_ref, show, stage
 
 
@@ -77,6 +80,8 @@ def test_a_backward_jump_through_a_join_finishes(repository: Any, queue: Any, sh
 
 class Wait(Task):
     def execute(self, s: StageExecution) -> TaskResult:
+        if s.context.get("_signal_name"):
+            return TaskResult.success()
         return TaskResult.suspend()
 
 
@@ -107,5 +112,66 @@ def test_a_jump_target_that_waits_for_a_slot_still_bypasses_its_upstreams(
     from stabilize.hitl import send_signal
 
     send_signal(queue, wid, by_ref(wf, "holder").id, "go")
-    eng.drive(wid, timeout=4)
-    assert "t" in eng.mark.ran, show(eng.store.retrieve(wid), eng)
+    wf = eng.drive(wid, timeout=4)
+    assert by_ref(wf, "holder").status == S.SUCCEEDED, f"the slot was not freed: {show(wf, eng)}"
+    assert "t" in eng.mark.ran, show(wf, eng)
+
+
+@pytest.mark.parametrize(("shape", "expected"), [("backward", 3), ("path", 3), ("over_a_stage", 1), ("once_each", 2)])
+def test_a_jump_runs_a_multi_merge_once(repository: Any, queue: Any, shape: str, expected: int) -> None:
+    merge = {"join_type": JoinType.MULTI_MERGE}
+    if shape in ("backward", "path"):
+        eng = Engine(repository, queue, {"jump": Jump("mm" if shape == "backward" else "a")})
+        stages = [
+            stage("root", "mark"),
+            stage("a", "mark", {"root"}),
+            stage("b", "mark", {"root"}),
+            stage("mm", "mark", {"a", "b"}, **merge),
+            stage("check", "jump", {"mm"}),
+        ]
+    elif shape == "over_a_stage":
+        eng = Engine(repository, queue, {"jump": Jump("mm")})
+        stages = [stage("src", "jump"), stage("x", "mark", {"src"}), stage("mm", "mark", {"src", "x"}, **merge)]
+    else:
+        eng = Engine(repository, queue, {"jump": Jump("nowhere", times=0)})
+        stages = [stage("a", "mark"), stage("b", "mark"), stage("mm", "mark", {"a", "b"}, **merge)]
+    wf = eng.run(stages)
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert eng.mark.ran.count("mm") == expected, show(wf, eng)
+
+
+def test_a_jump_target_is_found_behind_a_long_chain() -> None:
+    chain = [stage("s0", "mark")] + [stage(f"s{i}", "mark", {f"s{i - 1}"}) for i in range(1, 3000)]
+    workflow = Workflow(application="chain", name="chain", stages=chain)
+    try:
+        found = len(get_downstream_stages(workflow, "s0"))
+    except RecursionError:
+        found = -1
+    assert found == 2999, f"found {found} of 2999 stages behind the first"
+
+
+def test_the_jump_history_does_not_grow_without_a_bound(repository: Any, queue: Any) -> None:
+    past = [{"from_stage": "check", "to_stage": "a", "jump_number": n, "context_keys": []} for n in range(500)]
+    eng = Engine(repository, queue, {"jump": Jump("a")})
+    wf = eng.run([stage("a", "mark"), stage("check", "jump", {"a"}, {"_jump_history": past})])
+    kept = by_ref(wf, "a").context["_jump_history"]
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert len(kept) <= 100, f"{len(kept)} entries are rewritten with the stage on every jump"
+    assert kept[-1]["jump_number"] == 1 and kept[-2]["jump_number"] == 499
+
+
+@pytest.mark.parametrize("kind", ["loop", "plain"])
+def test_the_log_names_the_limit_that_applies(repository: Any, queue: Any, caplog: Any, kind: str) -> None:
+    eng = Engine(repository, queue, {"jump": Jump("a")})
+    if kind == "loop":
+        stages = LoopBuilder.while_loop("iteration_count < 2", [stage("a", "mark")], "L", 5)
+    else:
+        stages = [stage("a", "mark"), stage("check", "jump", {"a"})]
+    with caplog.at_level("INFO"):
+        eng.run(stages)
+    jumps = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Jumping from stage")]
+    assert jumps
+    if kind == "plain":
+        assert all("jump #1/10" in line for line in jumps), jumps
+    else:
+        assert all("max_iterations" in line and "jump #" not in line for line in jumps), jumps

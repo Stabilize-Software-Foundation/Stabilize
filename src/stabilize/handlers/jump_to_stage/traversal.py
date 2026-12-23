@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from stabilize.models.stage import StageExecution
     from stabilize.models.workflow import Workflow
+
+
+def _dependents(execution: Workflow) -> dict[str, list[StageExecution]]:
+    """The stages that name each ref_id as a requisite."""
+    dependents: dict[str, list[StageExecution]] = defaultdict(list)
+    for stage in execution.stages:
+        for ref_id in stage.requisite_stage_ref_ids:
+            dependents[ref_id].append(stage)
+    return dependents
 
 
 def get_downstream_stages(
@@ -29,66 +41,77 @@ def get_downstream_stages(
     Returns:
         List of stages that depend on the target (directly or transitively)
     """
+    dependents = _dependents(execution)
     downstream: list[StageExecution] = []
     visited: set[str] = set()
-
-    def find_dependents(ref_id: str) -> None:
-        for stage in execution.stages:
-            if stage.ref_id in visited:
-                continue
-            prereqs = stage.requisite_stage_ref_ids
-            if ref_id in prereqs:
+    pending = [target_ref_id]
+    while pending:
+        for stage in dependents.get(pending.pop(), ()):
+            if stage.ref_id not in visited:
                 visited.add(stage.ref_id)
                 downstream.append(stage)
-                find_dependents(stage.ref_id)
-
-    find_dependents(target_ref_id)
+                pending.append(stage.ref_id)
     return downstream
+
+
+def _path_between(execution: Workflow, target_ref_id: str, source_ref_id: str) -> list[StageExecution]:
+    """The stages downstream of the target that the source depends on, and the source, when the target is upstream."""
+    downstream = get_downstream_stages(execution, target_ref_id)
+    requisites = {stage.ref_id: stage.requisite_stage_ref_ids for stage in downstream}
+    if source_ref_id not in requisites:
+        return []
+    on_path = {source_ref_id}
+    pending = [source_ref_id]
+    while pending:
+        for ref_id in requisites[pending.pop()]:
+            if ref_id in requisites and ref_id not in on_path:
+                on_path.add(ref_id)
+                pending.append(ref_id)
+    return [stage for stage in downstream if stage.ref_id in on_path]
+
+
+def _enclosed_by(execution: Workflow, scope: Iterable[str]) -> list[StageExecution]:
+    """The stages whose requisites all lie in *scope* or among the stages returned."""
+    dependents = _dependents(execution)
+    enclosed: list[StageExecution] = []
+    known = set(scope)
+    outside: dict[str, int] = {}
+    pending = list(known)
+    while pending:
+        for stage in dependents.get(pending.pop(), ()):
+            if stage.ref_id in known:
+                continue
+            left = outside.get(stage.ref_id, len(stage.requisite_stage_ref_ids)) - 1
+            outside[stage.ref_id] = left
+            if left == 0:
+                known.add(stage.ref_id)
+                enclosed.append(stage)
+                pending.append(stage.ref_id)
+    return enclosed
 
 
 def get_resettable_downstream_stages(
     execution: Workflow,
     target_ref_id: str,
+    source_ref_id: str | None = None,
 ) -> list[StageExecution]:
-    """Get downstream stages that can be safely reset for a backward jump.
+    """Get the stages a backward jump resets besides its target.
 
-    Unlike ``get_downstream_stages``, this function respects fan-in
-    boundaries. A stage is only included if ALL of its prerequisite stages
-    are within the reset scope (the target plus already-included stages).
-    This prevents resetting fan-in stages that have upstream dependencies
-    from branches not involved in the jump.
-
-    Uses a fixed-point iteration: repeatedly scans all stages, adding those
-    whose prerequisites are entirely within the accumulated scope, until no
-    new stages are added.
+    Every stage on the path from the target to the source is included. Any other
+    stage is included only if all of its prerequisites are in the reset scope, so
+    a fan-in stage off that path keeps its result when one of its upstreams is
+    not run again.
 
     Args:
         execution: The workflow execution containing all stages
         target_ref_id: The ref_id of the jump target stage
+        source_ref_id: The ref_id of the stage that jumps; without it no path is added
 
     Returns:
-        List of downstream stages safe to reset (excludes the target itself)
+        List of downstream stages to reset (excludes the target itself)
     """
-    resettable_ref_ids: set[str] = {target_ref_id}
-    resettable_stages: list[StageExecution] = []
-
-    changed = True
-    while changed:
-        changed = False
-        for stage in execution.stages:
-            if stage.ref_id in resettable_ref_ids:
-                continue
-            prereqs = stage.requisite_stage_ref_ids
-            if not prereqs:
-                continue
-            has_upstream_in_scope = any(r in resettable_ref_ids for r in prereqs)
-            all_upstreams_in_scope = all(r in resettable_ref_ids for r in prereqs)
-            if has_upstream_in_scope and all_upstreams_in_scope:
-                resettable_ref_ids.add(stage.ref_id)
-                resettable_stages.append(stage)
-                changed = True
-
-    return resettable_stages
+    path = _path_between(execution, target_ref_id, source_ref_id) if source_ref_id is not None else []
+    return [*path, *_enclosed_by(execution, {target_ref_id, *(stage.ref_id for stage in path)})]
 
 
 def get_skippable_downstream_stages(
@@ -108,26 +131,7 @@ def get_skippable_downstream_stages(
     Returns:
         List of downstream stages safe to skip (excludes the source itself)
     """
-    skippable_ref_ids: set[str] = {source_ref_id}
-    skippable_stages: list[StageExecution] = []
-
-    changed = True
-    while changed:
-        changed = False
-        for stage in execution.stages:
-            if stage.ref_id in skippable_ref_ids:
-                continue
-            prereqs = stage.requisite_stage_ref_ids
-            if not prereqs:
-                continue
-            has_upstream_in_scope = any(r in skippable_ref_ids for r in prereqs)
-            all_upstreams_in_scope = all(r in skippable_ref_ids for r in prereqs)
-            if has_upstream_in_scope and all_upstreams_in_scope:
-                skippable_ref_ids.add(stage.ref_id)
-                skippable_stages.append(stage)
-                changed = True
-
-    return skippable_stages
+    return _enclosed_by(execution, {source_ref_id})
 
 
 def get_skipped_stages(
@@ -163,3 +167,19 @@ def get_skipped_stages(
     skipped_ref_ids = source_downstream - target_chain
 
     return [s for s in execution.stages if s.ref_id in skipped_ref_ids]
+
+
+def get_released_stages(
+    execution: Workflow,
+    source_stage: StageExecution,
+    target_stage: StageExecution,
+    skipped: Iterable[StageExecution],
+) -> list[StageExecution]:
+    """The stages a forward jump leaves to start: behind the source or a skipped stage, but not behind the target."""
+    passed = {source_stage.ref_id, *(stage.ref_id for stage in skipped)}
+    behind_target = {target_stage.ref_id, *(s.ref_id for s in get_downstream_stages(execution, target_stage.ref_id))}
+    return [
+        stage
+        for stage in execution.stages
+        if stage.ref_id not in passed and stage.ref_id not in behind_target and stage.requisite_stage_ref_ids & passed
+    ]

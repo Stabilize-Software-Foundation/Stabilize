@@ -52,7 +52,7 @@ def complete_timed_out(
             reason,
             handler.repository,
             handler.txn_helper,
-            handler.retry_on_concurrency_error,
+            handler.retry_error_save,
         )
     else:
         handler._save_result(task_model, result, message)

@@ -10,6 +10,9 @@ from stabilize.models.stage.stage import PLANNING_FAILED
 from stabilize.models.status import WorkflowStatus
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Set as AbstractSet
+
     from stabilize.models.stage import StageExecution
     from stabilize.tasks.registry import TaskRegistry
 
@@ -29,6 +32,8 @@ STAGE_RESET_KEYS: tuple[str, ...] = (
     "_jump_bypass",
     PLANNING_FAILED,
 )
+
+UPSTREAM_KEYS: tuple[str, ...] = ("_mm_consumed", "_pruned_from")
 
 TASK_RESET_KEYS: tuple[str, ...] = ("exception", "error", "_paused_at", "_paused_ms", *sorted(SIGNAL_KEYS))
 
@@ -71,6 +76,19 @@ def reset_stage_for_retry(stage: StageExecution, *, task_registry: TaskRegistry 
     for key in STAGE_RESET_KEYS:
         stage.context.pop(key, None)
     reset_tasks(stage, task_registry)
+
+
+def keeping_upstreams(
+    reset: Callable[[StageExecution], None], outside: AbstractSet[str]
+) -> Callable[[StageExecution], None]:
+    """*reset*, but what the stage recorded about the upstreams in *outside*, which do not run again, stays."""
+
+    def mutate(stage: StageExecution) -> None:
+        kept = {key: [ref for ref in stage.context.get(key) or () if ref in outside] for key in UPSTREAM_KEYS}
+        reset(stage)
+        stage.context.update({key: refs for key, refs in kept.items() if refs})
+
+    return mutate
 
 
 def reset_stage_to_succeeded(stage: StageExecution, end_time: int) -> None:

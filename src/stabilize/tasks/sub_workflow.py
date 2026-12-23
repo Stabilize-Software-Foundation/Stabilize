@@ -11,13 +11,17 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from stabilize.models.stage.definition import stage_from_definition
+from stabilize.models.stage.engine_keys import caller_context
 from stabilize.models.status import WorkflowStatus
 from stabilize.tasks.handles import EngineHandles, current_engine
 from stabilize.tasks.interface import RetryableTask
 from stabilize.tasks.result import TaskResult
+
+if TYPE_CHECKING:
+    from stabilize.models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +38,12 @@ def child_workflow_id(tenant: str, execution_id: str, task_id: str, generation: 
     return str(ULID.from_bytes(int(task_start_ms).to_bytes(6, "big") + digest[:10]))
 
 
+def child_outputs(child: Workflow) -> dict[str, Any]:
+    """The merged outputs of the child's stages and its explicit ``outputs`` map, without engine keys."""
+    explicit = child.context.get("outputs")
+    return {**caller_context(child.get_context()), **(explicit if isinstance(explicit, dict) else {})}
+
+
 class SubWorkflowTask(RetryableTask):
     """Task that starts and monitors a child workflow execution.
 
@@ -44,17 +54,20 @@ class SubWorkflowTask(RetryableTask):
     Context keys:
         _sub_workflow_config: dict with workflow configuration
         _sub_workflow_id: set after child is started (for polling)
-        _recursion_depth: current recursion depth (incremented per level)
-        _max_recursion_depth: maximum allowed depth (default: 10)
+        _max_recursion_depth: maximum allowed depth (default: the limit of the
+            parent workflow, else 10)
         sub_workflow_timeout_seconds: optional total time the child may take
 
     Outputs:
         sub_workflow_id: ID of the child workflow
         sub_workflow_status: Final status of the child workflow
-        sub_workflow_outputs: Merged outputs from the child workflow
+        sub_workflow_outputs: the outputs of the child's stages, merged in
+            dependency order, and the keys of an ``outputs`` map in the child's context
+
+    The depth of a workflow is kept in its own context under ``_recursion_depth``.
     """
 
-    reset_context_keys: tuple[str, ...] = ("_sub_workflow_id",)
+    reset_context_keys: tuple[str, ...] = ("_sub_workflow_id", "_recursion_depth")
 
     @property
     def aliases(self) -> list[str]:
@@ -126,8 +139,11 @@ class SubWorkflowTask(RetryableTask):
 
     def _start_child(self, stage: Any, engine: EngineHandles) -> TaskResult:
         context = stage.context
-        depth = context.get("_recursion_depth", 0)
-        max_depth = context.get("_max_recursion_depth", DEFAULT_MAX_RECURSION_DEPTH)
+        workflow_context = stage.execution.context if stage.has_execution() else {}
+        depth = int(workflow_context.get("_recursion_depth", 0) or 0)
+        max_depth = context.get("_max_recursion_depth")
+        if max_depth is None:
+            max_depth = workflow_context.get("_max_recursion_depth", DEFAULT_MAX_RECURSION_DEPTH)
         if depth >= max_depth:
             return TaskResult.terminal(
                 f"Maximum recursion depth ({max_depth}) exceeded",
@@ -141,7 +157,7 @@ class SubWorkflowTask(RetryableTask):
         from stabilize.queue.messages import StartWorkflow
         from stabilize.queue.ownership import queue_table_name
 
-        parent_id = stage.execution.id if hasattr(stage, "execution") and stage.has_execution() else ""
+        parent_id = stage.execution.id if stage.has_execution() else ""
         child_context = dict(config.get("context", {}))
         child_context["_recursion_depth"] = depth + 1
         child_context["_max_recursion_depth"] = max_depth
@@ -193,7 +209,7 @@ class SubWorkflowTask(RetryableTask):
                 outputs={
                     "sub_workflow_id": sub_workflow_id,
                     "sub_workflow_status": "SUCCEEDED",
-                    "sub_workflow_outputs": child.context.get("outputs", {}),
+                    "sub_workflow_outputs": child_outputs(child),
                 },
             )
         if child.status.is_halt:

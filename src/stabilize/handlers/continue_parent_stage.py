@@ -61,7 +61,7 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
         event_recorder: EventRecorder | None = None,
     ) -> None:
         super().__init__(queue, repository, retry_delay, handler_config, event_recorder=event_recorder)
-        self.txn_helper = TransactionHelper(repository, queue)
+        self.txn_helper = TransactionHelper(repository, queue, self.handler_config)
 
     @property
     def message_type(self) -> type[ContinueParentStage]:

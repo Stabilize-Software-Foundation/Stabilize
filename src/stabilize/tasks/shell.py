@@ -21,7 +21,6 @@ import contextlib
 import ctypes
 import logging
 import os
-import shlex
 import signal
 import subprocess
 import sys
@@ -30,7 +29,9 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.errors import TransientError
 from stabilize.tasks.interface import Task
+from stabilize.tasks.output_text import output_text
 from stabilize.tasks.result import TaskResult
+from stabilize.tasks.shell_placeholders import PlaceholderError, fill
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
@@ -45,6 +46,8 @@ if sys.platform == "linux":
         _LINUX_LIBC = ctypes.CDLL("libc.so.6", use_errno=True)
     except OSError:
         _LINUX_LIBC = None
+
+_MASK = "__masked__"
 
 # Keys that should not be substituted as placeholders
 RESERVED_KEYS = frozenset(
@@ -94,8 +97,11 @@ class ShellTask(Task):
         stdout_b64 (str): Base64-encoded stdout (only if binary=True)
 
     Placeholder Substitution:
-        Any {key} in the command is replaced with stage.context[key].
-        This includes outputs from upstream stages.
+        Each {key} in the command is replaced with stage.context[key], quoted
+        for the place where it stands, so the shell reads the value as text
+        inside and outside quotes. This includes outputs from upstream stages.
+        ${key} is a shell variable and is not replaced. A value that cannot be
+        quoted at its place, such as text in $(( )), fails the task.
 
     Examples:
         # Basic command
@@ -149,21 +155,14 @@ class ShellTask(Task):
         continue_on_failure: bool = stage.context.get("continue_on_failure", False)
         restart_on_failure: bool = stage.context.get("restart_on_failure", False)
 
-        # Substitute {key} placeholders with context values (includes upstream outputs)
-        for key, value in stage.context.items():
-            if key not in RESERVED_KEYS:
-                placeholder = "{" + key + "}"
-                if placeholder in command:
-                    if isinstance(value, str):
-                        # Quote value to prevent injection
-                        quoted_value = shlex.quote(value)
-                        command = command.replace(placeholder, quoted_value)
-                    elif value is not None:
-                        # Non-strings are converted but also quoted if they might contain dangerous chars?
-                        # Generally numbers are safe, but objects str() repr might not be.
-                        # Safer to quote everything.
-                        quoted_value = shlex.quote(str(value))
-                        command = command.replace(placeholder, quoted_value)
+        values = {
+            key: str(value) for key, value in stage.context.items() if key not in RESERVED_KEYS and value is not None
+        }
+        try:
+            log_command = fill(command, {**values, **{key: _MASK for key in secrets if key in values}})
+            command = fill(command, values)
+        except PlaceholderError as e:
+            return TaskResult.terminal(error=f"The command was not run: {e}")
 
         # Build full environment (inherit + custom)
         full_env = os.environ.copy()
@@ -179,11 +178,10 @@ class ShellTask(Task):
                 secret_values.append(str(secret_value))
         secret_values.sort(key=len, reverse=True)
 
-        log_command = command
         for sv in secret_values:
             log_command = log_command.replace(sv, "***")
 
-        logger.debug("ShellTask executing: %s", log_command)
+        logger.debug("ShellTask executing: %s", log_command.replace(_MASK, "***"))
 
         try:
             # Build subprocess arguments for Popen
@@ -246,7 +244,7 @@ class ShellTask(Task):
                     if binary:
                         timeout_outputs["stdout"] = stdout_bytes
                     else:
-                        decoded = stdout_bytes.decode("utf-8", errors="replace").strip()
+                        decoded = output_text(stdout_bytes).strip()
                         for sv in secret_values:
                             decoded = decoded.replace(sv, "***")
                         timeout_outputs["stdout"] = decoded
@@ -256,7 +254,7 @@ class ShellTask(Task):
                     if binary:
                         timeout_outputs["stderr"] = stderr_bytes
                     else:
-                        decoded = stderr_bytes.decode("utf-8", errors="replace").strip()
+                        decoded = output_text(stderr_bytes).strip()
                         for sv in secret_values:
                             decoded = decoded.replace(sv, "***")
                         timeout_outputs["stderr"] = decoded
@@ -291,8 +289,8 @@ class ShellTask(Task):
                 outputs["stderr"] = stderr_bytes
                 outputs["stdout_b64"] = base64.b64encode(stdout_bytes).decode("ascii")
             else:
-                outputs["stdout"] = stdout_bytes.decode("utf-8", errors="replace").strip() if stdout_bytes else ""
-                outputs["stderr"] = stderr_bytes.decode("utf-8", errors="replace").strip() if stderr_bytes else ""
+                outputs["stdout"] = output_text(stdout_bytes).strip()
+                outputs["stderr"] = output_text(stderr_bytes).strip()
 
             # Mask secrets in outputs before returning
             if secret_values:

@@ -13,6 +13,7 @@ from stabilize.errors import truncate_error
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.run_task.execution import resolve_task
 from stabilize.models.stage.completion_records import mark_gate_checked, record_completion
+from stabilize.models.stage.consumed_signal import retire_signal
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import (
     CompleteTask,
@@ -95,6 +96,7 @@ class StartTaskHandler(StabilizeHandler[StartTask]):
                         )
                 return
 
+            retire_signal(stage)
             try:
                 task_impl = resolve_task(task_model.implementing_class, task_model, self.task_registry)
             except TaskNotFoundError:

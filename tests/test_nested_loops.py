@@ -24,6 +24,50 @@ class Body(Task):
         return TaskResult.success(outputs=dict(self.publish))
 
 
+class Count(Task):
+    def __init__(self) -> None:
+        self.seen: list[Any] = []
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        self.seen.append(s.context.get("n"))
+        if len(self.seen) >= 40:
+            return TaskResult.terminal("body cap reached")
+        return TaskResult.success(outputs={"n": int(s.context.get("n") or 0) + 1})
+
+
+def loop_to_two(kind: str) -> list[StageExecution]:
+    if kind == "while":
+        return LoopBuilder.while_loop("n < 2", [stage("body", "count")], "IN", 5, {"n": 0})
+    return LoopBuilder.repeat_until("n >= 2", [stage("body", "count")], "IN", 5, {"n": 0})
+
+
+@pytest.mark.parametrize("kind", ["while", "repeat_until"])
+def test_a_loop_hands_its_final_variables_to_the_stage_behind_it(repository: Any, queue: Any, kind: str) -> None:
+    seen: list[Any] = []
+
+    class Report(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            seen.append(s.context.get("n"))
+            return TaskResult.success()
+
+    eng = Engine(repository, queue, {"count": Count(), "report": Report()})
+    stages = loop_to_two(kind)
+    wf = eng.run([*stages, stage("after", "report", {stages[-1].ref_id})])
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert seen == [2], f"the stage behind the loop read n={seen}"
+
+
+@pytest.mark.parametrize("kind", ["while", "repeat_until"])
+def test_an_inner_loop_starts_from_its_declared_variables_on_every_outer_pass(
+    repository: Any, queue: Any, kind: str
+) -> None:
+    count = Count()
+    eng = Engine(repository, queue, {"count": count})
+    wf = eng.run(LoopBuilder.while_loop("iteration_count < 3", loop_to_two(kind), "OUT", 5), timeout=60)
+    assert count.seen == [0, 1] * 3, f"seen={count.seen} {show(wf, eng)}"
+    assert wf.status == S.SUCCEEDED
+
+
 @pytest.mark.parametrize("alias", ["iteration_count", "loop_iteration", "iteration"])
 def test_every_counter_alias_counts_passes(repository: Any, queue: Any, alias: str) -> None:
     body = Body()

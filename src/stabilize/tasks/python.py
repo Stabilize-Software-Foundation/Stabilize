@@ -22,8 +22,10 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from stabilize.models.stage.consumed_signal import last_signal
 from stabilize.models.stage.engine_keys import HIDDEN_FROM_TASK_INPUT
 from stabilize.tasks.interface import Task
+from stabilize.tasks.output_text import output_text
 from stabilize.tasks.result import TaskResult
 
 _VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.]*$")
@@ -194,6 +196,7 @@ print("__PYTHONTASK_RESULT_END__")
 
         # Filter out internal keys from context
         base_inputs = {k: v for k, v in stage.context.items() if k not in internal_keys}
+        base_inputs.update(last_signal(stage.context))
 
         # Merge: ancestor outputs -> stage context -> explicit inputs
         explicit_inputs = stage.context.get("inputs", {})
@@ -233,30 +236,28 @@ print("__PYTHONTASK_RESULT_END__")
                 cmd,
                 check=False,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
                 cwd=cwd,
                 env=env,
             )
 
             max_output_size = stage.context.get("max_output_size", 10 * 1024 * 1024)
-            stdout = result.stdout
-            stderr = result.stderr
+            stdout = output_text(result.stdout)
+            stderr = output_text(result.stderr)
             exit_code = result.returncode
             truncated = False
 
-            if len(stdout) > max_output_size:
-                stdout = stdout[:max_output_size]
+            script_result = self._extract_result(stdout)
+            clean_stdout = self._clean_stdout(stdout)
+
+            if len(clean_stdout) > max_output_size:
+                clean_stdout = clean_stdout[:max_output_size]
                 truncated = True
             if len(stderr) > max_output_size:
                 stderr = stderr[:max_output_size]
                 truncated = True
-
-            # Extract RESULT if present
-            script_result = self._extract_result(stdout)
-
-            # Clean stdout (remove result markers)
-            clean_stdout = self._clean_stdout(stdout)
 
             outputs: dict[str, Any] = {
                 "stdout": clean_stdout,

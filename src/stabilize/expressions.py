@@ -29,12 +29,12 @@ _SAFE_OPERATORS: dict[type, Callable[..., Any]] = {
     ast.NotIn: lambda a, b: a not in b,
 }
 
-_SAFE_BOOL_OPS = {
+_SAFE_BOOL_OPS: dict[type, Callable[..., Any]] = {
     ast.And: all,
     ast.Or: any,
 }
 
-_SAFE_UNARY_OPS = {
+_SAFE_UNARY_OPS: dict[type, Callable[..., Any]] = {
     ast.Not: operator.not_,
     ast.USub: operator.neg,
 }
@@ -52,7 +52,7 @@ def evaluate_expression(expression: str, context: dict[str, Any]) -> Any:
     - String/number/None literals
     - Context lookups: context_key, context["key"]
     - Comparisons: ==, !=, <, <=, >, >=, in, not in
-    - Boolean operators: and, or, not
+    - Boolean operators: and, or, not; an operand that cannot change the result is not evaluated
     - Attribute access for nested dicts: a.b.c
 
     Does NOT support:
@@ -142,11 +142,10 @@ def _eval_node(node: ast.AST, context: dict[str, Any]) -> Any:
         return True
 
     if isinstance(node, ast.BoolOp):
-        values = [_eval_node(v, context) for v in node.values]
         func = _SAFE_BOOL_OPS.get(type(node.op))
         if func is None:
             raise ExpressionError(f"Unsupported boolean operator: {type(node.op).__name__}")
-        return func(values)
+        return func(_eval_node(value, context) for value in node.values)
 
     if isinstance(node, ast.UnaryOp):
         operand = _eval_node(node.operand, context)

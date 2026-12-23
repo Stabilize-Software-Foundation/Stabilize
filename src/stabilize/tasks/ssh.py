@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.models.stage.planned_digests import declared_or_current
 from stabilize.tasks.interface import Task
+from stabilize.tasks.output_text import output_text
 from stabilize.tasks.result import TaskResult
 
 if TYPE_CHECKING:
@@ -162,13 +163,14 @@ class SSHTask(Task):
                 ssh_cmd,
                 check=False,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
             )
 
             max_output_size = stage.context.get("max_output_size", 10 * 1024 * 1024)
-            stdout = result.stdout
-            stderr = result.stderr
+            stdout = output_text(result.stdout)
+            stderr = output_text(result.stderr)
             truncated = False
 
             if len(stdout) > max_output_size:
@@ -192,7 +194,7 @@ class SSHTask(Task):
                 return TaskResult.success(outputs=outputs)
             if result.returncode == 255:
                 # SSH connection error
-                error_msg = f"SSH connection failed to {host}: {result.stderr}"
+                error_msg = f"SSH connection failed to {host}: {stderr}"
                 if continue_on_failure:
                     return TaskResult.failed_continue(error=error_msg, outputs=outputs)
                 return TaskResult.terminal(error=error_msg, context=outputs)

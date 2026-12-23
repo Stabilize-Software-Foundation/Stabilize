@@ -19,6 +19,8 @@ import os
 from collections import deque
 from typing import Any
 
+from stabilize.models.stage.engine_keys import LOOP_ITERATIONS, LOOP_KEYS
+
 logger = logging.getLogger(__name__)
 
 STRICT_ENV = "STABILIZE_MERGE_STRICT"
@@ -90,8 +92,8 @@ def merge_ancestor_outputs(
 ) -> dict[str, Any]:
     """Merge ancestor outputs in a stable order, reporting real ambiguity.
 
-    Lists concatenate; everything else is last-write-wins along the topological
-    order. A collision between two ancestors with no path between them is
+    Lists concatenate and the per-loop counters join; everything else is
+    last-write-wins along the topological order. A collision between two ancestors with no path between them is
     ambiguous by construction: reported at WARNING, or raised when
     ``STABILIZE_MERGE_STRICT`` is set.
     """
@@ -117,8 +119,14 @@ def merge_ancestor_outputs(
                 written_by[key] = aid
                 continue
 
+            if key == LOOP_ITERATIONS and isinstance(merged.get(key), dict) and isinstance(value, dict):
+                merged[key] = {**merged[key], **value}
+                written_by[key] = aid
+                continue
+
             if (
                 previous_writer is not None
+                and key not in LOOP_KEYS
                 and merged.get(key) != value
                 and not _reaches(graph, previous_writer, aid)
                 and not _reaches(graph, aid, previous_writer)
@@ -135,7 +143,7 @@ def merge_ancestor_outputs(
                     raise AmbiguousOutputMergeError(message)
                 logger.warning("%s", message)
 
-            merged[key] = value
+            merged[key] = list(value) if isinstance(value, list) else value
             written_by[key] = aid
 
     return merged

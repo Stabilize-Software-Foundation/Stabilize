@@ -72,13 +72,15 @@ def _parent_is_due(stage: StageExecution, workflow: Workflow) -> bool:
         return False
     if stage.synthetic_stage_owner != SyntheticStageOwner.STAGE_AFTER:
         return True
-    return core_ended_in_failure(parent) or all(
-        part.status.is_complete for part in (*parent.before_stages(), *parent.tasks)
-    )
+    return core_ended_in_failure(parent) or all(status.is_complete for status in _core_statuses(parent))
+
+
+def _core_statuses(stage: StageExecution) -> list[WorkflowStatus]:
+    return [*(before.status for before in stage.before_stages()), *(task.status for task in stage.tasks)]
 
 
 def core_ended_in_failure(stage: StageExecution) -> bool:
     """Whether planning, a before-stage or a task of *stage* halted, so none of its remaining tasks may start."""
     if stage.context.get(PLANNING_FAILED):
         return True
-    return any(part.status.is_halt for part in (*stage.before_stages(), *stage.tasks))
+    return any(status.is_halt for status in _core_statuses(stage))

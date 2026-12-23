@@ -8,10 +8,19 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from stabilize.error_codes import classify_error
-from stabilize.errors import BulkheadCapacityError, is_transient, truncate_error
+from stabilize.errors import (
+    BulkheadCapacityError,
+    PermanentError,
+    error_text,
+    is_store_unavailable,
+    is_transient,
+    truncate_error,
+)
+from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.finalizers import get_finalizer_registry
 from stabilize.handlers.run_task.generation import same_generation
 from stabilize.models.status import WorkflowStatus
+from stabilize.persistence.tenancy import TenancyModeChanged, TenantContextError, TenantMismatchError
 from stabilize.queue.messages import CompleteTask
 from stabilize.resilience.bulkhead_slots import CAPACITY_RETRY_SECONDS
 
@@ -26,6 +35,15 @@ if TYPE_CHECKING:
     from stabilize.tasks.interface import Task
 
 logger = logging.getLogger(__name__)
+
+LONGEST_RETRY_AFTER_SECONDS = 365 * 86400.0
+
+NOT_ABOUT_THE_DATA = (TenancyModeChanged, TenantMismatchError, TenantContextError, DuplicateDeliveryError)
+
+
+def store_refused(error: Exception) -> bool:
+    """Whether a save failed because of what was saved, so that a redelivery would fail the same way."""
+    return not isinstance(error, NOT_ABOUT_THE_DATA) and not is_store_unavailable(error)
 
 
 def stale_generation(stage: StageExecution, message: RunTask) -> bool:
@@ -213,15 +231,15 @@ def requeue_for_capacity(
 
 
 def retry_after_floor(exception: BaseException) -> timedelta:
-    """The longest retry_after carried by the exception or its causes; zero when none says."""
+    """The longest retry_after carried by the exception or its causes, at most a year; zero when none says."""
     from stabilize.errors.chain import walk_causes
 
     hints = [
         float(hint)
         for exc in walk_causes(exception)
-        if isinstance(hint := getattr(exc, "retry_after", None), (int, float))
+        if isinstance(hint := getattr(exc, "retry_after", None), (int, float)) and hint > 0
     ]
-    return timedelta(seconds=max(hints)) if hints else timedelta(0)
+    return timedelta(seconds=min(max(hints), LONGEST_RETRY_AFTER_SECONDS)) if hints else timedelta(0)
 
 
 def _handle_transient_retry(
@@ -265,12 +283,6 @@ def _handle_transient_retry(
     )
 
     if context_update:
-        logger.debug(
-            "Task %s applying context_update on retry: %s",
-            task_model.name,
-            list(context_update.keys()),
-        )
-
         # CRITICAL: Reload stage from DB before storing to get latest version.
         def do_update_context() -> None:
             fresh_stage = repository.retrieve_stage(message.stage_id)
@@ -287,10 +299,15 @@ def _handle_transient_retry(
                 during_txn=_record_retry,
             )
 
-        retry_on_concurrency_error(
-            do_update_context,
-            f"updating context for task {task_model.name}",
-        )
+        try:
+            retry_on_concurrency_error(do_update_context, f"updating context for task {task_model.name}")
+        except Exception as e:
+            if not store_refused(e):
+                raise
+            reason = f"its context_update could not be stored: {type(e).__name__}: {error_text(e)}"
+            refused = PermanentError(f"{error_text(exception)}; {reason}", cause=exception)
+            _mark_terminal(task_model, message, refused, repository, txn_helper, retry_on_concurrency_error)
+            return
     else:
         # Atomic: push retry message (no stage update needed)
         txn_helper.execute_atomic(
@@ -322,7 +339,7 @@ def _mark_terminal(
     error_code = classify_error(exception)
 
     # Truncate error message to prevent oversized storage
-    error_str = truncate_error(str(exception))
+    error_str = truncate_error(error_text(exception))
 
     exception_details = {
         "details": {

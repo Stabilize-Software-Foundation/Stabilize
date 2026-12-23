@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import http.client
+import re
 import socket
 import urllib.error
 
@@ -11,6 +12,8 @@ from stabilize.errors.chain import next_link
 from stabilize.errors.permanent import PermanentError
 from stabilize.errors.sqlstates import is_transient_sqlstate, sqlstate
 from stabilize.errors.transient import TransientError
+
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 _TRANSIENT_STDLIB_TYPES = (
     ConnectionError,
@@ -106,46 +109,37 @@ def is_permanent(error: Exception) -> bool:
     return _decide(error) is False
 
 
-def truncate_error(message: str, max_bytes: int = 102_400) -> str:
-    """Truncate error message to max_bytes, appending '[TRUNCATED]' marker.
+def error_text(error: BaseException) -> str:
+    """``str(error)``, or its type when the exception cannot describe itself."""
+    try:
+        return str(error)
+    except Exception as unreadable:
+        return f"{type(error).__name__} (str() of it raised {type(unreadable).__name__})"
 
-    This prevents oversized error messages from bloating the database
-    or causing memory issues when persisting exception details.
+
+def truncate_error(message: str, max_bytes: int = 102_400) -> str:
+    """Error text that every store can keep: at most ``max_bytes`` of UTF-8.
+
+    A NUL and a lone surrogate, which PostgreSQL refuses, become U+FFFD. A text
+    that is cut ends in '[TRUNCATED]'.
 
     Args:
         message: The error message to truncate
         max_bytes: Maximum size in bytes (default: 100KB)
 
     Returns:
-        Original message if within limit, otherwise truncated with marker.
+        The message, cut with the marker when it is over the limit.
     """
     if not message:
         return message
 
-    encoded = message.encode("utf-8", errors="replace")
-
+    storable = _UNSTORABLE.sub("\ufffd", message)
+    encoded = storable.encode("utf-8")
     if len(encoded) <= max_bytes:
-        return message
+        return storable
 
     marker = " [TRUNCATED]"
-    marker_bytes = len(marker.encode("utf-8"))
-    target_bytes = max_bytes - marker_bytes
-
-    if target_bytes <= 0:
+    room = max_bytes - len(marker)
+    if room <= 0:
         return marker.strip()
-
-    truncated_bytes = encoded[:target_bytes]
-
-    try:
-        truncated = truncated_bytes.decode("utf-8", errors="ignore")
-    except UnicodeDecodeError:
-        for i in range(1, 5):
-            try:
-                truncated = truncated_bytes[:-i].decode("utf-8")
-                break
-            except UnicodeDecodeError:
-                continue
-        else:
-            truncated = truncated_bytes.decode("utf-8", errors="replace")
-
-    return truncated + marker
+    return encoded[:room].decode("utf-8", errors="ignore") + marker

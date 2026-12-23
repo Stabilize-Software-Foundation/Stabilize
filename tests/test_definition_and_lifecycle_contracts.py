@@ -13,7 +13,6 @@ from stabilize.monitor.data import MonitorDataFetcher
 from stabilize.validation import SchemaValidator
 from tests.flow_engine import Engine, by_ref, stage
 
-
 LIFECYCLE = '''
 import sys, threading, time
 from stabilize.lifecycle import LifecycleManager

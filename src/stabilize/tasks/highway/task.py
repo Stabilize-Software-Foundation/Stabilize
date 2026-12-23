@@ -12,6 +12,7 @@ The Golden Rule:
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 import logging
 import urllib.error
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.models.status import WorkflowStatus
 from stabilize.tasks.highway.config import HighwayConfig
+from stabilize.tasks.http.request import own_value
 from stabilize.tasks.interface import RetryableTask
 from stabilize.tasks.result import TaskResult
 
@@ -28,6 +30,21 @@ if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
 
 logger = logging.getLogger(__name__)
+
+RUN_KEYS = (
+    "highway_run_id",
+    "highway_idempotency_key",
+    "highway_current_step",
+    "highway_progress",
+    "highway_status",
+    "highway_result",
+)
+NETWORK_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)
+
+
+def is_retryable_status(code: int) -> bool:
+    """Whether Highway may answer the same request later: a timeout, a rate limit or a server error."""
+    return code in (408, 429) or code >= 500
 
 
 class HighwayTask(RetryableTask):
@@ -73,6 +90,7 @@ class HighwayTask(RetryableTask):
     """
 
     TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
+    reset_context_keys: tuple[str, ...] = RUN_KEYS
 
     @property
     def aliases(self) -> list[str]:
@@ -99,7 +117,7 @@ class HighwayTask(RetryableTask):
 
     def on_timeout(self, stage: StageExecution) -> TaskResult | None:
         """Poll a submitted run once; a run in a terminal state gives its result, anything else None."""
-        run_id = stage.context.get("highway_run_id")
+        run_id = own_value(stage.context, "highway_run_id")
         if not run_id:
             return None
         config = HighwayConfig.from_stage_context(stage.context)
@@ -136,7 +154,7 @@ class HighwayTask(RetryableTask):
         )
 
         # Phase 1: Submit (if not already submitted)
-        run_id = stage.context.get("highway_run_id")
+        run_id = own_value(stage.context, "highway_run_id")
         if not run_id:
             return self._submit_workflow(stage, config)
 
@@ -153,6 +171,8 @@ class HighwayTask(RetryableTask):
         Uses deterministic idempotency key for crash recovery.
         If Stabilize crashes after sending but before saving state,
         the retry sends the SAME key and Highway returns the EXISTING run_id.
+        A jump, a loop or a restart runs the task in a new generation, which has
+        a key of its own.
 
         Args:
             stage: The stage execution context
@@ -168,6 +188,9 @@ class HighwayTask(RetryableTask):
         exec_id = stage.execution.id if hasattr(stage, "execution") else "unknown"
         stage_id = stage.id if hasattr(stage, "id") else "unknown"
         idempotency_key = f"stabilize-{exec_id}-{stage_id}"
+        generation = max((task.generation for task in stage.tasks), default=0)
+        if generation > 0:
+            idempotency_key += f"-g{generation}"
 
         inputs = dict(stage.context.get("highway_inputs", {}))
 
@@ -269,10 +292,9 @@ class HighwayTask(RetryableTask):
                         return TaskResult.running(context={"highway_run_id": existing_run_id})
                 return TaskResult.terminal(error=f"Highway idempotency conflict: {error_body}")
 
-            # 5xx: Server error - retry (return running)
-            if e.code >= 500:
+            if is_retryable_status(e.code):
                 logger.warning(
-                    "Highway server error %s, will retry: %s",
+                    "Highway answered %s, will retry: %s",
                     e.code,
                     error_body,
                 )
@@ -286,12 +308,8 @@ class HighwayTask(RetryableTask):
             )
             return TaskResult.terminal(error=f"Highway error {e.code}: {error_body}")
 
-        except urllib.error.URLError as e:
-            # Network error - retry
-            logger.warning(
-                "Highway network error, will retry: %s",
-                e.reason,
-            )
+        except NETWORK_ERRORS as e:
+            logger.warning("Highway network error, will retry: %s", e)
             return TaskResult.running()
 
         except Exception as e:
@@ -397,10 +415,9 @@ class HighwayTask(RetryableTask):
             if e.code == 404:
                 return TaskResult.terminal(error=f"Highway workflow run not found: {run_id}")
 
-            # 5xx: Server error - retry
-            if e.code >= 500:
+            if is_retryable_status(e.code):
                 logger.warning(
-                    "Highway server error %s during poll, will retry: %s",
+                    "Highway answered %s during poll, will retry: %s",
                     e.code,
                     error_body,
                 )
@@ -409,12 +426,8 @@ class HighwayTask(RetryableTask):
             # Other errors - terminal
             return TaskResult.terminal(error=f"Highway poll error {e.code}: {error_body}")
 
-        except urllib.error.URLError as e:
-            # Network error - retry
-            logger.warning(
-                "Highway network error during poll, will retry: %s",
-                e.reason,
-            )
+        except NETWORK_ERRORS as e:
+            logger.warning("Highway network error during poll, will retry: %s", e)
             return TaskResult.running(context={"highway_run_id": run_id})
 
         except Exception as e:

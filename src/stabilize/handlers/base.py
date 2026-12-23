@@ -12,11 +12,8 @@ from abc import ABC, abstractmethod
 from datetime import timedelta
 from typing import TYPE_CHECKING, Generic, TypeVar
 
-from resilient_circuit import ExponentialDelay, RetryWithBackoffPolicy
-from resilient_circuit.exceptions import RetryLimitReached
-
 from stabilize.errors import ConcurrencyError
-from stabilize.events.txn_scope import held_snapshot, restore_held
+from stabilize.handlers.conflict_retry import retry_conflicts
 from stabilize.handlers.event_recording import EventRecordingMixin
 from stabilize.models.status import WorkflowStatus, validate_transition
 from stabilize.persistence.store import WorkflowNotFoundError
@@ -328,47 +325,8 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
         Raises:
             ConcurrencyError: If max retries exceeded
         """
-        max_retries = self.handler_config.concurrency_max_retries
-
-        # If retries disabled, just run once
-        if max_retries == 0:
-            func()
-            return
-
-        # Create backoff configuration from handler_config
-        concurrency_backoff = ExponentialDelay(
-            min_delay=timedelta(milliseconds=self.handler_config.concurrency_min_delay_ms),
-            max_delay=timedelta(milliseconds=self.handler_config.concurrency_max_delay_ms),
-            factor=int(self.handler_config.concurrency_backoff_factor),
-            jitter=self.handler_config.concurrency_jitter,
-        )
-
-        # Create retry policy with ConcurrencyError handling
-        retry_policy = RetryWithBackoffPolicy(
-            max_retries=max_retries,
-            backoff=concurrency_backoff,
-            should_handle=lambda e: isinstance(e, ConcurrencyError),
-        )
-
-        base = held_snapshot()
-
-        @retry_policy
-        def with_retry() -> None:
-            restore_held(base)
-            func()
-
-        try:
-            with_retry()
-        except RetryLimitReached as e:
-            logger.error(
-                "Failed %s after %d attempts due to contention",
-                context,
-                max_retries,
-            )
-            # Re-raise the original ConcurrencyError
-            if e.__cause__ and isinstance(e.__cause__, ConcurrencyError):
-                raise e.__cause__ from e
-            raise ConcurrencyError(f"Max retries exceeded for {context}") from e
+        config = self.handler_config
+        retry_conflicts(func, context, config.concurrency_max_retries, config.get_backoff_config())
 
     # ========== State Transition Helpers ==========
 

@@ -20,8 +20,10 @@ import multiprocessing
 import pickle
 import traceback
 from dataclasses import dataclass
+from multiprocessing.connection import Connection, wait
 from typing import TYPE_CHECKING, Any
 
+from stabilize.errors import TransientError, error_text, is_transient
 from stabilize.models.stage import StageExecution
 from stabilize.models.status import WorkflowStatus
 from stabilize.tasks.result import TaskResult
@@ -45,12 +47,29 @@ class ProcessResult:
     traceback: str | None = None
     exception: BaseException | None = None
     exception_type: str | None = None
+    transient: bool = False
+
+
+def _failure(error: Exception) -> ProcessResult:
+    """The exception itself when it survives the trip between processes, otherwise its type, text and transience."""
+    carried: BaseException | None = None
+    with contextlib.suppress(Exception):
+        copied = pickle.loads(pickle.dumps(error))  # noqa: S301
+        carried = error if type(copied) is type(error) else None
+    return ProcessResult(
+        success=False,
+        error=error_text(error),
+        traceback=traceback.format_exc(),
+        exception=carried,
+        exception_type=type(error).__name__,
+        transient=is_transient(error),
+    )
 
 
 def _worker_wrapper(
     task: Task,
     stage_data: dict[str, Any],
-    queue: multiprocessing.Queue[ProcessResult],
+    answer: Connection,
 ) -> None:
     """Worker function that runs in the separate process.
 
@@ -74,21 +93,12 @@ def _worker_wrapper(
         # Execute task
         result = task.execute(stage)
 
-        # Send back success
-        queue.put(ProcessResult(success=True, result=result))
+        answer.send(ProcessResult(success=True, result=result))
 
     except Exception as e:
-        text = traceback.format_exc()
-        try:
-            pickle.dumps(e)
-            carried: BaseException | None = e
-        except Exception:
-            carried = None
-        queue.put(
-            ProcessResult(
-                success=False, error=str(e), traceback=text, exception=carried, exception_type=type(e).__name__
-            )
-        )
+        answer.send(_failure(e))
+    finally:
+        answer.close()
 
 
 class ProcessIsolatedTaskExecutor:
@@ -117,6 +127,9 @@ class ProcessIsolatedTaskExecutor:
     def execute(self, task: Task, stage: StageExecution, timeout_seconds: float | None = None) -> TaskResult:
         """Execute the task in a separate process.
 
+        A timeout, unless the task's ``on_timeout`` answers it, and a worker that ends
+        without an answer are TERMINAL results.
+
         Args:
             task: The task instance to execute
             stage: The stage execution context
@@ -126,8 +139,8 @@ class ProcessIsolatedTaskExecutor:
             The TaskResult from the task
 
         Raises:
-            TimeoutError: If execution exceeds timeout
-            RuntimeError: If process crashes or returns invalid result
+            Exception: What the task raised. One that cannot be sent between processes
+                becomes a TransientError or a RuntimeError with its type and text.
         """
         # Use provided timeout or fall back to instance default
         effective_timeout = timeout_seconds if timeout_seconds is not None else self.timeout_seconds
@@ -143,62 +156,58 @@ class ProcessIsolatedTaskExecutor:
             "outputs": stage.outputs,
         }
 
-        # Use Spawn context for safety (default on macOS/Windows, safer on Linux)
         ctx = multiprocessing.get_context("spawn")
-        queue = ctx.Queue()
-
-        process = ctx.Process(
-            target=_worker_wrapper,
-            args=(task, stage_data, queue),
-        )
-
+        reader, writer = ctx.Pipe(duplex=False)
+        process = ctx.Process(target=_worker_wrapper, args=(task, stage_data, writer))
         process.start()
+        writer.close()
 
         try:
-            # Drain the result BEFORE joining. A child putting a large result
-            # blocks on the pipe until the parent reads it; joining first
-            # deadlocks until the timeout and misreports the task as timed
-            # out (then kills a healthy child).
-            import queue as queue_module
+            ended = wait([reader, process.sentinel], timeout=effective_timeout)
+            answer = self._answer(reader)
+            if ended or answer is not None:
+                process.join(timeout=10)
+                return self._outcome(answer) if answer else self._ended_without_an_answer(process.exitcode)
 
-            try:
-                result_wrapper: ProcessResult = queue.get(timeout=effective_timeout)
-            except queue_module.Empty:
-                if process.is_alive():
-                    process.terminate()
-                    process.join(timeout=5)
-                    if process.is_alive():
-                        process.kill()
-                    hooked = self._on_timeout(task, stage, effective_timeout)
-                    if hooked is not None:
-                        return hooked
-                    return TaskResult.terminal(error=f"Task timed out after {effective_timeout}s (Process enforced)")
-                # Process died without producing a result
-                process.join(timeout=5)
-                if process.exitcode != 0:
-                    return TaskResult.terminal(error=f"Worker process crashed with exit code {process.exitcode}")
-                return TaskResult.terminal(error="Worker process finished but returned no result")
-
-            # Result received; the child exits right after the put.
-            process.join(timeout=10)
-
-            if result_wrapper.success and result_wrapper.result:
-                return result_wrapper.result
-            # Exception in task execution
-            error_msg = result_wrapper.error or "Unknown error"
-            logger.error("Task process failed: %s\n%s", error_msg, result_wrapper.traceback)
-            # We return terminal, but handlers might convert to retry if transient
-            # For now, let's wrap it in a logic that allows the handler to decide?
-            # Actually, RunTaskHandler catches exceptions. We should re-raise
-            # if we want RunTaskHandler's standard logic to apply.
-            if result_wrapper.exception is not None:
-                raise result_wrapper.exception
-            kind = result_wrapper.exception_type or "Exception"
-            raise RuntimeError(f"{kind}: {result_wrapper.error or 'Unknown error'}")
+            process.terminate()
+            process.join(timeout=5)
+            if process.is_alive():
+                process.kill()
+            hooked = self._on_timeout(task, stage, effective_timeout)
+            if hooked is not None:
+                return hooked
+            return TaskResult.terminal(error=f"Task timed out after {effective_timeout}s (Process enforced)")
 
         finally:
-            # Cleanup
             if process.is_alive():
                 with contextlib.suppress(Exception):
                     process.terminate()
-            queue.close()
+            reader.close()
+
+    @staticmethod
+    def _answer(reader: Connection) -> ProcessResult | None:
+        """What the worker sent, or None when it sent nothing."""
+        if not reader.poll(0):
+            return None
+        try:
+            received: ProcessResult = reader.recv()
+        except EOFError:
+            return None
+        return received
+
+    @staticmethod
+    def _ended_without_an_answer(exitcode: int | None) -> TaskResult:
+        if exitcode:
+            return TaskResult.terminal(error=f"Worker process crashed with exit code {exitcode}")
+        return TaskResult.terminal(error="Worker process finished but returned no result")
+
+    @staticmethod
+    def _outcome(answer: ProcessResult) -> TaskResult:
+        """The worker's result; the exception its task raised is raised here."""
+        if answer.success and answer.result:
+            return answer.result
+        logger.error("Task process failed: %s\n%s", answer.error or "Unknown error", answer.traceback)
+        if answer.exception is not None:
+            raise answer.exception
+        text = f"{answer.exception_type or 'Exception'}: {answer.error or 'Unknown error'}"
+        raise TransientError(text) if answer.transient else RuntimeError(text)

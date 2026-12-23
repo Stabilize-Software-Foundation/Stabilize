@@ -308,7 +308,6 @@ class StartStageStarting(
                     raise _ClaimBlockedError("choice")
                 if not parked:
                     stage.context.pop(WAITING, None)
-                    stage.context.pop(JUMP_BYPASS, None)
                     txn.store_stage(stage, expected_phase=claim_expected_phase)
         except _ClaimBlockedError as blocked:
             # The claim transaction rolled back: this stage did not start.
@@ -334,6 +333,7 @@ class StartStageStarting(
             return
         if parked:
             return
+        jumped_to = stage.context.pop(JUMP_BYPASS, None)
 
         # WCP-9/28/29: Discriminator - mark as fired after claiming
         if stage.join_type == JoinType.DISCRIMINATOR:
@@ -345,8 +345,8 @@ class StartStageStarting(
 
         # WCP-8: Multi-merge - record which upstream this firing consumes, so a
         # later completion of a different upstream fires again and the same one
-        # never fires twice.
-        if stage.join_type == JoinType.MULTI_MERGE:
+        # never fires twice. A jump starts the stage without an upstream's token.
+        if stage.join_type == JoinType.MULTI_MERGE and not jumped_to:
             upstreams = self.repository.get_upstream_stages(stage.execution.id, stage.ref_id) or []
             candidates = multi_merge_candidates(stage, upstreams)
             trigger = message.triggering_upstream_ref_id

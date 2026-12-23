@@ -1,1 +1,8 @@
-tests/test_composite_stage_ends.py
+tests/test_joins_choices_milestones.py
+tests/test_jumps_through_joins.py
+tests/test_nested_loops.py
+tests/test_builtin_task_contracts.py
+tests/test_task_error_storage.py
+tests/test_highway_task_runs.py
+tests/test_http_response_text.py
+tests/test_shell_placeholders.py

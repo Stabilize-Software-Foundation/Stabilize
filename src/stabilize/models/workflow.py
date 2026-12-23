@@ -258,7 +258,7 @@ class Workflow:
                             if item not in existing:
                                 existing.append(item)
                 else:
-                    result[key] = value
+                    result[key] = list(value) if isinstance(value, list) else value
 
         return result
 

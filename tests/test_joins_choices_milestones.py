@@ -258,3 +258,24 @@ def test_a_cancelled_branch_does_not_stop_a_sibling_between_stages(
     assert by_ref(wf, "w").status == (S.CANCELED if cancel else S.SUSPENDED), show(wf, eng)
     assert eng.mark.ran == [f"b{i}" for i in range(5)], f"the other branch stopped: {show(wf, eng)}"
     assert wf.status == (S.CANCELED if cancel else S.RUNNING), show(wf, eng)
+
+
+@pytest.mark.parametrize(
+    ("condition", "count", "taken"),
+    [
+        ("n == None or n > 3", None, True),
+        ("n != None and n > 3", None, False),
+        ("n == None or n > 3", 5, True),
+        ("n == None or n > 3", 1, False),
+    ],
+)
+def test_a_split_condition_can_guard_a_missing_value(
+    repository: Any, queue: Any, caplog: Any, condition: str, count: int | None, taken: bool
+) -> None:
+    eng = Engine(repository, queue, {})
+    context = {} if count is None else {"n": count}
+    split = {"split_type": SplitType.OR, "split_conditions": {"b": condition, "c": "true"}}
+    wf = eng.run([stage("a", "mark", None, context, **split), stage("b", "mark", {"a"}), stage("c", "mark", {"a"})])
+    assert ("b" in eng.mark.ran) is taken, show(wf, eng)
+    assert "Failed to evaluate split condition" not in caplog.text
+    assert wf.status == S.SUCCEEDED

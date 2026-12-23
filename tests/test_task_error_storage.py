@@ -7,11 +7,10 @@ from typing import Any
 import pytest
 
 from stabilize import StageExecution, Task, TaskResult, Workflow
-from stabilize.errors import ConcurrencyError
+from stabilize.errors import ConcurrencyError, TransientError
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.persistence.transaction import TransactionHelper
 from tests.flow_engine import Engine, show, stage
-
 
 MESSAGES = {"plain": "plain text", "nul": "nul \x00 inside", "surrogate": "lone \ud800 surrogate"}
 
@@ -47,6 +46,55 @@ def test_a_vendor_error_code_still_ends_the_task(repository: Any, queue: Any, co
     wf = eng.run([stage("a", "boom")], timeout=8)
     assert wf.status == S.TERMINAL, f"runs={len(runs)} {show(wf, eng)}"
     assert len(runs) == 1
+
+
+def test_an_exception_that_cannot_describe_itself_still_ends_the_task(repository: Any, queue: Any) -> None:
+    runs: list[int] = []
+
+    class Mute(Exception):
+        def __str__(self) -> str:
+            raise RuntimeError("no text")
+
+    class Boom(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            runs.append(1)
+            raise Mute
+
+    eng = Engine(repository, queue, {"boom": Boom()})
+    wf = eng.run([stage("a", "boom")], timeout=8)
+    assert wf.status == S.TERMINAL, f"runs={len(runs)} {show(wf, eng)}"
+    assert len(runs) == 1 and "Mute" in str(wf.stages[0].context["exception"])
+
+
+@pytest.mark.parametrize("update", [{("a", "b"): 1}, "text"], ids=["tuple_key", "not_a_mapping"])
+def test_a_retry_context_that_cannot_be_stored_ends_the_task(repository: Any, queue: Any, update: Any) -> None:
+    runs: list[int] = []
+
+    class Boom(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            runs.append(1)
+            raise TransientError("busy", context_update=update)
+
+    eng = Engine(repository, queue, {"boom": Boom()})
+    wf = eng.run([stage("a", "boom")], timeout=8)
+    assert wf.status == S.TERMINAL, f"runs={len(runs)} {show(wf, eng)}"
+    assert len(runs) == 1 and "context_update" in str(wf.stages[0].context["exception"])
+
+
+@pytest.mark.parametrize("hint", [float("inf"), float("nan"), 1e15], ids=["inf", "nan", "huge"])
+def test_an_odd_retry_after_does_not_run_the_task_in_a_circle(repository: Any, queue: Any, hint: float) -> None:
+    runs: list[int] = []
+
+    class Boom(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            runs.append(1)
+            raise TransientError("busy", retry_after=hint)
+
+    slow = {"task_backoff_min_delay_ms": 600_000, "task_backoff_max_delay_ms": 600_000}
+    eng = Engine(repository, queue, {"boom": Boom()}, **slow)
+    wf = eng.run([stage("a", "boom")], timeout=8)
+    assert not eng.errors, f"runs={len(runs)} {show(wf, eng)}"
+    assert len(runs) == 1 and wf.status == S.RUNNING
 
 
 @pytest.mark.parametrize("critical", [False, True])

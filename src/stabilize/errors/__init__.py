@@ -12,7 +12,7 @@ from stabilize.errors.permanent import ConfigurationError, PermanentError, Recov
 from stabilize.errors.store_errors import is_store_unavailable
 from stabilize.errors.task import TaskError, TaskNotFoundError, TaskTimeoutError
 from stabilize.errors.transient import BulkheadCapacityError, ConcurrencyError, TransientError
-from stabilize.errors.utils import is_permanent, is_transient, truncate_error
+from stabilize.errors.utils import error_text, is_permanent, is_transient, truncate_error
 from stabilize.errors.verification import TransientVerificationError, VerificationError
 from stabilize.errors.workflow import (
     DeadLetterError,
@@ -46,6 +46,7 @@ __all__ = [
     "WorkflowError",
     "WorkflowNotFoundError",
     "is_permanent",
+    "error_text",
     "is_store_unavailable",
     "is_transient",
     "truncate_error",
