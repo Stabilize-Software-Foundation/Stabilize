@@ -183,7 +183,7 @@ def test_c38_a_crashed_worker_process_is_noticed_at_once() -> None:
     assert took < 15, f"noticed after {took:.1f}s: {result.error if hasattr(result, 'error') else result.context}"
 
 
-@pytest.mark.parametrize("message", ["plain text", "nul \x00 inside", "lone \ud800 surrogate"])
+@pytest.mark.parametrize("message", ["plain text", "nul \x00 inside", "lone \ud800 surrogate"], ids=["plain", "nul", "surrogate"])
 def test_c56_an_odd_exception_message_still_ends_the_task(repository: Any, queue: Any, message: str) -> None:
     runs: list[int] = []
 
@@ -194,7 +194,7 @@ def test_c56_an_odd_exception_message_still_ends_the_task(repository: Any, queue
 
     eng = Engine(repository, queue, {"boom": Boom()})
     wf = eng.run([stage("a", "boom")], timeout=8)
-    assert wf.status == S.TERMINAL, f"runs={len(runs)} {show(wf, eng)}"
+    assert wf.status == S.TERMINAL, ascii(f"runs={len(runs)} {show(wf, eng)}")
     assert len(runs) == 1
 
 
