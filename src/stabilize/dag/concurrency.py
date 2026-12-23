@@ -1,4 +1,4 @@
-"""Stage concurrency groups: context keys, the statuses that hold a slot, and build-time validation."""
+"""Stage concurrency groups: context keys, claim keys, the statuses that hold a slot, and build-time validation."""
 
 from __future__ import annotations
 
@@ -41,6 +41,10 @@ def waits_for_slot(stage: StageExecution) -> bool:
 
 def lock_key(execution_id: str, key: str) -> str:
     return f"stage-slots\x1f{execution_id}\x1f{key}"
+
+
+def mutex_claim(mutex_key: str) -> str:
+    return f"mutex:{mutex_key}"
 
 
 def instance_group(parent_ref_id: str) -> str:

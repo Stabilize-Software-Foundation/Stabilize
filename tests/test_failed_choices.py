@@ -1,14 +1,16 @@
-"""A deferred choice that settles on completion, when no member wins and one of them runs again."""
+"""A deferred choice that settles on completion, when no member wins it."""
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from stabilize import StageExecution, Task, TaskResult, Workflow
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import RestartStage
+from stabilize.queue.messages import CompleteStage, CompleteWorkflow, RestartStage
+from stabilize.tasks.interface import RetryableTask
 from tests.flow_engine import Engine, by_ref, show, stage
 
 MEMBERS = ("one", "two")
@@ -142,3 +144,49 @@ def test_the_restarted_loser_of_a_choice_does_not_win_it(file_repository: Any, f
     wf = choice.restart(wf, loser)
     assert [by_ref(wf, ref).status for ref in (winner, loser)] == [S.SUCCEEDED, S.SKIPPED], show(wf, choice.engine)
     assert (wf.status, choice.reads.chosen) == (S.SUCCEEDED, [winner]), show(wf, choice.engine)
+
+
+class Polls(RetryableTask):
+    def get_timeout(self) -> timedelta:
+        return timedelta(seconds=60)
+
+    def get_backoff_period(self, s: StageExecution, duration: timedelta) -> timedelta:
+        return timedelta(milliseconds=5)
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        return TaskResult.running()
+
+
+def _undecided() -> list[StageExecution]:
+    choice = {"context": {"deferredChoiceClaim": "on_complete"}, "deferred_choice_group": "g"}
+    return [*(stage(ref, "polls", **choice) for ref in MEMBERS), stage("after", "mark", set(MEMBERS))]
+
+
+def test_a_canceled_workflow_with_an_undecided_choice_ends_canceled(file_repository: Any, file_queue: Any) -> None:
+    engine = Engine(file_repository, file_queue, {"polls": Polls()})
+    wid = engine.start(_undecided())
+    for _ in range(400):
+        if [by_ref(file_repository.retrieve(wid), ref).status for ref in MEMBERS] == [S.RUNNING, S.RUNNING]:
+            break
+        engine.processor.process_one()
+    file_repository.cancel(wid, "a user", "no longer needed")
+    wf = engine.drive(wid, timeout=8)
+    assert [by_ref(wf, ref).status for ref in MEMBERS] == [S.CANCELED, S.CANCELED], show(wf, engine)
+    assert (wf.status, engine.mark.ran) == (S.CANCELED, []), show(wf, engine)
+
+
+def test_the_end_of_a_failed_workflow_is_no_failure_of_an_undecided_choice(repository: Any, queue: Any) -> None:
+    engine = Engine(repository, queue, {})
+    wf = Workflow.create(application="repro", name="repro", stages=[*_undecided(), stage("other", "mark")])
+    wf.status = by_ref(wf, "other").status = S.TERMINAL
+    ids = {"execution_type": wf.type.value, "execution_id": wf.id}
+    for ref in MEMBERS:
+        by_ref(wf, ref).status, by_ref(wf, ref).tasks[0].status = S.RUNNING, S.CANCELED
+    repository.store(wf)
+    for ref in MEMBERS:
+        queue.push(CompleteStage(**ids, stage_id=by_ref(wf, ref).id))
+    queue.push(CompleteWorkflow(**ids))
+    engine.processor.process_all(timeout=5.0)
+    after = repository.retrieve(wf.id)
+    assert [by_ref(after, ref).status for ref in MEMBERS] == [S.CANCELED, S.CANCELED], show(after, engine)
+    assert after.status == S.TERMINAL, show(after, engine)

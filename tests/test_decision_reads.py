@@ -75,6 +75,7 @@ MARKERS: dict[str, dict[str, Any]] = {
     "jump": {"_jump_bypass": True},
     "pruned_from": {"_pruned_from": ["a"]},
     "dynamic": {"_mi_dynamic": True, "_mi_parent_ref_id": "a"},
+    "slot": {"_concurrency_waiting_since": 1},
 }
 
 

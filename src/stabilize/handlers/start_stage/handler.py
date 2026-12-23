@@ -10,10 +10,12 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from stabilize.dag.concurrency import waits_for_slot
 from stabilize.dag.readiness import PRUNED, PredicatePhase, evaluate_readiness
 from stabilize.dag.startable import IN_PROGRESS, JUMP_BYPASS, is_dead_end
 from stabilize.errors import ConcurrencyError, is_store_unavailable, is_transient
 from stabilize.errors.delivery import DuplicateDeliveryError
+from stabilize.handlers.start_stage.slots import leave_slot_queue
 from stabilize.handlers.start_stage.starting import StartStageStarting
 from stabilize.models.stage.stage import CLAIM_MESSAGE, PLANNING_FAILED
 from stabilize.models.status import ACTIVE_STATUSES, WorkflowStatus
@@ -90,6 +92,9 @@ class StartStageHandler(StartStageStarting):
 
                 # Evaluate readiness using pure function
                 readiness = evaluate_readiness(stage, upstream_stages, jump_bypass=jump_bypass)
+                if readiness.phase != PredicatePhase.READY and waits_for_slot(stage):
+                    with self.repository.transaction(self.queue) as txn:
+                        leave_slot_queue(txn, stage)
 
                 # Handle readiness result based on phase
                 if readiness.phase == PredicatePhase.READY:

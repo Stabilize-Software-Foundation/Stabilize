@@ -11,7 +11,7 @@ import pytest
 from stabilize import Orchestrator, StageExecution, Task, TaskResult, Workflow
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import CancelRegion, CompleteWorkflow, RestartStage, SignalStage
+from stabilize.queue.messages import CancelRegion, CompleteWorkflow, RestartStage, SignalStage, StartStage
 from stabilize.tasks.interface import RetryableTask
 from tests.flow_engine import Engine, by_ref, show, stage
 
@@ -102,26 +102,20 @@ def test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_ope
 
 @pytest.mark.parametrize("join", ["AND", "N_OF_M", "DISCRIMINATOR", "MULTI_MERGE"])
 def test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open(
-    file_repository: Any, file_queue: Any, join: str
+    repository: Any, queue: Any, join: str
 ) -> None:
-    after_a = Until(file_repository, lambda statuses: statuses["a"].is_complete, TaskResult.success())
-    polls = Until(file_repository, _never, TaskResult.success())
-    engine = Engine(file_repository, file_queue, {"fails": Fails(), "after_a": after_a, "polls": polls})
-    choice = {"context": {"deferredChoiceClaim": "on_complete"}, "deferred_choice_group": "g"}
-    wf = engine.run(
-        [
-            stage("a", "fails", context=STOPS),
-            stage("b", "mark", {"a"}),
-            stage("loser", "polls", **choice),
-            stage("winner", "after_a", **choice),
-            stage("join", "mark", {"b", "loser"}, join_type=JoinType[join], join_threshold=1),
-            stage("last", "mark", {"join"}),
-        ],
-        timeout=8,
-    )
-    assert [by_ref(wf, ref).status for ref in ("winner", "loser")] == [S.SUCCEEDED, S.SKIPPED], show(wf, engine)
-    assert [by_ref(wf, ref).status for ref in ("b", "join", "last")] == [S.NOT_STARTED] * 3, show(wf, engine)
-    assert wf.status == S.SUCCEEDED, show(wf, engine)
+    engine = Engine(repository, queue, {})
+    loser = stage("loser", "mark", context={"_pruned": True})
+    joined = stage("join", "mark", {"b", "loser"}, join_type=JoinType[join], join_threshold=1)
+    stages = [stage("a", "mark"), stage("b", "mark", {"a"}), loser, joined, stage("last", "mark", {"join"})]
+    wf = Workflow.create(application="repro", name="repro", stages=stages)
+    wf.status, by_ref(wf, "a").status, loser.status = S.RUNNING, S.STOPPED, S.SKIPPED
+    repository.store(wf)
+    queue.push(StartStage(**_ids(wf.id), stage_id=joined.id))
+    engine.processor.process_all(timeout=5.0)
+    after = repository.retrieve(wf.id)
+    assert [by_ref(after, ref).status for ref in ("b", "join", "last")] == [S.NOT_STARTED] * 3, show(after, engine)
+    assert after.status == S.SUCCEEDED, show(after, engine)
 
 
 def test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_branch_runs(

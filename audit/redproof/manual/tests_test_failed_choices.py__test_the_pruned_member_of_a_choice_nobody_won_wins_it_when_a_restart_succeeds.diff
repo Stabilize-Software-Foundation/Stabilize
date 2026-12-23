@@ -2,10 +2,10 @@ test-id: tests/test_failed_choices.py::test_the_pruned_member_of_a_choice_nobody
 test-id: tests/test_failed_choices.py::test_the_pruned_member_of_a_choice_nobody_won_wins_it_when_a_restart_succeeds[postgres]
 --- a/src/stabilize/handlers/deferred_choice.py
 +++ b/src/stabilize/handlers/deferred_choice.py
-@@ -71,5 +71,7 @@
-     if status in CONTINUABLE_STATUSES:
-         txn.acquire_claim(execution.id, key, stage.id)
+@@ -73,5 +73,7 @@
          return Settlement("winner", [m for m in members if m.id != stage.id and not m.status.is_complete])
+     if status == WorkflowStatus.CANCELED and (execution.is_canceled or execution.status.is_complete):
+         return Settlement("canceled")
 -    settled = txn.count_claims(execution.id, f"{key}:")
 -    return Settlement("last_failed" if settled >= len(members) else "failed_loser")
 +    if txn.count_claims(execution.id, f"{key}:") < len(members):

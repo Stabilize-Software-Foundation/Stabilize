@@ -1,0 +1,13 @@
+test-id: tests/test_slot_and_mutex_release.py::test_a_merge_that_waits_for_its_next_firing_holds_no_mutex[sqlite-merge]
+test-id: tests/test_slot_and_mutex_release.py::test_a_merge_that_waits_for_its_next_firing_holds_no_mutex[postgres-merge]
+--- a/src/stabilize/handlers/multi_merge.py
++++ b/src/stabilize/handlers/multi_merge.py
+@@ -58,7 +58,7 @@
+     stage.outputs = {}
+     reset_tasks(stage, task_registry)
+     txn.discard_signals(execution.id, stage.ref_id)
+-    if stage.mutex_key:
++    if stage.mutex_key is None:
+         txn.release_claim(execution.id, mutex_claim(stage.mutex_key), stage.id)
+ 
+     kept, removed = kept_and_removed(stored(repository, execution.id), stage.id)

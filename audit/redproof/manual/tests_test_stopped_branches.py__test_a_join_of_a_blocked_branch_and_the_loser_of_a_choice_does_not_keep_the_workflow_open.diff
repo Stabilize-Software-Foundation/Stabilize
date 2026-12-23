@@ -2,7 +2,7 @@ test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the
 test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[postgres-AND]
 --- a/src/stabilize/handlers/start_stage/handler.py
 +++ b/src/stabilize/handlers/start_stage/handler.py
-@@ -165,7 +165,6 @@
+@@ -170,7 +170,6 @@
  
                      if any_active:
                          # Stop polling - wait for upstream trigger

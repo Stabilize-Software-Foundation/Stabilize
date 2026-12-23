@@ -2,12 +2,12 @@ test-id: tests/test_stage_reentry.py::test_each_firing_of_a_multi_merge_runs_its
 test-id: tests/test_stage_reentry.py::test_each_firing_of_a_multi_merge_runs_its_before_and_after_stages[postgres]
 --- a/src/stabilize/handlers/multi_merge.py
 +++ b/src/stabilize/handlers/multi_merge.py
-@@ -58,7 +58,7 @@
-     txn.discard_signals(execution.id, stage.ref_id)
+@@ -62,7 +62,7 @@
+         txn.release_claim(execution.id, mutex_claim(stage.mutex_key), stage.id)
  
      kept, removed = kept_and_removed(stored(repository, execution.id), stage.id)
 -    for child in kept:
 +    for child in kept[1:]:
          child.execution = execution
          reset_stage_for_retry(child, task_registry=task_registry)
-         txn.discard_signals(execution.id, child.ref_id)
+         txn.release_claims(execution.id, child.id)

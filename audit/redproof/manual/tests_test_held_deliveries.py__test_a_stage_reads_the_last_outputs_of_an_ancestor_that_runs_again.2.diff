@@ -2,7 +2,7 @@ test-id: tests/test_held_deliveries.py::test_a_stage_reads_the_last_outputs_of_a
 test-id: tests/test_held_deliveries.py::test_a_stage_reads_the_last_outputs_of_an_ancestor_that_runs_again[postgres-firing]
 --- a/src/stabilize/handlers/multi_merge.py
 +++ b/src/stabilize/handlers/multi_merge.py
-@@ -48,7 +48,7 @@
+@@ -50,7 +50,7 @@
          }
      )
      stage.context[MM_FIRINGS] = firings

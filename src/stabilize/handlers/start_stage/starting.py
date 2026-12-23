@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from stabilize.dag.concurrency import WAITING
+from stabilize.dag.concurrency import WAITING, mutex_claim
 from stabilize.dag.deferred_choice import ON_START, claim_mode
 from stabilize.dag.milestone import Gate, gate_of, is_gated, register_waiter
 from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, multi_merge_candidates
@@ -307,7 +307,7 @@ class StartStageStarting(
                     and stage.mutex_key
                     and not txn.acquire_claim(
                         message.execution_id,
-                        f"mutex:{stage.mutex_key}",
+                        mutex_claim(stage.mutex_key),
                         stage.id,
                         steal_if_owner_terminal=True,
                     )

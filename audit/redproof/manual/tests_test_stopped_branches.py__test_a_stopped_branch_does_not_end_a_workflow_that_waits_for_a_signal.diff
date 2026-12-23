@@ -12,7 +12,7 @@ test-id: tests/test_stopped_branches.py::test_a_stopped_branch_does_not_end_a_wo
  
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -217,7 +217,7 @@
+@@ -218,7 +218,7 @@
              self._fire_again(due, message)
              return None
  

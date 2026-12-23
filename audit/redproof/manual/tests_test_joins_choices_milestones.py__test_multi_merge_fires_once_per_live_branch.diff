@@ -8,7 +8,7 @@ test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per
 test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[postgres-c]
 --- a/src/stabilize/handlers/multi_merge.py
 +++ b/src/stabilize/handlers/multi_merge.py
-@@ -35,7 +35,7 @@
+@@ -37,7 +37,7 @@
      the same precedent.
      """
      candidates = multi_merge_candidates(stage, upstreams)

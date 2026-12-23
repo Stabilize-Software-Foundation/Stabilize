@@ -1,14 +1,17 @@
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-AND-jump]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-AND-pruned_from]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-AND-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-AND-slot]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-none]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-jump]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-pruned_from]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-slot]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-none]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-jump]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-pruned_from]
 test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-slot]
 --- a/src/stabilize/persistence/sqlite/store/decisions.py
 +++ b/src/stabilize/persistence/sqlite/store/decisions.py
 @@ -86,7 +86,7 @@

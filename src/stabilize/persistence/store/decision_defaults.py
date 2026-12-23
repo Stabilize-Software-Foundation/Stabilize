@@ -31,7 +31,7 @@ WAITED_FOR = _names(ACTIVE_STATUSES)
 STILL_ACTIVE = _names(
     (WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED)
 )
-READINESS_MARKERS = ("_jump_bypass", "_mi_dynamic", "_pruned_from")
+READINESS_MARKERS = ("_concurrency_waiting_since", "_jump_bypass", "_mi_dynamic", "_pruned_from")
 
 
 class DecisionDefaults:

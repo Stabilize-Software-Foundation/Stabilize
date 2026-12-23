@@ -54,16 +54,19 @@ tests/test_event_delivery_and_replay.py::test_replay_leaves_the_snapshot_as_it_w
 tests/test_event_delivery_and_replay.py::test_the_queue_of_an_async_subscriber_is_released_once_empty|50 queues kept for removed subscribers
 tests/test_event_delivery_and_replay.py::test_time_travel_accepts_any_utc_offset|AssertionError: -5
 tests/test_event_delivery_and_replay.py::test_time_travel_reads_every_event|AssertionError: assert 'RUNNING' == 'SUCCEEDED'
-tests/test_failed_choices.py::test_a_choice_nobody_won_is_decided_again_after_a_jump[sqlite]|WorkflowStatus.SKIPPED
-tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[sqlite]|WorkflowStatus.SUCCEEDED
-tests/test_failed_choices.py::test_the_claim_an_older_release_left_on_a_choice_nobody_won_does_not_decide_it[sqlite]|WorkflowStatus.SKIPPED
-tests/test_failed_choices.py::test_the_failed_member_of_a_choice_nobody_won_wins_it_when_a_restart_succeeds[sqlite]|two=SKIPPED
-tests/test_failed_choices.py::test_the_pruned_member_of_a_choice_nobody_won_wins_it_when_a_restart_succeeds[sqlite]|WorkflowStatus.SKIPPED
+tests/test_failed_choices.py::test_a_canceled_workflow_with_an_undecided_choice_ends_canceled[sqlite]|TERMINAL one=SKIPPED two=TERMINAL
+tests/test_failed_choices.py::test_a_choice_nobody_won_is_decided_again_after_a_jump[sqlite]|SUCCEEDED entry=SUCCEEDED one=SKIPPED two=SKIPPED after=SKIPPED
+tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[sqlite]|SUCCEEDED entry=SUCCEEDED one=SKIPPED two=SKIPPED after=SKIPPED
+tests/test_failed_choices.py::test_the_claim_an_older_release_left_on_a_choice_nobody_won_does_not_decide_it[sqlite]|SUCCEEDED entry=SUCCEEDED one=SKIPPED two=SKIPPED after=SKIPPED
+tests/test_failed_choices.py::test_the_end_of_a_failed_workflow_is_no_failure_of_an_undecided_choice[sqlite]|TERMINAL one=SKIPPED two=TERMINAL
+tests/test_failed_choices.py::test_the_failed_member_of_a_choice_nobody_won_wins_it_when_a_restart_succeeds[sqlite]|SUCCEEDED entry=SUCCEEDED one=SKIPPED two=SKIPPED after=SKIPPED
+tests/test_failed_choices.py::test_the_pruned_member_of_a_choice_nobody_won_wins_it_when_a_restart_succeeds[sqlite]|TERMINAL entry=SUCCEEDED one=SKIPPED two=TERMINAL after=NOT_STARTED
 tests/test_failure_text.py::test_a_failed_task_keeps_its_error[sqlite-Raises]|assert 'disk is full' in '{}'
 tests/test_failure_text.py::test_a_retried_task_names_its_last_error[sqlite]|'last_error': None
 tests/test_failure_text.py::test_a_text_under_the_exception_key_does_not_stop_the_stage[sqlite]|assert [] == ['disk is full']
 tests/test_held_deliveries.py::test_a_claimed_stage_is_planned_with_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-jump]|from_outside
 tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-cancel-jump]|atus.CANCELED) == (WorkflowStat
+tests/test_held_deliveries.py::test_a_message_whose_stage_is_reset_while_it_is_handled_has_no_effect[sqlite-start_task-jump]|RUNNING
 tests/test_held_deliveries.py::test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not_finished[sqlite]|'from_slow': 1
 tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-restart]|'from_x': 2
 tests/test_held_deliveries.py::test_a_stage_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-jump]|AssertionError: {'from_outside': 1, 'from_x': 2, 'from_kept': 3}
@@ -138,6 +141,10 @@ tests/test_shell_placeholders.py::test_a_word_that_bash_evaluates_takes_a_number
 tests/test_shell_placeholders.py::test_shell_arithmetic_takes_a_number_only[two_commands]|syntax error: operand expected
 tests/test_shell_placeholders.py::test_text_beside_shell_arithmetic_is_kept[heredoc]|assert "[[ '' -eq 1 ]]" == 
 tests/test_shell_placeholders.py::test_text_that_is_not_a_placeholder_is_left_alone[escaped_brace]|AssertionError
+tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-fails]|live=NOT_STARTED
+tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-runs]|live=NOT_STARTED
+tests/test_slot_and_mutex_release.py::test_a_merge_that_waits_for_its_next_firing_holds_no_mutex[sqlite-merge]|RUNNING a=SUCCEEDED b=NOT_STARTED merge=NOT_STARTED
+tests/test_slot_and_mutex_release.py::test_recovery_ends_a_workflow_whose_waiting_instance_can_never_start[sqlite]|RUNNING plan=CANCELED
 tests/test_sqlite_maintenance.py::test_a_file_of_an_older_release_is_told_how_to_upgrade|Regex pattern did not match
 tests/test_sqlite_maintenance.py::test_events_are_purged_after_the_workflows_of_their_tenant_are_gone[postgres]|No tenant has rows; nothing to do
 tests/test_sqlite_maintenance.py::test_maintenance_covers_every_tenant_of_a_sqlite_file[command0]|TenantError
@@ -155,7 +162,7 @@ tests/test_stage_start_conflicts.py::test_a_join_survives_two_upstreams_finishin
 tests/test_stage_start_conflicts.py::test_a_second_start_message_leaves_a_live_claim_to_its_owner[sqlite]|a stage whose claim is live was planned again
 tests/test_stage_start_conflicts.py::test_a_start_stage_survives_a_concurrent_write[sqlite-after_claim]|RUNNING a=SUCCEEDED b=RUNNING
 tests/test_stopped_branches.py::test_a_canceled_workflow_with_a_stopped_stage_and_an_outstanding_firing_ends_canceled[sqlite]|SUCCEEDED merge=SUCCEEDED a=STOPPED
-tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-N_OF_M]|RUNNING
+tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-N_OF_M]|RUNNING a=STOPPED b=NOT_STARTED loser=SKIPPED join=NOT_STARTED
 tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-AND-1]|RUNNING b0=NOT_STARTED a=CANCELED c=SUCCEEDED join=NOT_STARTED
 tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-AND-1]|RUNNING b0=NOT_STARTED a=TERMINAL c=SUCCEEDED join=NOT_STARTED
 tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-OR-1]|RUNNING b0=NOT_STARTED a=STOPPED c=SUCCEEDED join=NOT_STARTED

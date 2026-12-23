@@ -166,9 +166,12 @@ def test_a_message_that_a_worker_holds_over_a_reset_has_no_effect(
     queue.push(reset)
     assert engine.processor.process_one()
     assert by_ref(repository.retrieve(wf.id), "s").tasks[0].generation == 1
+    canceled: list[str] = []
+    monkeypatch.setattr("stabilize.resilience.cancellation.cancel_task", canceled.append)
     with monkeypatch.context() as second_worker:
         second_worker.setattr(queue, "poll_one", lambda: message)
         assert engine.processor.process_one()
+    assert not canceled, "the running task of the new run was canceled"
     _runs_once_more(engine, wf)
 
 

@@ -4,7 +4,7 @@ test-id: tests/test_stopped_branches.py::test_the_other_branches_decide_how_a_wo
 test-id: tests/test_stopped_branches.py::test_the_other_branches_decide_how_a_workflow_with_a_stopped_stage_ends[postgres-region-False]
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -222,7 +222,7 @@
+@@ -223,7 +223,7 @@
              if self._should_override_success(execution):
                  return WorkflowStatus.TERMINAL
              cut_short = execution.is_canceled and (due or WorkflowStatus.NOT_STARTED in statuses)

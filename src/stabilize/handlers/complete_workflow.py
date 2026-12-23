@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from stabilize import metrics
 from stabilize.dag.concurrency import waits_for_slot
+from stabilize.dag.milestone import held_by
 from stabilize.dag.startable import IN_PROGRESS, by_ref_id, can_go_on, fires_again
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.models.status import CONTINUABLE_STATUSES, WorkflowStatus
@@ -227,7 +228,8 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             return WorkflowStatus.SUCCEEDED
 
         active = [s for s in stages if s.status in IN_PROGRESS]
-        waiting = [s for s in stages if waits_for_slot(s)]
+        held = held_by({s.ref_id for s in stages if s.status.is_halt}, stages)
+        waiting = [s for s in stages if waits_for_slot(s) and s.ref_id not in held]
         if (active or waiting) and not execution.is_canceled:
             return None
 

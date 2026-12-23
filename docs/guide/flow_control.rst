@@ -321,7 +321,7 @@ give it. This group therefore decides on completion.
   timer against a signal wait: the timer only wins if it fires before the signal arrives.
   A member that fails while a sibling is still live is pruned, marked
   ``_deferred_choice_failed`` and keeps its ``exception``. When every member has failed,
-  the group fails once.
+  the group fails once. A member that is running when the workflow is canceled ends CANCELED.
 
 All members of a group must name the same mode. ``Workflow.create`` refuses a mix. A member that
 was skipped, for example by ``stageEnabled``, has not decided the choice and leaves it open for the
@@ -392,6 +392,8 @@ SKIPPED: the engine brings its queued start forward in a transaction that follow
 the holder's commit. After a holder that ends TERMINAL, CANCELED or STOPPED the
 blocked stage is looked at on its next check, and it starts only if the workflow is
 still running.
+
+A multi-merge stage holds its mutex while it runs. Between two runs another stage can take it.
 
 A mutex admits one stage. To admit N stages at a time, give them a
 ``concurrency_key`` (see `Stage Concurrency Limits`_).
@@ -1176,6 +1178,10 @@ reset to NOT_STARTED by a jump, or by being removed. Two cases start nothing:
   NOT_STARTED;
 * when the workflow is canceled, the stages that waited are CANCELED without
   starting.
+
+A stage can lose its readiness while it waits, for example when a stage it requires is canceled or
+restarted. It then leaves the line and the slot goes to the next stage. When the stage it requires has
+completed again, it joins the line at the end.
 
 Each waiting stage also keeps one queued ``StartStage`` that looks at the slots
 again. Its delay starts at ``STABILIZE_HANDLER_RETRY_DELAY_S`` (15 s), grows to the

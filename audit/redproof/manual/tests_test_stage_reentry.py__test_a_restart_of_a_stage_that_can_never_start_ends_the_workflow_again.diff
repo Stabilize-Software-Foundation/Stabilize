@@ -15,7 +15,7 @@ test-id: tests/test_stage_reentry.py::test_a_restart_of_a_stage_that_can_never_s
                      )
 --- a/src/stabilize/handlers/start_stage/handler.py
 +++ b/src/stabilize/handlers/start_stage/handler.py
-@@ -165,7 +165,6 @@
+@@ -170,7 +170,6 @@
  
                      if any_active:
                          # Stop polling - wait for upstream trigger

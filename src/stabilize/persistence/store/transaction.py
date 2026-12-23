@@ -125,6 +125,10 @@ class StoreTransaction(ABC):
         """Delete the stage_claims rows owned by *stage_id*."""
         return 0
 
+    def release_claim(self, execution_id: str, claim_key: str, stage_id: str) -> bool:
+        """Delete the claim *claim_key* if *stage_id* owns it. True when it did."""
+        return False
+
     def count_claims(self, execution_id: str, prefix: str) -> int:
         """How many claims of *execution_id* have a key starting with *prefix*."""
         return 0

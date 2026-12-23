@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from stabilize.dag.concurrency import mutex_claim
 from stabilize.dag.merge import LAST_OUTPUTS
 from stabilize.dag.readiness import MM_FIRINGS, MM_TRIGGER, multi_merge_candidates
 from stabilize.handlers.jump_to_stage.reset import reset_stage_for_retry, reset_tasks
@@ -30,7 +31,8 @@ def rearm(
 ) -> bool:
     """Re-arm a completed multi-merge stage for its next upstream, inside *txn*. True if re-armed.
 
-    Archives the firing that completed, then resets the row and its synthetic stages in place. The status
+    Archives the firing that completed, then resets the row and its synthetic stages in place and releases
+    the mutex, and every claim of the synthetic stages. A deferred choice stays decided. The status
     assignment is direct because VALID_TRANSITIONS has no edge out of SUCCEEDED; reset_stage_for_retry sets
     the same precedent.
     """
@@ -56,11 +58,14 @@ def rearm(
     stage.outputs = {}
     reset_tasks(stage, task_registry)
     txn.discard_signals(execution.id, stage.ref_id)
+    if stage.mutex_key:
+        txn.release_claim(execution.id, mutex_claim(stage.mutex_key), stage.id)
 
     kept, removed = kept_and_removed(stored(repository, execution.id), stage.id)
     for child in kept:
         child.execution = execution
         reset_stage_for_retry(child, task_registry=task_registry)
+        txn.release_claims(execution.id, child.id)
         txn.discard_signals(execution.id, child.ref_id)
         txn.store_stage(child)
     for child in removed:

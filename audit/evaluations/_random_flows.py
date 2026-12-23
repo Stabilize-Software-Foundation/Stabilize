@@ -211,6 +211,7 @@ def expected(nodes: dict[str, Node], seen: dict[str, str]) -> dict[str, Fate]:
         fate = fates[ref]
         fate.low = min(one[ref].low for one in passes)
         fate.high = max(one[ref].high for one in passes)
+        fate.sees = frozenset.intersection(*(one[ref].sees for one in passes if one[ref].high) or (fate.sees,))
         if fate.high and ref in region and not loose:
             fate.low, fate.high = fate.low * (times + 1), fate.high * (times + 1)
         elif fate.high:

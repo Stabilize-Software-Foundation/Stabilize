@@ -51,6 +51,15 @@ class PostgresSlotTransactionMixin(OutsideDeliveryPushMixin):
             rows = cur.fetchall()
         return [str(row["id"]) for row in rows]
 
+    def release_claim(self, execution_id: str, claim_key: str, stage_id: str) -> bool:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM stage_claims WHERE execution_id = %(execution_id)s AND claim_key = %(claim_key)s "
+                "AND stage_id = %(stage_id)s AND stabilize_tenant = %(tenant)s",
+                {"execution_id": execution_id, "claim_key": claim_key, "stage_id": stage_id, "tenant": self._tenant},
+            )
+            return bool(cur.rowcount)
+
     def mutex_waiter_ids(self, execution_id: str, mutex_key: str) -> list[str]:
         with self._conn.cursor() as cur:
             cur.execute(

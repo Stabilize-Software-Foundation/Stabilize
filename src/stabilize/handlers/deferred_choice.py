@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from stabilize.persistence.store.transaction import StoreTransaction
 
 FAILED_OWNER = "<failed>"
-Outcome = Literal["winner", "loser", "failed_loser", "last_failed"]
+Outcome = Literal["winner", "loser", "failed_loser", "last_failed", "canceled"]
 
 
 def settle_key(group: str) -> str:
@@ -71,5 +71,7 @@ def settle(txn: StoreTransaction, stage: StageExecution, status: WorkflowStatus,
     if status in CONTINUABLE_STATUSES:
         txn.acquire_claim(execution.id, key, stage.id)
         return Settlement("winner", [m for m in members if m.id != stage.id and not m.status.is_complete])
+    if status == WorkflowStatus.CANCELED and (execution.is_canceled or execution.status.is_complete):
+        return Settlement("canceled")
     settled = txn.count_claims(execution.id, f"{key}:")
     return Settlement("last_failed" if settled >= len(members) else "failed_loser")
