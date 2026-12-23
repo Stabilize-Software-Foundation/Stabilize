@@ -6,7 +6,7 @@ test-id: tests/test_stopped_branches.py::test_the_other_branches_decide_how_a_wo
 test-id: tests/test_stopped_branches.py::test_the_other_branches_decide_how_a_workflow_with_a_stopped_stage_ends[postgres-nothing-True]
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -235,7 +235,7 @@
+@@ -230,7 +230,7 @@
  
          goes_on = can_go_on(stages)
          if WorkflowStatus.STOPPED in statuses and not goes_on:

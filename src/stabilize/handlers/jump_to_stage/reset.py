@@ -38,7 +38,14 @@ STAGE_RESET_KEYS: tuple[str, ...] = (
     PLANNING_FAILED,
 )
 
-TASK_RESET_KEYS: tuple[str, ...] = ("exception", "error", "_paused_at", "_paused_ms", *sorted(SIGNAL_KEYS))
+TASK_RESET_KEYS: tuple[str, ...] = (
+    "exception",
+    "error",
+    "jump_error",
+    "_paused_at",
+    "_paused_ms",
+    *sorted(SIGNAL_KEYS),
+)
 
 
 def reset_keys_for(implementing_class: str, task_registry: TaskRegistry | None) -> tuple[str, ...]:

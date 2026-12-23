@@ -1,0 +1,12 @@
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-choice]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[postgres-choice]
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -132,7 +132,6 @@
+                 for stage in lost:
+                     logger.info("Deferred choice %s failed with its member %s", stage.deferred_choice_group, stage.name)
+                     txn.store_stage(stage)
+-                    self.record_stage_change(stage, WorkflowStatus.SKIPPED)
+ 
+                 # Message deduplication
+                 if message.message_id:

@@ -2,7 +2,7 @@ test-id: tests/test_loop_dynamic_instances.py::test_an_instance_detached_by_hand
 test-id: tests/test_loop_dynamic_instances.py::test_an_instance_detached_by_hand_before_the_jump_is_left_as_it_is[postgres]
 --- a/src/stabilize/handlers/jump_to_stage/handler.py
 +++ b/src/stabilize/handlers/jump_to_stage/handler.py
-@@ -219,15 +219,7 @@
+@@ -221,15 +221,7 @@
              readers = readers_outside(execution, scope)
  
              def reset_of(stage: StageExecution) -> Any:

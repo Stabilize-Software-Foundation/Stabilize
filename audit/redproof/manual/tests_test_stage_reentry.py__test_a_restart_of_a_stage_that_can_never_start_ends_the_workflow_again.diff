@@ -4,7 +4,7 @@ test-id: tests/test_stage_reentry.py::test_a_restart_of_a_stage_that_can_never_s
 test-id: tests/test_stage_reentry.py::test_a_restart_of_a_stage_that_can_never_start_ends_the_workflow_again[postgres-TERMINAL]
 --- a/src/stabilize/handlers/workflow_control.py
 +++ b/src/stabilize/handlers/workflow_control.py
-@@ -249,7 +249,7 @@
+@@ -253,7 +253,7 @@
                              stage_id=stage_id,
                          )
                      )

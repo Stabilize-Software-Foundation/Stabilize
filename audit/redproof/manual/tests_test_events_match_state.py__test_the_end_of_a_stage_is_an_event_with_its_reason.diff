@@ -1,0 +1,12 @@
+test-id: tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-threshold]
+test-id: tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[postgres-threshold]
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -257,7 +257,6 @@
+         stage.context["exception"] = {"details": {"error": reason}}
+         with self.repository.transaction(self.queue) as txn:
+             txn.store_stage(stage)
+-            self.record_stage_end(stage)
+             self.mark_in(txn, message, "StartStage")
+             txn.push_message(self._complete_stage(message))
+ 

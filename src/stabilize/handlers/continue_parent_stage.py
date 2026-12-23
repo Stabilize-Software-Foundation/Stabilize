@@ -326,6 +326,7 @@ class ContinueParentStageHandler(StabilizeHandler[ContinueParentStage]):
             source_message=message,
             messages_to_push=[*cancels, (self._complete_message(stage, message), None)],
             handler_name="ContinueParentStage",
+            during_txn=lambda: self.record_stage_end(stage),
         )
 
     def _complete_message(self, stage: StageExecution, message: ContinueParentStage) -> CompleteStage:

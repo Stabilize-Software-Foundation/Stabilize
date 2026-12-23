@@ -1,0 +1,24 @@
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-canceled]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[postgres-canceled]
+--- a/src/stabilize/events/replay.py
++++ b/src/stabilize/events/replay.py
+@@ -337,8 +337,7 @@
+             stage["status"] = "CANCELED"
+ 
+         elif event.event_type == EventType.STATUS_CHANGED and event.data.get("new_status"):
+-            stage["status"] = event.data["new_status"]
+-            if stage["status"] == "NOT_STARTED":
++            if event.data["new_status"] == "NOT_STARTED":
+                 for key in _OF_ONE_RUN:
+                     stage.pop(key, None)
+ 
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -128,7 +128,6 @@
+                     self.set_stage_status(stage, WorkflowStatus.CANCELED)
+                     stage.end_time = end_time
+                     txn.store_stage(stage)
+-                    self.record_stage_end(stage)
+                 for stage in lost:
+                     logger.info("Deferred choice %s failed with its member %s", stage.deferred_choice_group, stage.name)
+                     txn.store_stage(stage)

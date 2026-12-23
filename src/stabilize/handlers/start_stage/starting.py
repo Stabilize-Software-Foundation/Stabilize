@@ -104,7 +104,7 @@ class StartStageStarting(
             upstreams = self._upstreams_of(stage)
             if fires_again(stage, by_ref_id(upstreams)):
                 with self.repository.transaction(self.queue) as txn:
-                    rearm(txn, stage, upstreams, self.repository, self.task_registry)
+                    rearm(self, txn, stage, upstreams)
                     self.mark_in(txn, message, "StartStage")
                 return
         following: CompleteWorkflow | ContinueParentStage

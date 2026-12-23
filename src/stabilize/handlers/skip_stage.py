@@ -14,7 +14,6 @@ from stabilize.dag.startable import JUMP_BYPASS
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.cancel_hooks import run_cancel_hooks
 from stabilize.handlers.deferred_choice import failure_left_by, record_settle_row, settles_on_complete
-from stabilize.models.failure import stage_error
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import (
     CompleteWorkflow,
@@ -203,10 +202,4 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
         logger.info("Deferred choice %s failed with its member %s", failed.deferred_choice_group, failed.name)
         txn.store_stage(failed)
         txn.push_message(CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id))
-        if self.event_recorder:
-            self.set_event_context(message.execution_id)
-            self.event_recorder.record_stage_failed(
-                failed,
-                error=stage_error(failed.context) or "Unknown error",
-                source_handler="SkipStageHandler",
-            )
+        self.record_stage_change(failed, WorkflowStatus.SKIPPED)

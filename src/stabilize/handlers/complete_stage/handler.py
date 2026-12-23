@@ -265,13 +265,13 @@ class CompleteStageHandler(CompleteStageDeferredMixin, CompleteStageFanOutMixin,
                     behind = self._skip_siblings_behind(stage)
                     with self.repository.transaction(self.queue) as txn:
                         txn.store_stage(stage)
-                        self._record_completion_event(stage, status)
+                        self.record_stage_end(stage)
                         self.mark_in(txn, message, "CompleteStage")
                         for cancel in cancel_messages(stage, message):
                             txn.push_message(cancel)
                         for sibling in behind:
                             txn.store_stage(sibling, expected_phase=WorkflowStatus.NOT_STARTED.name)
-                            self._record_completion_event(sibling, WorkflowStatus.SKIPPED)
+                            self.record_stage_end(sibling)
                         if stage.synthetic_stage_owner == SyntheticStageOwner.STAGE_BEFORE:
                             txn.push_message(
                                 ContinueParentStage(
@@ -317,7 +317,7 @@ class CompleteStageHandler(CompleteStageDeferredMixin, CompleteStageFanOutMixin,
             self._handle_not_running(stage, message)
             return
         stage.context["exception"] = {"details": {"error": error}}
-        stage.status = WorkflowStatus.TERMINAL
+        self.set_stage_status(stage, WorkflowStatus.TERMINAL)
         stage.end_time = self.current_time_millis()
         with self.repository.transaction(self.queue) as txn:
             self._halt_in(txn, stage, WorkflowStatus.TERMINAL, message)

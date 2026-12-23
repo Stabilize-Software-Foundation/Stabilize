@@ -1,0 +1,12 @@
+test-id: tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-children]
+test-id: tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[postgres-children]
+--- a/src/stabilize/handlers/continue_parent_stage.py
++++ b/src/stabilize/handlers/continue_parent_stage.py
+@@ -326,7 +326,6 @@
+             source_message=message,
+             messages_to_push=[*cancels, (self._complete_message(stage, message), None)],
+             handler_name="ContinueParentStage",
+-            during_txn=lambda: self.record_stage_end(stage),
+         )
+ 
+     def _complete_message(self, stage: StageExecution, message: ContinueParentStage) -> CompleteStage:

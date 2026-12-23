@@ -124,7 +124,16 @@ held a fixed text or nothing.
 ``status.changed`` carries ``old_status`` and ``new_status`` and is recorded in
 the store transaction that writes the new status. A transaction that rolls back
 takes its ``status.changed`` with it. Task transitions are carried by the
-``task.*`` events and are not repeated here.
+``task.*`` events and are not repeated here. A jump, a restart and the next
+firing of a multi-merge return stages to NOT_STARTED, and each of these stages has
+its own ``status.changed``. Up to 0.40.0 they had none.
+
+A stage that ends has one ``stage.completed``, ``stage.failed``, ``stage.skipped``
+or ``stage.canceled`` event for that end. This includes a stage that never ran,
+such as a join that no upstream can meet. ``stage.failed`` carries the reason.
+
+``metadata.correlation_id`` is the id of the event's workflow. ``metadata.actor`` is
+the user that the handled message names, else ``system``.
 
 ``context.updated`` and ``outputs.updated`` carry ``changed_keys`` and never the
 values. With an audit key (``PoolOptions.audit_key`` on the event store, else
@@ -230,6 +239,10 @@ The ``EventReplayer`` reconstructs workflow state from events:
    # Time-travel: state at a specific point in time
    from datetime import datetime, UTC
    historical = replayer.time_travel_query(workflow.id, as_of_time=some_datetime)
+
+A stage in the rebuilt state has the last status the log names, NOT_STARTED
+included. A stage that returned to NOT_STARTED has no start time, end time, outputs
+or error until it runs again. A stage without an event is not in ``stages``.
 
 Schema Evolution (Upcasting)
 ----------------------------

@@ -1,0 +1,14 @@
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-refused jump]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-source of a jump]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[postgres-refused jump]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[postgres-source of a jump]
+--- a/src/stabilize/handlers/jump_to_stage/handler.py
++++ b/src/stabilize/handlers/jump_to_stage/handler.py
+@@ -149,7 +149,6 @@
+                     before = fresh.status
+                     mutate(fresh)
+                     txn.store_stage(fresh)
+-                    self.record_stage_change(fresh, before)
+                     txn.purge_stage_messages(stage_id, except_message_id=message.message_id)
+                     txn.release_claims(message.execution_id, stage_id)
+                     txn.discard_signals(message.execution_id, fresh.ref_id)

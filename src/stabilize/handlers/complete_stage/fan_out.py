@@ -39,7 +39,7 @@ class CompleteStageFanOutMixin:
         """A halted stage: store it, mark the delivery, cancel its children and complete the workflow or the parent."""
         handler = _any(self)
         txn.store_stage(stage)
-        handler._record_completion_event(stage, status)
+        handler.record_stage_end(stage)
         handler.mark_in(txn, message, "CompleteStage")
         for cancel in cancel_messages(stage, message):
             txn.push_message(cancel)
@@ -70,7 +70,7 @@ class CompleteStageFanOutMixin:
 
         if True:
             txn.store_stage(stage)
-            handler._record_completion_event(stage, status)
+            handler.record_stage_end(stage)
             handler._update_join_tracking(stage, activated_downstreams, txn)
 
             if message.message_id:

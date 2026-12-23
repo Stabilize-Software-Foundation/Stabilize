@@ -2,12 +2,12 @@ test-id: tests/test_stage_reentry.py::test_a_restart_runs_the_before_stages_once
 test-id: tests/test_stage_reentry.py::test_a_restart_runs_the_before_stages_once_more[postgres-fixed]
 --- a/src/stabilize/handlers/workflow_control.py
 +++ b/src/stabilize/handlers/workflow_control.py
-@@ -223,7 +223,7 @@
+@@ -225,7 +225,7 @@
              startable, can_start = self._after_reopening(stage, whole) if reopen else ([], True)
              with self.repository.transaction(self.queue) as txn:
                  txn.store_stage(stage)
 -                for child in kept:
 +                for child in kept[1:]:
                      txn.store_stage(child)
-                 for child in dropped:
-                     txn.remove_stage(child.id)
+                 for reset in (stage, *kept):
+                     self.record_stage_change(reset, ended_with[reset.id])

@@ -257,6 +257,7 @@ class StartStageHandler(StartStageStarting):
         stage.context["exception"] = {"details": {"error": reason}}
         with self.repository.transaction(self.queue) as txn:
             txn.store_stage(stage)
+            self.record_stage_end(stage)
             self.mark_in(txn, message, "StartStage")
             txn.push_message(self._complete_stage(message))
 

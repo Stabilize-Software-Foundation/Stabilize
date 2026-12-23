@@ -2,7 +2,7 @@ test-id: tests/test_held_deliveries.py::test_a_pass_of_a_loop_does_not_read_a_br
 test-id: tests/test_held_deliveries.py::test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not_finished[postgres]
 --- a/src/stabilize/handlers/jump_to_stage/reset.py
 +++ b/src/stabilize/handlers/jump_to_stage/reset.py
-@@ -93,7 +93,7 @@
+@@ -100,7 +100,7 @@
          last = stage.context.get(LAST_OUTPUTS) or {}
          outputs = last.get("outputs") or {}
          readers = readers | (set(last.get("readers") or ()) - scope)

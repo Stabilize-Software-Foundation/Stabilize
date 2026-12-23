@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.concurrency import mutex_claim
 from stabilize.dag.merge import LAST_OUTPUTS
@@ -15,20 +15,12 @@ from stabilize.queue.messages import StartStage
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
-    from stabilize.persistence.store import WorkflowStore
     from stabilize.persistence.store.transaction import StoreTransaction
-    from stabilize.tasks.registry import TaskRegistry
 
 logger = logging.getLogger(__name__)
 
 
-def rearm(
-    txn: StoreTransaction,
-    stage: StageExecution,
-    upstreams: list[StageExecution],
-    repository: WorkflowStore,
-    task_registry: TaskRegistry | None,
-) -> bool:
+def rearm(handler: Any, txn: StoreTransaction, stage: StageExecution, upstreams: list[StageExecution]) -> bool:
     """Re-arm a completed multi-merge stage for its next upstream, inside *txn*. True if re-armed.
 
     Archives the firing that completed, then resets the row and its synthetic stages in place and releases
@@ -52,28 +44,32 @@ def rearm(
     stage.context[MM_FIRINGS] = firings
     stage.context[LAST_OUTPUTS] = {"outputs": dict(stage.outputs or {}), "readers": None}
 
+    completed_with = stage.status
     stage.status = WorkflowStatus.NOT_STARTED
     stage.start_time = None
     stage.end_time = None
     stage.outputs = {}
-    reset_tasks(stage, task_registry)
+    reset_tasks(stage, handler.task_registry)
     txn.discard_signals(execution.id, stage.ref_id)
     if stage.mutex_key:
         txn.release_claim(execution.id, mutex_claim(stage.mutex_key), stage.id)
 
-    kept, removed = kept_and_removed(stored(repository, execution.id), stage.id)
+    kept, removed = kept_and_removed(stored(handler.repository, execution.id), stage.id)
     for child in kept:
         child.execution = execution
-        reset_stage_for_retry(child, task_registry=task_registry)
+        child_completed_with = child.status
+        reset_stage_for_retry(child, task_registry=handler.task_registry)
         txn.release_claims(execution.id, child.id)
         txn.discard_signals(execution.id, child.ref_id)
         txn.store_stage(child)
+        handler.record_stage_change(child, child_completed_with)
     for child in removed:
         txn.discard_signals(execution.id, child.ref_id)
         txn.remove_stage(child.id)
     stage.context.pop("_on_failure_planned", None)
 
     txn.store_stage(stage)
+    handler.record_stage_change(stage, completed_with)
     txn.push_message(
         StartStage(
             execution_type=execution.type.value,

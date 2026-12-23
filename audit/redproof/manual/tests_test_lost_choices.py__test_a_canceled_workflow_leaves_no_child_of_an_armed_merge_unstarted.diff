@@ -2,7 +2,7 @@ test-id: tests/test_lost_choices.py::test_a_canceled_workflow_leaves_no_child_of
 test-id: tests/test_lost_choices.py::test_a_canceled_workflow_leaves_no_child_of_an_armed_merge_unstarted[postgres]
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -115,7 +115,7 @@
+@@ -114,7 +114,7 @@
  
              never_started: list[StageExecution] = []
              if status == WorkflowStatus.CANCELED and execution.is_canceled:

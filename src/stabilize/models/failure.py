@@ -26,5 +26,5 @@ def error_in(details: Any) -> str | None:
 
 
 def stage_error(context: Mapping[str, Any]) -> str | None:
-    """Why a stage failed: what its task raised, else the ``error`` of the task's result."""
-    return error_in(context.get("exception")) or error_in(context.get("error"))
+    """Why a stage failed: what its task raised, else the ``error`` of the task's result, else a refused jump."""
+    return error_in(context.get("exception")) or error_in(context.get("error")) or error_in(context.get("jump_error"))

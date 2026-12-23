@@ -131,7 +131,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4500 FIRST=660001 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4500 FIRST=661001 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
 
   pause:
     name: "Debug pause"

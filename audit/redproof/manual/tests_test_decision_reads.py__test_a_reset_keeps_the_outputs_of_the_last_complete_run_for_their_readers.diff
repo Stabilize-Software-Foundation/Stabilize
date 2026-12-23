@@ -5,7 +5,7 @@ test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_las
 test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[RUNNING-context6-outputs6-readers6-expected6]
 --- a/src/stabilize/handlers/jump_to_stage/reset.py
 +++ b/src/stabilize/handlers/jump_to_stage/reset.py
-@@ -93,7 +93,7 @@
+@@ -100,7 +100,7 @@
          last = stage.context.get(LAST_OUTPUTS) or {}
          outputs = last.get("outputs") or {}
          readers = readers | (set(last.get("readers") or ()) - scope)

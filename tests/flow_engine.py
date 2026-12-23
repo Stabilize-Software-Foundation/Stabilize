@@ -106,7 +106,9 @@ class Engine:
 
 
 def show(wf: Workflow, engine: Engine | None = None) -> str:
-    text = f"{wf.status.name} " + " ".join(f"{s.ref_id}={s.status.name}" for s in wf.stages)
+    """The status of the workflow and of its stages in the order of their names, for a failure message."""
+    states = [(s.ref_id, s.status.name) for s in wf.stages]
+    text = f"{wf.status.name} " + " ".join(f"{ref}={status}" for ref, status in sorted(states))
     if engine is not None:
         text += f" ran={engine.mark.ran} errors={engine.errors[:3]}"
     return text

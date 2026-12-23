@@ -7,7 +7,7 @@ test-id: tests/test_late_upstreams.py::test_a_split_may_leave_out_its_own_edge_i
 @@ -71,7 +71,7 @@
          if True:
              txn.store_stage(stage)
-             handler._record_completion_event(stage, status)
+             handler.record_stage_end(stage)
 -            handler._update_join_tracking(stage, activated_downstreams, txn)
 +            handler._update_join_tracking(stage, downstream_stages, txn)
  

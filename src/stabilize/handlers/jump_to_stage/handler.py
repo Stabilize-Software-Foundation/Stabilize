@@ -146,8 +146,10 @@ class JumpToStageHandler(StabilizeHandler[JumpToStage]):
                         txn.discard_signals(message.execution_id, fresh.ref_id)
                         txn.remove_stage(stage_id, except_message_id=message.message_id)
                         continue
+                    before = fresh.status
                     mutate(fresh)
                     txn.store_stage(fresh)
+                    self.record_stage_change(fresh, before)
                     txn.purge_stage_messages(stage_id, except_message_id=message.message_id)
                     txn.release_claims(message.execution_id, stage_id)
                     txn.discard_signals(message.execution_id, fresh.ref_id)

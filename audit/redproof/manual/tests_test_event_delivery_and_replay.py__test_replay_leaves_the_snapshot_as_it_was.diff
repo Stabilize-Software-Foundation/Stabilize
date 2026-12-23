@@ -1,7 +1,7 @@
 test-id: tests/test_event_delivery_and_replay.py::test_replay_leaves_the_snapshot_as_it_was
 --- a/src/stabilize/events/replay.py
 +++ b/src/stabilize/events/replay.py
-@@ -216,7 +216,7 @@
+@@ -218,7 +218,7 @@
          snapshot: Any,
      ) -> WorkflowState:
          """Load WorkflowState from a copy of a snapshot's state."""

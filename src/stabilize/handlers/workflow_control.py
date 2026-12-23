@@ -208,6 +208,7 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
             known = by_ref_id(whole.stages)
             behind = [s for s in whole.stages if stage.ref_id in s.requisite_stage_ref_ids]
             last = last_outputs(stage, {s.ref_id for s in behind if has_begun(s, known)})
+            ended_with = {stage.id: stage.status}
             reset_stage_for_retry(stage, task_registry=self.task_registry)
             stage.context.update(last)
             if left_out:
@@ -216,6 +217,7 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
             children = [*kept, *dropped]
             for child in kept:
                 child.execution = execution
+                ended_with[child.id] = child.status
                 reset_stage_for_retry(child, task_registry=self.task_registry)
             dropped_ids = {s.id for s in dropped}
             execution.stages[:] = [s for s in execution.stages if s.id not in dropped_ids]
@@ -225,6 +227,8 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
                 txn.store_stage(stage)
                 for child in kept:
                     txn.store_stage(child)
+                for reset in (stage, *kept):
+                    self.record_stage_change(reset, ended_with[reset.id])
                 for child in dropped:
                     txn.remove_stage(child.id)
                 for stage_id in (stage.id, *(child.id for child in children)):

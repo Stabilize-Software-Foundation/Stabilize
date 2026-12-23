@@ -2,7 +2,7 @@ test-id: tests/test_jumps_through_joins.py::test_a_forward_jump_does_not_strand_
 test-id: tests/test_jumps_through_joins.py::test_a_forward_jump_does_not_strand_a_join[postgres-False]
 --- a/src/stabilize/handlers/jump_to_stage/handler.py
 +++ b/src/stabilize/handlers/jump_to_stage/handler.py
-@@ -323,7 +323,6 @@
+@@ -325,7 +325,6 @@
                  else:
  
                      def mutate_source(s: StageExecution, updates: dict[str, Any] = source_context_updates) -> None:

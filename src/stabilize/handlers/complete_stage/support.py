@@ -9,7 +9,6 @@ from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.complete_stage.planner import CompleteStagePlannerMixin
 from stabilize.handlers.complete_stage.split_logic import CompleteStagesSplitMixin
 from stabilize.handlers.multi_merge import rearm
-from stabilize.models.failure import stage_error
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import CompleteStage, CompleteWorkflow
@@ -58,40 +57,12 @@ class CompleteStageSupport(
                     e,
                 )
 
-    def _record_completion_event(self, stage: StageExecution, status: WorkflowStatus) -> None:
-        """Record the stage completion/failure/skip event.
-
-        Must be called INSIDE the branch's store transaction so the event
-        joins the same commit as the state change (no phantom events) and
-        its bus publication is deferred until after commit.
-        """
-        if not self.event_recorder:
-            return
-        self.set_event_context(stage.execution.id)
-        if status.is_failure:
-            self.event_recorder.record_stage_failed(
-                stage,
-                error=stage_error(stage.context) or "Unknown error",
-                source_handler="CompleteStageHandler",
-            )
-        elif status == WorkflowStatus.SKIPPED:
-            self.event_recorder.record_stage_skipped(
-                stage,
-                reason="Skipped",
-                source_handler="CompleteStageHandler",
-            )
-        else:
-            self.event_recorder.record_stage_completed(
-                stage,
-                source_handler="CompleteStageHandler",
-            )
-
     def _rearm_multi_merge(self, stage: StageExecution, execution: Workflow, txn: StoreTransaction) -> bool:
         """Re-arm a multi-merge stage for its next upstream. True if re-armed."""
         if stage.join_type != JoinType.MULTI_MERGE:
             return False
         upstreams = self.repository.get_upstream_stages(execution.id, stage.ref_id) or []
-        return rearm(txn, stage, upstreams, self.repository, self.task_registry)
+        return rearm(self, txn, stage, upstreams)
 
     def _skip_siblings_behind(self, stage: StageExecution) -> list[StageExecution]:
         """Mark the children of the same parent that wait for *stage* SKIPPED; the caller stores them."""

@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 EVENTS_PER_READ = 10_000
 
+_OF_ONE_RUN = ("start_time", "end_time", "outputs", "error", "skip_reason")
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -333,6 +335,12 @@ class EventReplayer:
 
         elif event.event_type == EventType.STAGE_CANCELED:
             stage["status"] = "CANCELED"
+
+        elif event.event_type == EventType.STATUS_CHANGED and event.data.get("new_status"):
+            stage["status"] = event.data["new_status"]
+            if stage["status"] == "NOT_STARTED":
+                for key in _OF_ONE_RUN:
+                    stage.pop(key, None)
 
     def _apply_task_event(self, state: WorkflowState, event: Event) -> None:
         """Apply a task event."""

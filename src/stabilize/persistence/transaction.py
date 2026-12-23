@@ -18,6 +18,7 @@ from resilient_circuit import ExponentialDelay, RetryWithBackoffPolicy
 from resilient_circuit.exceptions import RetryLimitReached
 
 from stabilize.errors import ConcurrencyError
+from stabilize.events.txn_scope import held_snapshot, restore_held
 from stabilize.models.stage.completion_records import record_completion
 from stabilize.resilience.config import HandlerConfig
 
@@ -174,9 +175,11 @@ class TransactionHelper:
             Exception: If the transaction fails after all retries
         """
         messages_to_push = messages_to_push or []
+        held = held_snapshot()
 
         @DEADLOCK_RETRY_POLICY
         def _execute() -> None:
+            restore_held(held)
             with self.repository.transaction(self.queue) as txn:
                 # Validate atomicity if required
                 if require_atomic and not txn.is_atomic:
@@ -251,9 +254,11 @@ class TransactionHelper:
             Exception: If the transaction fails after all retries
         """
         messages_to_push = messages_to_push or []
+        held = held_snapshot()
 
         @self._error_policy
         def _execute() -> None:
+            restore_held(held)
             with self.repository.transaction(self.queue) as txn:
                 if require_atomic and not txn.is_atomic:
                     raise RuntimeError(

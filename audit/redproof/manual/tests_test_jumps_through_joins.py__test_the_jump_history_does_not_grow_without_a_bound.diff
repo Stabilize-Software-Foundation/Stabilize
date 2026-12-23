@@ -2,7 +2,7 @@ test-id: tests/test_jumps_through_joins.py::test_the_jump_history_does_not_grow_
 test-id: tests/test_jumps_through_joins.py::test_the_jump_history_does_not_grow_without_a_bound[postgres]
 --- a/src/stabilize/handlers/jump_to_stage/handler.py
 +++ b/src/stabilize/handlers/jump_to_stage/handler.py
-@@ -288,7 +288,7 @@
+@@ -290,7 +290,7 @@
                      "context_keys": (list(message.jump_context.keys()) if message.jump_context else []),
                  }
              )

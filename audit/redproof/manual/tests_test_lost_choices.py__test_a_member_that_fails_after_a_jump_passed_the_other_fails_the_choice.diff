@@ -2,7 +2,7 @@ test-id: tests/test_lost_choices.py::test_a_member_that_fails_after_a_jump_passe
 test-id: tests/test_lost_choices.py::test_a_member_that_fails_after_a_jump_passed_the_other_fails_the_choice[postgres]
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -95,7 +95,7 @@
+@@ -94,7 +94,7 @@
                  logger.info("Execution %s is PAUSED; completion waits for unpause", execution.id)
                  return
  
