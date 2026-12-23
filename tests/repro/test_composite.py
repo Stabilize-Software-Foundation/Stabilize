@@ -45,6 +45,11 @@ class Wait(Task):
         return TaskResult.suspend()
 
 
+class SoftFail(Task):
+    def execute(self, s: StageExecution) -> TaskResult:
+        return TaskResult.failed_continue("soft")
+
+
 RAN: list[str] = []
 
 
@@ -55,13 +60,13 @@ class Named(Task):
 
 
 @pytest.fixture
-def engine(repository: Any, queue: Any) -> Engine:
+def engine(file_repository: Any, file_queue: Any) -> Engine:
     RAN.clear()
     ComboStageBuilder.before = []
     ComboStageBuilder.after = []
     ComboStageBuilder.failure = []
     register_builder(ComboStageBuilder())
-    return Engine(repository, queue, {"fail": Fail(), "wait": Wait(), "named": Named()})
+    return Engine(file_repository, file_queue, {"fail": Fail(), "hold": Wait(), "named": Named(), "softfail": SoftFail()})
 
 
 def _parent(context: dict[str, Any] | None = None) -> StageExecution:
@@ -72,9 +77,11 @@ def _names(wf: Any) -> str:
     return " ".join(f"{s.name}={s.status.name}" for s in wf.stages)
 
 
-def test_c13_a_suspended_after_stage_keeps_its_parent_open(engine: Engine) -> None:
-    ComboStageBuilder.after = [("waits", "wait"), ("quick", "named")]
+@pytest.mark.parametrize("quick", ["named", "softfail"])
+def test_c13_a_suspended_after_stage_keeps_its_parent_open(engine: Engine, quick: str) -> None:
+    ComboStageBuilder.after = [("waits", "hold"), ("quick", quick)]
     wf = engine.run([_parent()])
+    assert next(s for s in wf.stages if s.name == "waits").status == S.SUSPENDED, _names(wf)
     assert wf.status == S.RUNNING, _names(wf)
     assert by_ref(wf, "p").status == S.RUNNING, _names(wf)
 
@@ -102,13 +109,14 @@ def test_c14b_on_failure_stages_run_after_a_failed_before_stage(engine: Engine, 
 
 
 def test_c15_no_child_is_left_live_when_its_parent_halts(engine: Engine) -> None:
-    ComboStageBuilder.before = [("waits", "wait"), ("setup", "fail")]
+    ComboStageBuilder.before = [("waits", "hold"), ("setup", "fail")]
     wf = engine.run([_parent()])
     assert wf.status == S.TERMINAL, _names(wf)
     assert all(s.status.is_complete for s in wf.stages if s.name != "p"), _names(wf)
 
 
-def test_c10_a_jump_target_that_waits_for_a_slot_still_bypasses_its_upstreams(repository: Any, queue: Any) -> None:
+def test_c10_a_jump_target_that_waits_for_a_slot_still_bypasses_its_upstreams(file_repository: Any, file_queue: Any) -> None:
+    repository, queue = file_repository, file_queue
     jumped: list[int] = []
 
     class JumpOnce(Task):
@@ -116,62 +124,78 @@ def test_c10_a_jump_target_that_waits_for_a_slot_still_bypasses_its_upstreams(re
             jumped.append(1)
             return TaskResult.jump_to("t")
 
-    eng = Engine(repository, queue, {"jump": JumpOnce(), "wait": Wait()}, stage_slot_recheck_max_seconds=0.05)
+    eng = Engine(repository, queue, {"jump": JumpOnce(), "hold": Wait()}, stage_slot_recheck_max_seconds=0.05)
     slot = {"_concurrency_key": "k", "_concurrency_limit": 1}
     wid = eng.start(
         [
-            stage("holder", "wait", context=dict(slot)),
-            stage("never", "wait"),
+            stage("holder", "hold", context=dict(slot)),
+            stage("never", "hold"),
             stage("src", ["mark", "mark", "mark", "jump"]),
             stage("t", "mark", {"src", "never"}, dict(slot)),
         ]
     )
     wf = eng.drive(wid, timeout=6)
-    assert jumped and by_ref(wf, "holder").status == S.SUSPENDED
+    assert jumped and by_ref(wf, "holder").status == S.SUSPENDED, show(wf, eng)
+    assert by_ref(wf, "t").status == S.NOT_STARTED, show(wf, eng)
     from stabilize.hitl import send_signal
 
-    holder = by_ref(wf, "holder")
-    from stabilize.queue.messages import CancelStage
-
-    send_signal(queue, wid, holder.id, "go")
-    eng.processor.queue.push(CancelStage(execution_type="PIPELINE", execution_id=wid, stage_id=holder.id))
-    eng.drive(wid, timeout=6)
+    send_signal(queue, wid, by_ref(wf, "holder").id, "go")
+    eng.drive(wid, timeout=4)
     assert "t" in eng.mark.ran, show(eng.store.retrieve(wid), eng)
 
 
-def test_c12_a_cancelled_branch_does_not_stop_a_sibling_between_stages(repository: Any, queue: Any) -> None:
+@pytest.mark.parametrize("cancel", [False, True])
+def test_c12_a_cancelled_branch_does_not_stop_a_sibling_between_stages(file_repository: Any, file_queue: Any, cancel: bool) -> None:
     from stabilize.queue.messages import CancelStage
 
+    repository, queue = file_repository, file_queue
     cancelled: list[int] = []
 
     class CancelOther(Task):
         def execute(self, s: StageExecution) -> TaskResult:
             other = by_ref(repository.retrieve(s.execution.id), "w")
-            queue.push(CancelStage(execution_type="PIPELINE", execution_id=s.execution.id, stage_id=other.id))
+            assert other.status == S.SUSPENDED
+            if cancel:
+                queue.push(CancelStage(execution_type="PIPELINE", execution_id=s.execution.id, stage_id=other.id))
             cancelled.append(1)
             return TaskResult.success()
 
-    eng = Engine(repository, queue, {"wait": Wait(), "cancel": CancelOther()})
-    chain = [stage("b0", "cancel")] + [stage(f"b{i}", "mark", {f"b{i - 1}"}) for i in range(1, 8)]
-    wf = eng.run([stage("w", "wait"), *chain])
-    assert cancelled
-    assert [r for r in eng.mark.ran] == [f"b{i}" for i in range(1, 8)], show(wf, eng)
+    eng = Engine(repository, queue, {"hold": Wait(), "cancel": CancelOther()})
+    chain = [stage("a0", ["mark", "mark", "mark"]), stage("b0", "cancel", {"a0"})] + [stage(f"b{i}", "mark", {f"b{i - 1}"}) for i in range(1, 8)]
+    wf = eng.run([stage("w", "hold"), *chain])
+    assert cancelled, show(wf, eng)
+    assert eng.mark.ran[3:] == [f"b{i}" for i in range(1, 8)], show(wf, eng)
 
 
 def test_c09_recovery_does_not_run_tasks_after_a_failed_before_stage(engine: Engine) -> None:
+    import threading
+
+    from stabilize.queue.messages import CompleteStage
     from stabilize.recovery import recover_on_startup
 
     ComboStageBuilder.before = [("setup", "fail")]
-    wid = engine.start([_parent()])
-    for _ in range(200):
-        engine.processor.process_one()
-        wf = engine.store.retrieve(wid)
-        if any(s.name == "setup" and s.status == S.TERMINAL for s in wf.stages):
-            break
-    assert by_ref(wf, "p").status == S.RUNNING, _names(wf)
-    engine.queue.clear()
-    recover_on_startup(engine.store, engine.queue)
-    wf = engine.drive(wid)
+    handler = engine.processor._handlers[CompleteStage]
+    original = handler.handle
+    swept: list[str] = []
+
+    def handle(message: Any) -> None:
+        target = engine.store.retrieve_stage(message.stage_id)
+        if target.name == "p" and not swept:
+            swept.append("sweep")
+
+            def other_worker() -> None:
+                recover_on_startup(engine.store, engine.queue)
+                for _ in range(6):
+                    engine.processor.process_one()
+
+            worker = threading.Thread(target=other_worker)
+            worker.start()
+            worker.join(20)
+        original(message)
+
+    handler.handle = handle
+    wf = engine.run([_parent()])
+    assert swept
     assert "p" not in engine.mark.ran, _names(wf)
     assert wf.status == S.TERMINAL, _names(wf)
 

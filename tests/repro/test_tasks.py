@@ -47,14 +47,16 @@ def _child(stages: list[StageExecution]) -> dict[str, Any]:
     return {"application": "child", "name": "child", "stages": [stage_to_definition(s) for s in stages]}
 
 
-def test_c26_the_child_outputs_reach_the_parent(repository: Any, queue: Any) -> None:
+def test_c26_the_child_outputs_reach_the_parent(file_repository: Any, file_queue: Any) -> None:
+    repository, queue = file_repository, file_queue
     eng = Engine(repository, queue, {"sub": SubWorkflowTask(), "out": Out()})
     wf = eng.run([stage("p", "sub", context={"_sub_workflow_config": _child([stage("c", "out")])})], timeout=30, idle=4)
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     assert by_ref(wf, "p").outputs["sub_workflow_outputs"].get("answer") == 42, by_ref(wf, "p").outputs
 
 
-def test_c27_a_sub_workflow_in_a_loop_runs_more_than_ten_times(repository: Any, queue: Any) -> None:
+def test_c27_a_sub_workflow_in_a_loop_runs_more_than_ten_times(file_repository: Any, file_queue: Any) -> None:
+    repository, queue = file_repository, file_queue
     eng = Engine(repository, queue, {"sub": SubWorkflowTask(), "out": Out()})
     body = [stage("p", "sub", context={"_sub_workflow_config": _child([stage("c", "mark")])}), stage("count", "out")]
     wf = eng.run(LoopBuilder.while_loop("n < 12", body, "L", 20, {"n": 0}), timeout=90, idle=4)
@@ -62,7 +64,8 @@ def test_c27_a_sub_workflow_in_a_loop_runs_more_than_ten_times(repository: Any, 
 
 
 @pytest.mark.parametrize("levels", [2, 4])
-def test_c27b_the_recursion_limit_counts_nesting(repository: Any, queue: Any, levels: int) -> None:
+def test_c27b_the_recursion_limit_counts_nesting(file_repository: Any, file_queue: Any, levels: int) -> None:
+    repository, queue = file_repository, file_queue
     eng = Engine(repository, queue, {"sub": SubWorkflowTask()})
     inner = stage("leaf", "mark")
     for i in range(levels):

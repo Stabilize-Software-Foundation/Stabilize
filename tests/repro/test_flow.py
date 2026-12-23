@@ -60,7 +60,8 @@ def test_c03_multi_merge_fires_once_per_live_branch(repository: Any, queue: Any,
 
 
 @pytest.mark.parametrize("gate_first", [True, False])
-def test_c06_milestone_runs_only_while_the_milestone_is_in_its_status(repository: Any, queue: Any, gate_first: bool) -> None:
+def test_c06_milestone_runs_only_while_the_milestone_is_in_its_status(file_repository: Any, file_queue: Any, gate_first: bool) -> None:
+    repository, queue = file_repository, file_queue
     seen: list[str] = []
 
     class Gated(Task):
