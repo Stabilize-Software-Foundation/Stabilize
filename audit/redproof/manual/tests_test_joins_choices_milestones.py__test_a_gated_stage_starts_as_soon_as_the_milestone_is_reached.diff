@@ -2,7 +2,7 @@ test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_starts_as_so
 test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_starts_as_soon_as_the_milestone_is_reached[postgres]
 --- a/src/stabilize/dag/milestone.py
 +++ b/src/stabilize/dag/milestone.py
-@@ -106,7 +106,7 @@
+@@ -107,7 +107,7 @@
      waiters = stage.context.get(MILESTONE_WAITERS)
      if not isinstance(waiters, dict):
          return []

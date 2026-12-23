@@ -87,9 +87,14 @@ def run_tests(tree: Path, ids: list[str]) -> tuple[int, str]:
 
 
 def survivors(ids: list[str], out: str) -> list[str]:
-    """The tests without a FAILED line of their own in the output of a run."""
+    """The tests without a FAILED line of their own; one case is enough for a test named without its parameters."""
     failed = [f"{line} - " for line in out.splitlines() if line.startswith("FAILED ")]
-    return [test_id for test_id in ids if not any(line.startswith(f"FAILED {test_id} - ") for line in failed)]
+    marks = {test_id: (" - ",) if test_id.endswith("]") else (" - ", "[") for test_id in ids}
+    return [
+        test_id
+        for test_id in ids
+        if not any(line.startswith(f"FAILED {test_id}{mark}") for line in failed for mark in marks[test_id])
+    ]
 
 
 def prove(diff: Path) -> tuple[bool, str]:
@@ -170,12 +175,14 @@ def self_test() -> int:
         stored.write_text("\n".join(pair))
         ids = test_ids(stored)
     alive = survivors(ids, "FAILED a.py::t[x-y] - AssertionError: a - b\nERROR a.py::t[x] - fixture")
+    bare = survivors(["a.py::t", "a.py::u"], "FAILED a.py::t[x] - AssertionError\nFAILED a.py::uv - AssertionError")
     checks = [
         (proc.returncode == -6, f"a run that called os.abort() exited {proc.returncode}"),
         (told[1:] == expected, f"its report keeps {len(told) - 1} lines, from {told[1:2]} to {told[-1:]}"),
         (one == "['line 39']", f"a run that exited 1 is reported by its last line: {one}"),
         (ids == ["a.py::t[x]", "a.py::t[x-y]"], f"a diff may name two tests: {ids}"),
         (alive == ["a.py::t[x]"], f"a test without a FAILED line of its own survives: {alive}"),
+        (bare == ["a.py::u"], f"one failed case is enough for a test named without parameters: {bare}"),
     ]
     for ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {detail}", flush=True)

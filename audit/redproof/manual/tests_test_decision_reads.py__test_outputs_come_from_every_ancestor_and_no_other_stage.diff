@@ -1,10 +1,8 @@
-test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[sqlite-none]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[sqlite-chain]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[sqlite-diamond]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[sqlite-skip_level]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[sqlite-cycle]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[sqlite-dangling]
-test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[postgres-none]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[postgres-chain]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[postgres-diamond]
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[postgres-skip_level]
@@ -12,12 +10,10 @@ test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and
 test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[postgres-dangling]
 --- a/src/stabilize/dag/merge.py
 +++ b/src/stabilize/dag/merge.py
-@@ -220,7 +220,7 @@
- 
-     *unfinished* holds the context of each ancestor that has not completed.
-     """
--    ancestors = set(requisites_of) - {stage_ref_id}
-+    ancestors = set(requisites_of)
+@@ -224,5 +224,5 @@
+     lineage = {stage_ref_id, *requisites_of}
+     ancestors = lineage - {stage_ref_id}
      ordered = topological_order(ancestors, requisites_of)
-     read = {ref: _read_by(ancestors, outputs, unfinished.get(ref, {})) for ref, outputs in outputs_of.items()}
+-    read = {ref: _read_by(lineage, outputs, unfinished.get(ref, {})) for ref, outputs in outputs_of.items()}
++    read = {ref: _read_by(lineage, outputs, unfinished.get(ref, {})) for ref, outputs in outputs_of.items() if not ref}
      return merge_ancestor_outputs(ordered, read, requisites_of, stage_ref_id=stage_ref_id)

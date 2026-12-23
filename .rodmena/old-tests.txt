@@ -1,3 +1,5 @@
+tests/test_instances_of_waiting_parents.py
 tests/test_stopped_branches.py
 tests/test_held_deliveries.py
-tests/test_joins_choices_milestones.py
+tests/test_failed_choices.py
+tests/test_task_error_storage.py

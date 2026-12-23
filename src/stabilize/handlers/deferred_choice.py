@@ -61,6 +61,9 @@ def settle(txn: StoreTransaction, stage: StageExecution, status: WorkflowStatus,
     members = group_members(execution, stage)
     txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
     owner = txn.claim_owner(execution.id, key)
+    if owner == FAILED_OWNER:
+        txn.release_claims(execution.id, FAILED_OWNER)
+        owner = None
     if owner == stage.id:
         return Settlement("winner", [m for m in members if m.id != stage.id and not m.status.is_complete])
     if owner is not None:
@@ -68,7 +71,5 @@ def settle(txn: StoreTransaction, stage: StageExecution, status: WorkflowStatus,
     if status in CONTINUABLE_STATUSES:
         txn.acquire_claim(execution.id, key, stage.id)
         return Settlement("winner", [m for m in members if m.id != stage.id and not m.status.is_complete])
-    if txn.count_claims(execution.id, f"{key}:") < len(members):
-        return Settlement("failed_loser")
-    txn.acquire_claim(execution.id, key, FAILED_OWNER)
-    return Settlement("last_failed")
+    settled = txn.count_claims(execution.id, f"{key}:")
+    return Settlement("last_failed" if settled >= len(members) else "failed_loser")

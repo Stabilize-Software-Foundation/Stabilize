@@ -201,8 +201,8 @@ def test_outputs_come_from_every_ancestor_and_no_other_stage(repository: Any, gr
     assert repository.get_merged_ancestor_outputs(workflow.id, "no-such-stage") == {}
 
 
-LAST = {"_last_outputs": {"outputs": {"n": 1}, "readers": ["kept", "reset"]}}
-ANY_READER = {"_last_outputs": {"outputs": {"n": 1}, "readers": None}}
+LAST = {"_last_complete_run": {"outputs": {"n": 1}, "readers": ["kept", "reset"]}}
+ANY_READER = {"_last_complete_run": {"outputs": {"n": 1}, "readers": None}}
 
 
 @pytest.mark.parametrize(
@@ -224,7 +224,7 @@ def test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers(
 ) -> None:
     one = _with(status, stage("p", "mark", context=context))
     one.outputs = outputs
-    kept = last_outputs(one, readers, {"reset"}).get("_last_outputs")
+    kept = last_outputs(one, readers, {"reset"}).get("_last_complete_run")
     assert (kept and (kept["outputs"], kept["readers"])) == expected
 
 
@@ -241,7 +241,7 @@ def test_the_last_complete_run_is_read_while_a_stage_runs_again(
     repository: Any, status: S, readers: list[str] | None, expected: dict[str, int]
 ) -> None:
     again = _with(status, stage("again", "mark"))
-    again.context["_last_outputs"] = {"outputs": {"n": 1}, "readers": readers}
+    again.context["_last_complete_run"] = {"outputs": {"n": 1}, "readers": readers}
     again.outputs = {"n": 2}
     behind = [_with(S.SUCCEEDED, stage("mid", "mark", {"again"})), stage("x", "mark", {"mid"})]
     workflow = Workflow.create(application="decide", name="m", stages=[again, *behind])

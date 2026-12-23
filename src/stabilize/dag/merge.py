@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 STRICT_ENV = "STABILIZE_MERGE_STRICT"
 LOOP_ITERATIONS = "_loop_iterations"
-LAST_OUTPUTS = "_last_outputs"
+LAST_OUTPUTS = "_last_complete_run"
 
 
 class AmbiguousOutputMergeError(Exception):
@@ -198,16 +198,17 @@ def merge_ancestor_outputs(
     return merged
 
 
-def _read_by(ancestors: AbstractSet[str], outputs: dict[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
-    """What a stage with *ancestors* reads of one that has not completed: its last complete run, or its outputs.
+def _read_by(lineage: AbstractSet[str], outputs: dict[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
+    """What a stage reads of an ancestor that has not completed: its last complete run, or its outputs.
 
-    The last run counts when an ancestor has read it, or when it names no reader.
+    *lineage* is the stage and its ancestors. The last run counts when it names one of them as a reader, or
+    when it names no reader.
     """
     last = context.get(LAST_OUTPUTS)
     if not last:
         return outputs
     readers = last["readers"]
-    return dict(last["outputs"]) if readers is None or not ancestors.isdisjoint(readers) else outputs
+    return dict(last["outputs"]) if readers is None or not lineage.isdisjoint(readers) else outputs
 
 
 def merged_ancestors(
@@ -220,7 +221,8 @@ def merged_ancestors(
 
     *unfinished* holds the context of each ancestor that has not completed.
     """
-    ancestors = set(requisites_of) - {stage_ref_id}
+    lineage = {stage_ref_id, *requisites_of}
+    ancestors = lineage - {stage_ref_id}
     ordered = topological_order(ancestors, requisites_of)
-    read = {ref: _read_by(ancestors, outputs, unfinished.get(ref, {})) for ref, outputs in outputs_of.items()}
+    read = {ref: _read_by(lineage, outputs, unfinished.get(ref, {})) for ref, outputs in outputs_of.items()}
     return merge_ancestor_outputs(ordered, read, requisites_of, stage_ref_id=stage_ref_id)

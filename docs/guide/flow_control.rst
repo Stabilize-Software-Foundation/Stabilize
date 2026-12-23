@@ -327,6 +327,10 @@ All members of a group must name the same mode. ``Workflow.create`` refuses a mi
 was skipped, for example by ``stageEnabled``, has not decided the choice and leaves it open for the
 others.
 
+When a member of a group that nobody won is restarted, or run again by a jump, its new result decides the
+choice. It wins if it completes, and the group fails again if it does not. After a member has won, a
+restarted loser is pruned again.
+
 .. code-block:: python
 
     StageExecution(ref_id="await_signal", type="wait_signal",
@@ -882,11 +886,14 @@ requisite, as ``report`` does above. With no instance added, the join runs when 
 completes. Until 0.37.0 ``create_dynamic(initial_count=0)`` returned an empty list, and a join
 built for initial instances did not wait for added ones.
 
-An added instance starts when it is added, while the parent is still RUNNING. An initial
-instance starts when the parent completes, as the instances of ``create_fixed`` do. The parent
-has not finished when an added instance starts, and its final outputs are not available to that
-instance. Pass what the instance needs in its context. An instance added before the parent has
-started runs when the parent completes.
+An added instance starts when it is added, provided that the parent has started. It also starts
+while the parent is ``SUSPENDED`` or ``PAUSED``, and a parent can therefore wait for the instances it
+has added. Up to 0.40.0 an instance whose parent was suspended or paused started only when the
+parent had completed. The parent has not finished when an added instance starts, and its final
+outputs are not available to that instance. Pass what the instance needs in its context. An instance
+added before the parent has started runs when the parent completes.
+
+An initial instance starts when the parent completes, as the instances of ``create_fixed`` do.
 
 Instances are accepted until the parent completes. ``add_multi_instance`` runs in the calling
 thread and returns the instance once it is stored, together with its place in the join and its
@@ -1438,7 +1445,7 @@ Key Files
 *   ``src/stabilize/dag/graph.py`` - StageGraphBuilder
 *   ``src/stabilize/dag/readiness.py`` - Readiness evaluation with join type dispatch
 *   ``src/stabilize/expressions.py`` - Safe expression evaluator for conditions
-*   ``src/stabilize/models/stage.py`` - JoinType, SplitType enums, all control-flow fields
+*   ``src/stabilize/models/stage/`` - JoinType, SplitType enums, all control-flow fields
 *   ``src/stabilize/models/multi_instance.py`` - MultiInstanceConfig dataclass
 *   ``src/stabilize/stages/multi_instance_builder.py`` - MultiInstanceBuilder
 *   ``src/stabilize/stages/loop_builder.py`` - LoopBuilder for structured loops
@@ -1448,5 +1455,5 @@ Key Files
 *   ``src/stabilize/handlers/cancel_region.py`` - CancelRegionHandler
 *   ``src/stabilize/handlers/add_multi_instance.py`` - AddMultiInstanceHandler
 *   ``src/stabilize/handlers/continue_parent_stage.py`` - ContinueParentStageHandler
-*   ``src/stabilize/handlers/jump_to_stage.py`` - JumpToStageHandler for dynamic routing
-*   ``src/stabilize/errors.py`` - TransientError with context_update parameter
+*   ``src/stabilize/handlers/jump_to_stage/`` - JumpToStageHandler for dynamic routing
+*   ``src/stabilize/errors/`` - TransientError with context_update parameter

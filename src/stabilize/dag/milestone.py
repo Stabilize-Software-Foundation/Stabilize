@@ -6,12 +6,12 @@ from collections import defaultdict, deque
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from stabilize.dag.readiness import PRUNED_FROM
+from stabilize.dag.readiness import is_dead_edge
 from stabilize.models.stage.enums import JoinType
 from stabilize.models.status import WorkflowStatus
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Mapping, Sequence
 
     from stabilize.models.stage import StageExecution
 
@@ -59,8 +59,9 @@ def gate_of(stage: StageExecution, stages: Sequence[StageExecution]) -> tuple[Ga
     return Gate.WAIT, milestone
 
 
-def held_by(seeds: set[str], stages: Iterable[StageExecution]) -> set[str]:
+def held_by(seeds: set[str], stages: Sequence[StageExecution]) -> set[str]:
     """The seeds, and every NOT_STARTED stage that cannot start while no seed completes."""
+    known = {stage.ref_id: stage for stage in stages}
     dependents: dict[str, list[StageExecution]] = defaultdict(list)
     for stage in stages:
         if stage.status != WorkflowStatus.NOT_STARTED:
@@ -73,7 +74,7 @@ def held_by(seeds: set[str], stages: Iterable[StageExecution]) -> set[str]:
     pending = deque(seeds)
     while pending:
         for stage in dependents.get(pending.popleft(), ()):
-            if stage.ref_id not in held and _cannot_start(stage, held):
+            if stage.ref_id not in held and _cannot_start(stage, held, known):
                 held.add(stage.ref_id)
                 pending.append(stage.ref_id)
     return held
@@ -119,11 +120,11 @@ def _waits_on_milestone(stage: StageExecution) -> bool:
     return is_gated(stage) and stage.milestone_status != WorkflowStatus.NOT_STARTED.name
 
 
-def _cannot_start(stage: StageExecution, held: set[str]) -> bool:
+def _cannot_start(stage: StageExecution, held: set[str], known: Mapping[str, StageExecution]) -> bool:
     if _waits_on_milestone(stage) and stage.milestone_ref_id in held:
         return True
-    dead = set(stage.context.get(PRUNED_FROM) or ())
-    live = [ref_id for ref_id in stage.requisite_stage_ref_ids if ref_id not in dead]
+    upstreams = [known[ref_id] for ref_id in stage.requisite_stage_ref_ids if ref_id in known]
+    live = [upstream.ref_id for upstream in upstreams if not is_dead_edge(stage, upstream)]
     stuck = sum(ref_id in held for ref_id in live)
     if not stuck:
         return False

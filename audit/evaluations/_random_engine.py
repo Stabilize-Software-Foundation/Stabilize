@@ -27,7 +27,9 @@ from stabilize.errors import TransientError
 from stabilize.models.stage import JoinType, SplitType
 from stabilize.queue.messages import SignalStage
 from stabilize.resilience.config import HandlerConfig
-from stabilize.stages.builder import StageDefinitionBuilder
+from stabilize.stages.builder import StageDefinitionBuilder, register_builder
+from stabilize.stages.multi_instance_builder import MultiInstanceBuilder
+from stabilize.tasks.handles import current_engine
 from stabilize.tasks.interface import RetryableTask
 
 HAPPENED: collections.Counter[str] = collections.Counter()
@@ -53,6 +55,8 @@ class Body(RetryableTask):
         lap = int(stage.context.get("lap") or 0)
         CALLS[flow, node.ref, lap] += 1
         called = CALLS[flow, node.ref, lap]
+        if node.grows:
+            _grow(stage, node.grows, at_most=1 if node.body == "poll" and called % 3 else None)
         if node.body == "poll" and called % 3:
             return TaskResult.running()
         if node.body == "flaky" and called % 2:
@@ -68,6 +72,28 @@ class Body(RetryableTask):
         if node.body == "continue":
             return TaskResult.failed_continue("meant to go on", outputs=outputs)
         return TaskResult.success(outputs=outputs)
+
+
+def _grow(stage: StageExecution, grows: tuple[int, int, int], at_most: int | None) -> None:
+    """Add the instances that *stage* still lacks, or *at_most* so many of them."""
+    engine = current_engine()
+    if engine is None:
+        raise RuntimeError("the task has no engine to add an instance with")
+    initial, added, _limit = grows
+    there = int(engine.store.retrieve_stage(stage.id).context["_mi_instance_count"])
+    lacking = initial + added - there
+    for _ in range(lacking if at_most is None else min(at_most, lacking)):
+        Orchestrator(engine.queue, store=engine.store).add_multi_instance(stage.execution.id, stage.id)
+        HAPPENED["added instances"] += 1
+
+
+class Item(StageDefinitionBuilder):
+    @property
+    def type(self) -> str:
+        return "item"
+
+    def build_tasks(self, stage: StageExecution) -> list[TaskExecution]:
+        return [TaskExecution.create("body", "body", stage_start=True, stage_end=True)]
 
 
 class Quiet(Task):
@@ -96,9 +122,16 @@ class Family(StageDefinitionBuilder):
             graph.append(child)
 
 
+def register() -> None:
+    register_builder(Family())
+    register_builder(Item())
+
+
 def build(nodes: dict[str, Node]) -> list[StageExecution]:
     stages = []
     for node in nodes.values():
+        if node.role:
+            continue
         names = ["quiet", "body"] if node.body == "two" else ["body"]
         context: dict[str, Any] = {"before": node.before, "after": node.after}
         if node.body == "stop":
@@ -130,6 +163,9 @@ def build(nodes: dict[str, Node]) -> list[StageExecution]:
         if node.milestone:
             stage.milestone_ref_id, stage.milestone_status = node.milestone
         stages.append(stage)
+        if node.grows:
+            initial, _added, limit = node.grows
+            stages += MultiInstanceBuilder.create_dynamic(stage, "item", initial_count=initial, max_concurrency=limit)
     return stages
 
 

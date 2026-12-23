@@ -4,11 +4,11 @@ test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_
 test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[postgres-RUNNING-readers1-expected1]
 --- a/src/stabilize/dag/merge.py
 +++ b/src/stabilize/dag/merge.py
-@@ -207,7 +207,7 @@
+@@ -208,7 +208,7 @@
      if not last:
          return outputs
      readers = last["readers"]
--    return dict(last["outputs"]) if readers is None or not ancestors.isdisjoint(readers) else outputs
+-    return dict(last["outputs"]) if readers is None or not lineage.isdisjoint(readers) else outputs
 +    return outputs
  
  

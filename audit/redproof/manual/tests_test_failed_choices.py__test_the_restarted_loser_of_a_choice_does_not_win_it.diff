@@ -1,0 +1,15 @@
+test-id: tests/test_failed_choices.py::test_the_restarted_loser_of_a_choice_does_not_win_it[sqlite-one]
+test-id: tests/test_failed_choices.py::test_the_restarted_loser_of_a_choice_does_not_win_it[sqlite-two]
+test-id: tests/test_failed_choices.py::test_the_restarted_loser_of_a_choice_does_not_win_it[postgres-one]
+test-id: tests/test_failed_choices.py::test_the_restarted_loser_of_a_choice_does_not_win_it[postgres-two]
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -66,7 +66,7 @@
+         owner = None
+     if owner == stage.id:
+         return Settlement("winner", [m for m in members if m.id != stage.id and not m.status.is_complete])
+-    if owner is not None:
++    if owner is not None and status not in CONTINUABLE_STATUSES:
+         return Settlement("loser")
+     if status in CONTINUABLE_STATUSES:
+         txn.acquire_claim(execution.id, key, stage.id)

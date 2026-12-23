@@ -54,11 +54,18 @@ tests/test_event_delivery_and_replay.py::test_replay_leaves_the_snapshot_as_it_w
 tests/test_event_delivery_and_replay.py::test_the_queue_of_an_async_subscriber_is_released_once_empty|50 queues kept for removed subscribers
 tests/test_event_delivery_and_replay.py::test_time_travel_accepts_any_utc_offset|AssertionError: -5
 tests/test_event_delivery_and_replay.py::test_time_travel_reads_every_event|AssertionError: assert 'RUNNING' == 'SUCCEEDED'
+tests/test_failed_choices.py::test_a_choice_nobody_won_is_decided_again_after_a_jump[sqlite]|WorkflowStatus.SKIPPED
+tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[sqlite]|WorkflowStatus.SUCCEEDED
+tests/test_failed_choices.py::test_the_claim_an_older_release_left_on_a_choice_nobody_won_does_not_decide_it[sqlite]|WorkflowStatus.SKIPPED
+tests/test_failed_choices.py::test_the_failed_member_of_a_choice_nobody_won_wins_it_when_a_restart_succeeds[sqlite]|two=SKIPPED
+tests/test_failed_choices.py::test_the_pruned_member_of_a_choice_nobody_won_wins_it_when_a_restart_succeeds[sqlite]|WorkflowStatus.SKIPPED
 tests/test_failure_text.py::test_a_failed_task_keeps_its_error[sqlite-Raises]|assert 'disk is full' in '{}'
 tests/test_failure_text.py::test_a_retried_task_names_its_last_error[sqlite]|'last_error': None
 tests/test_failure_text.py::test_a_text_under_the_exception_key_does_not_stop_the_stage[sqlite]|assert [] == ['disk is full']
+tests/test_held_deliveries.py::test_a_claimed_stage_is_planned_with_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-jump]|from_outside
 tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-cancel-jump]|atus.CANCELED) == (WorkflowStat
 tests/test_held_deliveries.py::test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not_finished[sqlite]|'from_slow': 1
+tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-restart]|'from_x': 2
 tests/test_held_deliveries.py::test_a_stage_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-jump]|AssertionError: {'from_outside': 1, 'from_x': 2, 'from_kept': 3}
 tests/test_held_deliveries.py::test_a_task_start_counts_for_its_own_run[sqlite-0-0]|AssertionError: SUCCEEDED p=SUCCEEDED ran=['p']
 tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[GET-408]|Highway poll error 408
@@ -71,8 +78,11 @@ tests/test_http_response_text.py::test_a_response_body_becomes_text_a_store_keep
 tests/test_identifier_line_breaks.py::test_a_name_that_ends_in_a_line_break_is_refused[tenant]|DID NOT RAISE
 tests/test_identifier_line_breaks.py::test_a_pattern_does_not_accept_a_final_line_break[ulid]|ulid accepts a name with a line break at its end
 tests/test_identifier_line_breaks.py::test_an_ssh_name_does_not_start_like_an_option[host]|match='-v'
+tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[sqlite-PAUSED]|plan_instance_1=NOT_STARTED
+tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[sqlite-SUSPENDED]|plan_instance_1=NOT_STARTED
 tests/test_joins_choices_milestones.py::test_a_cancelled_branch_does_not_stop_a_sibling_between_stages[sqlite-True]|the other branch stopped: CANCELED
 tests/test_joins_choices_milestones.py::test_a_disabled_member_that_settled_earlier_does_not_decide_the_choice[sqlite]|a=SKIPPED slow=SUCCEEDED b=SKIPPED
+tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[sqlite-OR-False]|other=SUCCEEDED ticket=NOT_STARTED gated=SUCCEEDED
 tests/test_joins_choices_milestones.py::test_a_gated_stage_is_skipped_when_its_milestone_cannot_start_any_more[sqlite-False]|before=STOPPED gated=SUCCEEDED ticket=NOT_STARTED
 tests/test_joins_choices_milestones.py::test_a_gated_stage_runs_only_while_the_milestone_is_in_its_status[sqlite-True]|ran while ticket was ['NOT_STARTED']
 tests/test_joins_choices_milestones.py::test_a_gated_stage_starts_as_soon_as_the_milestone_is_reached[sqlite]|the gated stage saw the ticket ['NOT_STARTED']
@@ -144,6 +154,14 @@ tests/test_stage_reentry.py::test_the_children_of_a_child_run_again_too[sqlite-j
 tests/test_stage_start_conflicts.py::test_a_join_survives_two_upstreams_finishing_together[sqlite-after_claim-N_OF_M]|join=RUNNING after=NOT_STARTED
 tests/test_stage_start_conflicts.py::test_a_second_start_message_leaves_a_live_claim_to_its_owner[sqlite]|a stage whose claim is live was planned again
 tests/test_stage_start_conflicts.py::test_a_start_stage_survives_a_concurrent_write[sqlite-after_claim]|RUNNING a=SUCCEEDED b=RUNNING
+tests/test_stopped_branches.py::test_a_canceled_workflow_with_a_stopped_stage_and_an_outstanding_firing_ends_canceled[sqlite]|SUCCEEDED merge=SUCCEEDED a=STOPPED
+tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-N_OF_M]|RUNNING
+tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-AND-1]|RUNNING b0=NOT_STARTED a=CANCELED c=SUCCEEDED join=NOT_STARTED
+tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-AND-1]|RUNNING b0=NOT_STARTED a=TERMINAL c=SUCCEEDED join=NOT_STARTED
+tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-OR-1]|RUNNING b0=NOT_STARTED a=STOPPED c=SUCCEEDED join=NOT_STARTED
+tests/test_stopped_branches.py::test_a_stopped_branch_does_not_end_a_workflow_that_waits_for_a_signal[sqlite]|SUCCEEDED a=STOPPED s=SUSPENDED last=NOT_STARTED
+tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_ends_once_no_other_stage_is_open[sqlite-PAUSED-False]|SUCCEEDED a=STOPPED b=PAUSED
+tests/test_stopped_branches.py::test_the_other_branches_decide_how_a_workflow_with_a_stopped_stage_ends[sqlite-workflow-False]|SUCCEEDED a=STOPPED c=CANCELED d=CANCELED
 tests/test_task_error_storage.py::test_a_retry_context_that_cannot_be_stored_ends_the_task[sqlite-tuple_key]|keys must be str, int, float, bool or None, not tuple
 tests/test_task_error_storage.py::test_a_stale_stage_is_reported_without_waiting[sqlite-True]|the conflict was reported after 3
 tests/test_task_error_storage.py::test_a_vendor_error_code_still_ends_the_task[sqlite-403]|'int' object has no attribute 'value'

@@ -66,6 +66,17 @@ def test_an_exception_that_cannot_describe_itself_still_ends_the_task(repository
     assert len(runs) == 1 and wf.stages[0].context["exception"]["details"]["error"], wf.stages[0].context
 
 
+def test_an_exception_that_cannot_describe_itself_is_named_by_its_type() -> None:
+    from stabilize.errors import error_text
+
+    class MuteError(Exception):
+        def __str__(self) -> str:
+            raise RuntimeError("no text")
+
+    assert error_text(MuteError()) == "MuteError (str() of it raised RuntimeError)"
+    assert error_text(ValueError("said")) == "said"
+
+
 @pytest.mark.parametrize("update", [{("a", "b"): 1}, "text"], ids=["tuple_key", "not_a_mapping"])
 def test_a_retry_context_that_cannot_be_stored_ends_the_task(repository: Any, queue: Any, update: Any) -> None:
     runs: list[int] = []

@@ -7,10 +7,12 @@ them on the engine and compares.
 
   order    messages are handled in a random order: statuses, runs per stage and visible outputs match
   loop     the same for workflows with a backward jump
-  pause    as order, with pauses of the workflow in between
+  pause    as order, with pauses of the workflow in between and signals that come late
   cancel   the workflow is canceled at a random moment and leaves no stage open
   stop     stages stop their own branch, a region is canceled at a random moment and signals come late: the
            other branches run as in order, and the workflow ends when nothing else can run
+  grow     stages add instances while they run: each instance runs once, and the join waits for all of them.
+           In every third workflow stages stop or are canceled, as in stop
   restart  stages that have completed are restarted, on the way and after the end: as order otherwise
   crash    the process dies at random transaction boundaries and is started again with recovery: statuses
            match, and each stage runs at least as often as it must
@@ -48,30 +50,31 @@ from _random_engine import (  # noqa: E402
     HAPPENED,
     RUNS,
     Died,
-    Family,
     ShuffledQueue,
     begin,
     mortal,
     processor,
+    register,
     traced,
 )
-from _random_flows import DONE, HALTS, Fate, Node, carries, expected, halted, spec  # noqa: E402
-from _random_operator import Operator  # noqa: E402
+from _random_flows import ABSENT, DONE, HALTS, Fate, Node, carries, expected, halted, spec  # noqa: E402
+from _random_operator import LATE_SIGNALS, Operator  # noqa: E402
 
 from stabilize import QueueProcessor, SqliteWorkflowStore, Workflow  # noqa: E402
 from stabilize.recovery import recover_on_startup  # noqa: E402
-from stabilize.stages.builder import register_builder  # noqa: E402
 
 LIMIT_S = float(os.environ.get("LIMIT_S", "15"))
 ENOUGH = 10
 MUST_HAPPEN = {
     "crash": ["restarts"],
     "stale": ["repeated deliveries"],
-    "pause": ["pauses"],
+    "pause": ["pauses", "late signals"],
     "cancel": ["cancellations"],
     "stop": ["canceled regions", "late signals"],
+    "grow": ["added instances"],
     "restart": ["restarts on the way", "restarts after the end"],
 }
+FEATURES = ("split", "disabled", "mutex", "slot", "group", "milestone", "before", "after", "jump", "region", "grows")
 ERRORS: list[str] = []
 Result = tuple[str, int, list[str], "collections.Counter[str]", list[str]]
 
@@ -79,12 +82,13 @@ Result = tuple[str, int, list[str], "collections.Counter[str]", list[str]]
 def drawn(mode: str, seed: int) -> dict[str, Node]:
     """The workflow of a seed in a mode."""
     if mode == "threads":
-        return spec(seed, loops=seed % 4 == 0, stops=seed % 4 == 1)
+        return spec(seed, loops=seed % 4 == 0, stops=seed % 4 == 1, grows=seed % 4 == 2)
     recovers = mode in ("crash", "stale")
     nodes = spec(
         seed,
         loops=mode == "loop" or (recovers and seed % 3 == 0),
-        stops=mode == "stop" or (recovers and seed % 3 == 1),
+        stops=mode == "stop" or (recovers and seed % 3 == 1) or (mode == "grow" and seed % 3 == 0),
+        grows=mode == "grow" or (recovers and seed % 6 == 2),
     )
     if mode == "restart":
         for node in nodes.values():
@@ -108,7 +112,7 @@ def judge(
     if workflow.status.name == "CANCELED" and workflow.is_canceled:
         return judge_canceled(workflow)
     top = {s.ref_id: s for s in workflow.stages if s.parent_stage_id is None}
-    seen = {ref: s.status.name for ref, s in top.items()}
+    seen = dict.fromkeys(nodes, ABSENT) | {ref: s.status.name for ref, s in top.items()}
     fates = expected(nodes, seen)
     ran = collections.Counter(ref for ref, _keys in RUNS[workflow.id])
     fates["s0"].low += extra
@@ -117,7 +121,7 @@ def judge(
         for other in nodes.values():
             if ref not in other.needs or not carries(nodes, fates, ref, other.ref):
                 fates[other.ref].sees -= {ref}
-    wrong = []
+    wrong = [f"{ref} is not a stage of this workflow" for ref in sorted(set(top) - set(nodes))]
     failed = any("TERMINAL" in f.status for f in fates.values())
     want = _ends(nodes, seen, fates)
     if failed:
@@ -192,6 +196,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
     nodes = drawn(mode, seed)
     rng = random.Random(seed * 7919 + 1)
     lock = {"crash": 0.15, "stale": 0.01}.get(mode, 60.0)
+    patience = 0.2 + 2 * min(lock, 0.5)
     with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as folder:
         url = f"sqlite:///{folder}/flow.db"
 
@@ -204,13 +209,13 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
             return store, queue, processor(store, queue)
 
         store, queue, engine = opened(True)
-        flow = begin(store, queue, nodes, f"{mode}-{seed}", signals=mode != "stop")
+        flow = begin(store, queue, nodes, f"{mode}-{seed}", signals=mode not in LATE_SIGNALS)
         chance = 0.03 if mode == "crash" else 0.0
         mortal(store, rng, chance)
         traced(engine, store, flow, trace.append, deep)
         operator = Operator(mode, rng, flow)
         ends = time.monotonic() + LIMIT_S
-        quiet = 0
+        worked_at = time.monotonic()
         while time.monotonic() < ends:
             operator.before_a_message(store, queue)
             try:
@@ -229,11 +234,11 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
                 ERRORS.append(f"{type(error).__name__}: {error}")
                 continue
             if worked:
-                quiet = 0
+                worked_at = time.monotonic()
                 continue
             if store.retrieve(flow).status.is_complete:
-                quiet += 1
-                if (queue.size() == 0 or quiet > 40) and not operator.at_the_end(store, queue):
+                given_up = time.monotonic() - worked_at > patience
+                if (queue.size() == 0 or given_up) and not operator.at_the_end(store, queue):
                     break
             elif queue.size() == 0 and operator.is_done(store, queue):
                 break
@@ -344,34 +349,32 @@ def features(mode: str, seeds: list[int]) -> str:
     for seed in seeds:
         nodes = drawn(mode, seed)
         names = {n.join for n in nodes.values()} | {n.body for n in nodes.values()}
-        for name in ("split", "disabled", "mutex", "slot", "group", "milestone", "before", "after", "jump", "region"):
-            if any(getattr(n, name) for n in nodes.values()):
-                names.add(name)
+        names |= {name for name in FEATURES if any(getattr(n, name) for n in nodes.values())}
         count.update(names)
     return " ".join(f"{name}={count[name]}" for name in sorted(count))
 
 
 def main() -> int:
-    register_builder(Family())
+    register()
     if len(sys.argv) > 2:
         again(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 1)
         print(dict(HAPPENED))
         print(f"{len(ERRORS)} handler errors: {collections.Counter(ERRORS).most_common(3)}")
         return 0
     amount, first = int(os.environ.get("FLOWS", "150")), int(os.environ.get("FIRST", "1"))
-    modes = os.environ.get("MODES", "order loop pause cancel stop restart crash stale threads").split()
+    modes = os.environ.get("MODES", "order loop pause cancel stop grow restart crash stale threads").split()
     seeds = list(range(first, first + amount))
     refuted = (alone("order", seed, extra=1)[0] for seed in range(first, first + 20))
     control = next((differences for differences in refuted if differences), [])
     print(f"[PASS] CONTROL refuted: {control[0]}" if control else "[FAIL] CONTROL the comparison sees nothing")
-    for mode in ("order", "loop", "stop"):
+    for mode in ("order", "loop", "stop", "grow"):
         print(f"  {mode}: {features(mode, seeds)}")
     bad = 0 if control else 1
     results = []
     for mode in modes:
         if mode == "threads":
             continue
-        with multiprocessing.Pool(int(os.environ.get("JOBS", "4")), register_builder, (Family(),)) as pool:
+        with multiprocessing.Pool(int(os.environ.get("JOBS", "4")), register) as pool:
             differ = 0
             for result in pool.imap_unordered(_one, [(mode, seed) for seed in seeds]):
                 results.append(result)

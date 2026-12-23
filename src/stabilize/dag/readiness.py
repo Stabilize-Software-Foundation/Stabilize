@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from stabilize.dag.dynamic_parent import can_add_upstreams, is_running_dynamic_parent
+from stabilize.dag.dynamic_parent import can_add_upstreams, is_open_dynamic_parent
 from stabilize.dag.readiness_types import PredicatePhase, ReadinessResult
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ MM_TRIGGER = "_mm_trigger"
 MM_FIRINGS = "_mm_firings"
 
 
-def _is_dead_edge(stage: StageExecution, upstream: StageExecution) -> bool:
+def is_dead_edge(stage: StageExecution, upstream: StageExecution) -> bool:
     """Whether the edge from `upstream` into `stage` carries no token.
 
     An edge is dead when the upstream split recorded this stage as one it did
@@ -114,7 +114,7 @@ def evaluate_readiness(
     # Drop edges a split de-selected, and edges from stages that were
     # themselves pruned. Absence of a marker means live, so a graph written by
     # an earlier version behaves exactly as it did before.
-    live_upstreams = [u for u in present if not _is_dead_edge(stage, u)]
+    live_upstreams = [u for u in present if not is_dead_edge(stage, u)]
 
     if not live_upstreams:
         return ReadinessResult(
@@ -122,12 +122,12 @@ def evaluate_readiness(
             reason="No live upstream branch reaches this stage",
         )
 
-    live_upstreams = [u for u in live_upstreams if not is_running_dynamic_parent(stage, u)]
+    live_upstreams = [u for u in live_upstreams if not is_open_dynamic_parent(stage, u)]
 
     if not live_upstreams:
         return ReadinessResult(
             phase=PredicatePhase.READY,
-            reason="Instance added at run time; its multi-instance parent is running",
+            reason="Instance added at run time; its multi-instance parent has started",
         )
 
     # Dispatch based on join type
@@ -292,7 +292,7 @@ def multi_merge_candidates(
     return sorted(
         u.ref_id
         for u in upstream_stages
-        if u.status in CONTINUABLE_STATUSES and u.ref_id not in consumed and not _is_dead_edge(stage, u)
+        if u.status in CONTINUABLE_STATUSES and u.ref_id not in consumed and not is_dead_edge(stage, u)
     )
 
 

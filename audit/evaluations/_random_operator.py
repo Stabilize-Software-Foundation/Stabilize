@@ -12,6 +12,9 @@ from stabilize import Orchestrator
 from stabilize.queue.messages import CancelRegion
 
 
+LATE_SIGNALS = ("pause", "stop", "grow")
+
+
 class Operator:
     """Pauses and resumes, cancels, signals or restarts stages of one workflow at random moments."""
 
@@ -26,20 +29,20 @@ class Operator:
     def before_a_message(self, store: Any, queue: Any) -> None:
         if self.mode == "pause":
             self._pause_or_resume(store, queue)
-        elif self.mode in ("cancel", "stop"):
+        elif self.mode in ("cancel", "stop", "grow"):
             self.cancels_in -= 1
             if self.cancels_in == 0:
                 self._cancel(store, queue)
-            if self.mode == "stop" and self.rng.random() < 0.03:
-                self._signal(store, queue)
-        elif self.mode == "restart" and self.done["restarts on the way"] < 3 and self.rng.random() < 0.05:
+        if self.mode in LATE_SIGNALS and self.rng.random() < 0.03:
+            self._signal(store, queue)
+        if self.mode == "restart" and self.done["restarts on the way"] < 3 and self.rng.random() < 0.05:
             self._restart(store, queue)
 
     def is_done(self, store: Any, queue: Any) -> bool:
         """True when a workflow without a message in the queue gets none from here either."""
-        if self.mode == "stop":
-            return not self._signal(store, queue)
-        return self.resumes_in is None
+        if self.resumes_in is not None:
+            return False
+        return self.mode not in LATE_SIGNALS or not self._signal(store, queue)
 
     def at_the_end(self, store: Any, queue: Any) -> bool:
         """Restart a stage of a workflow that has ended. True when there is more to run."""

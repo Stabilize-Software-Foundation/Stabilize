@@ -106,8 +106,46 @@ jobs:
           wc -l < /tmp/files.txt
           STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat /tmp/files.txt) -q -n 3 -p no:cacheprovider -rfEp --tb=short --show-capture=no 2>&1 | cut -c1-900
 
-  stop-a:
-    name: "Debug stop-a"
+  guide:
+    name: "Debug guide"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          .venv/bin/python audit/evaluations/probe_guide_examples.py || echo GUIDE-FAILED
+          uv venv .old && uv pip install -p .old/bin/python 'stabilize[postgres,cli]==0.40.0' >/dev/null 2>&1
+          echo ---- on 0.40.0
+          .old/bin/python audit/evaluations/probe_guide_examples.py || true
+          uv venv .docs && uv pip install -p .docs/bin/python -r docs/requirements.txt -e . >/dev/null 2>&1
+          .docs/bin/python -m sphinx -b html docs /tmp/html 2>&1 | tail -40
+
+  grow:
+    name: "Debug grow"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=4000 FIRST=1 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  pause:
+    name: "Debug pause"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=3000 FIRST=410001 MODES=pause .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  stop:
+    name: "Debug stop"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 30
     steps:
@@ -116,50 +154,6 @@ jobs:
       - name: Run
         run: |
           FLOWS=4000 FIRST=1 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  stop-b:
-    name: "Debug stop-b"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 30
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
-      - name: Run
-        run: |
-          FLOWS=4000 FIRST=200001 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  crash:
-    name: "Debug crash"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 30
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
-      - name: Run
-        run: |
-          FLOWS=3000 FIRST=60001 MODES=crash .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  stale:
-    name: "Debug stale"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 30
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
-      - name: Run
-        run: |
-          FLOWS=4000 FIRST=60001 MODES=stale .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  order:
-    name: "Debug order"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 30
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
-      - name: Run
-        run: |
-          FLOWS=2500 FIRST=370001 MODES='order pause cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
 
   restart:
     name: "Debug restart"
@@ -170,7 +164,29 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=330001 MODES='restart' .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4000 FIRST=327001 MODES=restart .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  crash:
+    name: "Debug crash"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=3000 FIRST=59001 MODES=crash .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  stale:
+    name: "Debug stale"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=3000 FIRST=420001 MODES=stale .venv/bin/python audit/evaluations/probe_random_flows.py
 
   loop:
     name: "Debug loop"
@@ -181,7 +197,18 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=400001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=5000 FIRST=430001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  order:
+    name: "Debug order"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=3000 FIRST=440001 MODES='order cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
 
   threads:
     name: "Debug threads"
@@ -201,7 +228,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=200 FIRST=60001 MODES=threads STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=200 FIRST=450001 MODES=threads STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py
 
   manual-1:
     name: "Manual red-proofs shard 1 of 5: each diff makes its test fail and the clean tree pass"
@@ -307,3 +334,4 @@ jobs:
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
         run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=5/5 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+

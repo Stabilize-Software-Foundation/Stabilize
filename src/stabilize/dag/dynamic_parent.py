@@ -13,12 +13,11 @@ MI_DYNAMIC = "_mi_dynamic"
 MI_PARENT_REF = "_mi_parent_ref_id"
 
 
-def is_running_dynamic_parent(stage: StageExecution, upstream: StageExecution) -> bool:
-    """Whether `upstream` is the running dynamic multi-instance parent `stage` was added to at run time."""
+def is_open_dynamic_parent(stage: StageExecution, upstream: StageExecution) -> bool:
+    """Whether `upstream` is the dynamic multi-instance parent `stage` was added to, started and not complete."""
     if stage.context.get(MI_DYNAMIC) is not True or stage.context.get(MI_PARENT_REF) != upstream.ref_id:
         return False
-    config = upstream.mi_config
-    return config is not None and config.allow_dynamic and upstream.status == WorkflowStatus.RUNNING
+    return can_add_upstreams(upstream) and upstream.status != WorkflowStatus.NOT_STARTED
 
 
 def can_add_upstreams(upstream: StageExecution) -> bool:

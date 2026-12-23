@@ -100,6 +100,30 @@ def test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_ope
     assert wf.status == ENDS[end], show(wf, engine)
 
 
+@pytest.mark.parametrize("join", ["AND", "N_OF_M", "DISCRIMINATOR", "MULTI_MERGE"])
+def test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open(
+    file_repository: Any, file_queue: Any, join: str
+) -> None:
+    after_a = Until(file_repository, lambda statuses: statuses["a"].is_complete, TaskResult.success())
+    polls = Until(file_repository, _never, TaskResult.success())
+    engine = Engine(file_repository, file_queue, {"fails": Fails(), "after_a": after_a, "polls": polls})
+    choice = {"context": {"deferredChoiceClaim": "on_complete"}, "deferred_choice_group": "g"}
+    wf = engine.run(
+        [
+            stage("a", "fails", context=STOPS),
+            stage("b", "mark", {"a"}),
+            stage("loser", "polls", **choice),
+            stage("winner", "after_a", **choice),
+            stage("join", "mark", {"b", "loser"}, join_type=JoinType[join], join_threshold=1),
+            stage("last", "mark", {"join"}),
+        ],
+        timeout=8,
+    )
+    assert [by_ref(wf, ref).status for ref in ("winner", "loser")] == [S.SUCCEEDED, S.SKIPPED], show(wf, engine)
+    assert [by_ref(wf, ref).status for ref in ("b", "join", "last")] == [S.NOT_STARTED] * 3, show(wf, engine)
+    assert wf.status == S.SUCCEEDED, show(wf, engine)
+
+
 def test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_branch_runs(
     file_repository: Any, file_queue: Any
 ) -> None:

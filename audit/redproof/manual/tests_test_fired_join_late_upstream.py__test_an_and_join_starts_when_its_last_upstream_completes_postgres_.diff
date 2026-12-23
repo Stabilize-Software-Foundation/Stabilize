@@ -1,12 +1,12 @@
 test-id: tests/test_fired_join_late_upstream.py::test_an_and_join_starts_when_its_last_upstream_completes[postgres]
---- a/src/stabilize/handlers/start_stage/handler.py
-+++ b/src/stabilize/handlers/start_stage/handler.py
-@@ -78,7 +78,7 @@ class StartStageHandler(StartStageStarting):
-     def _handle_with_retry(self, message: StartStage) -> None:
-         def on_stage(stage: StageExecution) -> None:
-             try:
--                if stage.status != WorkflowStatus.NOT_STARTED:
-+                if stage.status != WorkflowStatus.NOT_STARTED or stage.join_type.name == "AND" and bool(stage.requisite_stage_ref_ids):
-                     self._start_if_ready(stage, message)
-                     return
+--- a/src/stabilize/persistence/store/decision_defaults.py
++++ b/src/stabilize/persistence/store/decision_defaults.py
+@@ -27,7 +27,7 @@
  
+ COMPLETE = _names(COMPLETED_STATUSES)
+ HALTED = _names(HALT_STATUSES)
+-WAITED_FOR = _names(ACTIVE_STATUSES)
++WAITED_FOR = _names((*ACTIVE_STATUSES, WorkflowStatus.SUCCEEDED))
+ STILL_ACTIVE = _names(
+     (WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED)
+ )

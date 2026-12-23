@@ -225,7 +225,9 @@ give the processor a factory of its own:
 .. code-block:: python
 
     config = dataclasses.replace(ResilienceConfig.from_env(), database_url=None)
-    processor = QueueProcessor(queue, ..., circuit_factory=WorkflowCircuitFactory(config))
+    processor = QueueProcessor(
+        queue, store=store, task_registry=registry, circuit_factory=WorkflowCircuitFactory(config)
+    )
 
 .. note::
 
@@ -705,10 +707,10 @@ The ``ReadinessResult`` includes:
 Key Files
 ---------
 
-*   ``src/stabilize/handlers/start_stage.py`` - ConcurrencyError handling
-*   ``src/stabilize/persistence/store.py`` - Optimistic locking implementation
+*   ``src/stabilize/handlers/start_stage/`` - ConcurrencyError handling
+*   ``src/stabilize/persistence/store/`` - Optimistic locking implementation
 *   ``src/stabilize/recovery.py`` - Crash recovery logic
-*   ``src/stabilize/errors.py`` - ConcurrencyError definition
+*   ``src/stabilize/errors/`` - ConcurrencyError definition
 *   ``src/stabilize/resilience/circuits.py`` - Circuit breaker factory
 *   ``src/stabilize/resilience/bulkheads.py`` - Bulkhead manager
 *   ``src/stabilize/resilience/config.py`` - Frozen configuration

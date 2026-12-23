@@ -1,10 +1,12 @@
 test-id: tests/test_builtin_task_contracts.py::test_python_task_keeps_undecodable_output
---- a/src/stabilize/tasks/output_text.py
-+++ b/src/stabilize/tasks/output_text.py
-@@ -9,5 +9,5 @@
-     """*raw* as UTF-8 text; a byte that is not UTF-8 and a NUL become U+FFFD."""
-     if not raw:
-         return ""
--    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-+    text = raw.decode("utf-8", errors="strict") if isinstance(raw, bytes) else raw
-     return text.replace("\x00", REPLACEMENT)
+--- a/src/stabilize/tasks/python.py
++++ b/src/stabilize/tasks/python.py
+@@ -47,7 +47,7 @@
+         stdout=subprocess.PIPE,
+         stderr=subprocess.PIPE,
+         encoding="utf-8",
+-        errors="replace",
++        errors="strict",
+         cwd=cwd,
+         env=env,
+         start_new_session=True,

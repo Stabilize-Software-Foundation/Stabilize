@@ -1,7 +1,7 @@
 test-id: tests/test_joins_choices_milestones.py::test_a_milestone_that_waits_for_its_own_gate_is_refused[False]
 --- a/src/stabilize/dag/milestone.py
 +++ b/src/stabilize/dag/milestone.py
-@@ -84,7 +84,7 @@
+@@ -85,7 +85,7 @@
      for stage in stages:
          if not is_gated(stage) or required_status(stage) == WorkflowStatus.NOT_STARTED:
              continue
