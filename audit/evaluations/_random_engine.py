@@ -60,7 +60,7 @@ class Body(RetryableTask):
         if node.body == "signal" and stage.context.get("_signal_name") != "go":
             return TaskResult.suspend()
         RUNS[flow].append((node.ref, frozenset(k[5:] for k in stage.context if k.startswith("from_"))))
-        if node.body == "fail":
+        if node.body in ("fail", "stop"):
             return TaskResult.terminal("meant to fail")
         if node.jump and lap < node.jump[1]:
             return TaskResult.jump_to(node.jump[0], context={"lap": lap + 1})
@@ -100,6 +100,8 @@ def build(nodes: dict[str, Node]) -> list[StageExecution]:
     for node in nodes.values():
         names = ["quiet", "body"] if node.body == "two" else ["body"]
         context: dict[str, Any] = {"before": node.before, "after": node.after}
+        if node.body == "stop":
+            context["failPipeline"] = False
         if node.disabled:
             context["stageEnabled"] = {"type": "expression", "expression": "1 == 2"}
         if node.group and node.claim == "on_complete":
@@ -110,6 +112,7 @@ def build(nodes: dict[str, Node]) -> list[StageExecution]:
             name=node.ref,
             requisite_stage_ref_ids=set(node.needs),
             context=context,
+            cancel_region=node.region,
             join_type=JoinType[node.join],
             join_threshold=node.threshold,
             tasks=[
@@ -174,7 +177,7 @@ def processor(store: Any, queue: Any) -> QueueProcessor:
     return made
 
 
-def begin(store: Any, queue: Any, nodes: dict[str, Node], label: str) -> str:
+def begin(store: Any, queue: Any, nodes: dict[str, Node], label: str, signals: bool = True) -> str:
     try:
         workflow = Workflow.create(application="random", name=label, stages=build(nodes))
     except ValueError:
@@ -184,18 +187,21 @@ def begin(store: Any, queue: Any, nodes: dict[str, Node], label: str) -> str:
     FLOWS[workflow.id] = nodes
     store.store(workflow)
     for stage in workflow.stages:
-        if nodes[stage.ref_id].body == "signal":
-            queue.push(
-                SignalStage(
-                    execution_type=workflow.type.value,
-                    execution_id=workflow.id,
-                    stage_id=stage.id,
-                    signal_name="go",
-                    persistent=True,
-                )
-            )
+        if signals and nodes[stage.ref_id].body == "signal":
+            queue.push(go(workflow, stage))
     Orchestrator(queue, store=store).start(workflow)
     return str(workflow.id)
+
+
+def go(workflow: Workflow, stage: StageExecution) -> SignalStage:
+    """The signal that the stage waits for."""
+    return SignalStage(
+        execution_type=workflow.type.value,
+        execution_id=workflow.id,
+        stage_id=stage.id,
+        signal_name="go",
+        persistent=True,
+    )
 
 
 def traced(engine: QueueProcessor, store: Any, flow: str, say: Callable[[str], None], deep: bool) -> None:

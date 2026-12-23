@@ -1,0 +1,13 @@
+test-id: tests/test_joins_choices_milestones.py::test_stage_enabled_reads_an_upstream_output[sqlite]
+test-id: tests/test_joins_choices_milestones.py::test_stage_enabled_reads_an_upstream_output[postgres]
+--- a/src/stabilize/handlers/start_stage/conditions.py
++++ b/src/stabilize/handlers/start_stage/conditions.py
+@@ -57,7 +57,7 @@
+             if expr_type == "expression":
+                 expression = stage_enabled.get("expression", "true")
+                 if isinstance(expression, str):
+-                    eval_context = self._hydrated_context(stage)
++                    eval_context = dict(stage.context)
+                     try:
+                         for s in stage.execution.stages:
+                             if s.ref_id != stage.ref_id and s.outputs:

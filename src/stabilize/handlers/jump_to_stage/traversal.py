@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
-from stabilize.models.status import WorkflowStatus
+from stabilize.dag.startable import by_ref_id, has_begun
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -94,11 +94,12 @@ def _enclosed_by(execution: Workflow, scope: Iterable[str]) -> list[StageExecuti
 
 
 def readers_outside(execution: Workflow, scope: AbstractSet[str]) -> dict[str, set[str]]:
-    """For each stage in *scope*, the started stages outside it that depend on it directly or through *scope*."""
+    """For each stage in *scope*, the stages outside it that have begun and depend on it directly or through *scope*."""
     requisites = {stage.ref_id: stage.requisite_stage_ref_ids for stage in execution.stages}
     readers: dict[str, set[str]] = defaultdict(set)
+    known = by_ref_id(execution.stages)
     for stage in execution.stages:
-        if stage.ref_id in scope or stage.status == WorkflowStatus.NOT_STARTED:
+        if stage.ref_id in scope or not has_begun(stage, known):
             continue
         pending = [stage.ref_id]
         while pending:

@@ -40,7 +40,11 @@ _UPSTREAM_IN = (
 _JOIN_WAITS = (
     "s.execution_id = :execution_id AND s.status = 'NOT_STARTED' AND s.join_type = 'AND' "
     + "".join(f"AND instr(COALESCE(s.context, ''), '\"{marker}\"') = 0 " for marker in READINESS_MARKERS)
-    + f"AND {_UPSTREAM_IN.format(names=_in(WAITED_FOR))} AND NOT {_UPSTREAM_IN.format(names=_in(HALTED))}"
+    + f"AND {_UPSTREAM_IN.format(names=_in(WAITED_FOR))} AND NOT {_UPSTREAM_IN.format(names=_in(HALTED))} "
+    f"AND (s.parent_stage_id IS NOT NULL OR {_UPSTREAM_IN.format(names=_in(STILL_ACTIVE))} "
+    "OR NOT EXISTS (SELECT 1 FROM stage_executions h WHERE h.execution_id = s.execution_id "
+    "AND h.parent_stage_id IS NULL AND h.stabilize_tenant = s.stabilize_tenant "
+    f"AND h.status IN ({_in(HALTED)})))"
 )
 _MAY_PLAN = (
     f"s.status = 'NOT_STARTED' OR (s.status = 'RUNNING' AND (instr(COALESCE(s.context, ''), '\"{CLAIM_MESSAGE}\"') > 0 "
@@ -55,7 +59,6 @@ _WORKFLOW_WAITS = (
     "SELECT 1 FROM pipeline_executions p WHERE p.id = :id AND p.stabilize_tenant = :tenant "
     f"AND (p.status IN ({_in(COMPLETE)}) OR (COALESCE(p.is_canceled, 0) = 0 AND (p.status = 'PAUSED' OR ("
     f"SELECT MAX(t.status IN ({_in(STILL_ACTIVE)})) = 1 AND MAX(t.status = 'TERMINAL') = 0 "
-    "AND (MAX(t.status = 'RUNNING') = 1 OR MAX(t.status = 'STOPPED') = 0) "
     "FROM stage_executions t WHERE t.execution_id = p.id AND t.parent_stage_id IS NULL "
     "AND t.stabilize_tenant = p.stabilize_tenant))))"
 )

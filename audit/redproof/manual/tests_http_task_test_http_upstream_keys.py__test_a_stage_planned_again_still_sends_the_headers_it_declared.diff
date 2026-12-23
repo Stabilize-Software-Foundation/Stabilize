@@ -1,9 +1,9 @@
 test-id: tests/http_task/test_http_upstream_keys.py::test_a_stage_planned_again_still_sends_the_headers_it_declared
 --- a/src/stabilize/handlers/start_stage/planner.py
 +++ b/src/stabilize/handlers/start_stage/planner.py
-@@ -67,7 +67,7 @@ class StartStagePlannerMixin:
-                     continue
-                 value = declared[key]
+@@ -66,7 +66,7 @@ class StartStagePlannerMixin:
+                 continue
+             value = declared[key] if key in previously_hydrated else held
              if key in ancestor_keys:
 -                declared[key] = value
 +                declared.pop(key, None)

@@ -1,0 +1,15 @@
+test-id: tests/test_nested_loops.py::test_repeat_until_counts_passes[sqlite-iteration_count]
+test-id: tests/test_nested_loops.py::test_repeat_until_counts_passes[sqlite-loop_iteration]
+test-id: tests/test_nested_loops.py::test_repeat_until_counts_passes[postgres-iteration_count]
+test-id: tests/test_nested_loops.py::test_repeat_until_counts_passes[postgres-loop_iteration]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -76,7 +76,7 @@
+     """The count of the pass a loop's first stage starts; 0 unless the loop's own jump started it."""
+     if not context.get(LOOP_NONCE):
+         return 0
+-    return int(context.get(LOOP_ITERATION, 0) or 0)
++    return 0
+ 
+ 
+ def _iteration_of(context: dict[str, Any], loop_ref: str) -> int:

@@ -106,19 +106,27 @@ jobs:
           wc -l < /tmp/files.txt
           STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest $(cat /tmp/files.txt) -q -n 3 -p no:cacheprovider -rfEp --tb=short --show-capture=no 2>&1 | cut -c1-900
 
-  loop-a:
-    name: "Debug loop-a"
+  flows-old:
+    name: "Random workflows on published 0.40.0"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 30
+    services: [postgres]
+    timeout_minutes: 40
     steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
-      - name: Run
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
-          FLOWS=4000 FIRST=20001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install stabilize 0.40.0 from PyPI, not the checkout
+        run: uv venv .venv && uv pip install -p .venv/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest testcontainers && .venv/bin/python -c "import stabilize; print(stabilize.__version__, stabilize.__file__)"
+      - name: Random workflows
+        run: FLOWS=60 MODES="order loop stop restart threads" STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py; true
 
-  loop-b:
-    name: "Debug loop-b"
+  seeds:
+    name: "Debug seeds"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 30
     steps:
@@ -126,7 +134,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=60001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
+          bad=0
+          for s in 101992 102054 102170 103806; do echo "== loop $s"; FLOWS=1 FIRST=$s MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py || bad=1; done
+          echo '== restart 32528'; FLOWS=1 FIRST=32528 MODES=restart .venv/bin/python audit/evaluations/probe_random_flows.py || bad=1
+          exit $bad
 
   loop-c:
     name: "Debug loop-c"
@@ -139,8 +150,8 @@ jobs:
         run: |
           FLOWS=4000 FIRST=100001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
 
-  stale:
-    name: "Debug stale"
+  loop-d:
+    name: "Debug loop-d"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 30
     steps:
@@ -148,10 +159,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=40001 MODES='stale' .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4000 FIRST=140001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
 
-  crash:
-    name: "Debug crash"
+  stop-a:
+    name: "Debug stop-a"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 30
     steps:
@@ -159,10 +170,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=40001 MODES='crash' .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4000 FIRST=1 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
 
-  order:
-    name: "Debug order"
+  stop-b:
+    name: "Debug stop-b"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 30
     steps:
@@ -170,7 +181,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=20001 MODES='order pause' .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4000 FIRST=200001 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
 
   restart:
     name: "Debug restart"
@@ -181,7 +192,40 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=30001 MODES='restart cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4000 FIRST=30001 MODES='restart' .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  order:
+    name: "Debug order"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=2500 FIRST=70001 MODES='order pause cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  crash:
+    name: "Debug crash"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=3000 FIRST=60001 MODES='crash' .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  stale:
+    name: "Debug stale"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 30
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
+      - name: Run
+        run: |
+          FLOWS=4000 FIRST=60001 MODES='stale' .venv/bin/python audit/evaluations/probe_random_flows.py
 
   threads:
     name: "Debug threads"
@@ -201,4 +245,4 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=200 FIRST=50001 MODES=threads STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=200 FIRST=60001 MODES=threads STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py

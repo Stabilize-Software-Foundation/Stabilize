@@ -1,0 +1,13 @@
+test-id: tests/test_jumps_through_joins.py::test_a_jump_runs_a_multi_merge_once[sqlite-once_each-2]
+test-id: tests/test_jumps_through_joins.py::test_a_jump_runs_a_multi_merge_once[postgres-once_each-2]
+--- a/src/stabilize/handlers/multi_merge.py
++++ b/src/stabilize/handlers/multi_merge.py
+@@ -35,7 +35,7 @@
+     the same precedent.
+     """
+     candidates = multi_merge_candidates(stage, upstreams)
+-    if not candidates:
++    if candidates or not candidates:
+         return False
+     execution = stage.execution
+ 

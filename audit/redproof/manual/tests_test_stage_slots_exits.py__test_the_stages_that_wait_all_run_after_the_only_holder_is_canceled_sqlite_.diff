@@ -1,10 +1,19 @@
 test-id: tests/test_stage_slots_exits.py::test_the_stages_that_wait_all_run_after_the_only_holder_is_canceled[sqlite]
 --- a/src/stabilize/handlers/complete_workflow.py
 +++ b/src/stabilize/handlers/complete_workflow.py
-@@ -194,7 +194,7 @@
+@@ -217,7 +217,7 @@
+             self._fire_again(due, message)
+             return None
+ 
+-        goes_on = can_go_on(stages)
++        goes_on = False
+         if WorkflowStatus.STOPPED in statuses and not goes_on:
+             if self._should_override_success(execution):
+                 return WorkflowStatus.TERMINAL
+@@ -227,7 +227,7 @@
              return WorkflowStatus.SUCCEEDED
  
-         active = [s for s in stages if s.status in _ACTIVE_STAGE_STATUSES]
+         active = [s for s in stages if s.status in IN_PROGRESS]
 -        waiting = [s for s in stages if waits_for_slot(s)]
 +        waiting = [s for s in stages if False and waits_for_slot(s)]
          if (active or waiting) and not execution.is_canceled:

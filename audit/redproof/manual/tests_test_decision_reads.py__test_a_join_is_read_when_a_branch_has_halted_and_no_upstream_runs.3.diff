@@ -1,0 +1,12 @@
+test-id: tests/test_decision_reads.py::test_a_join_is_read_when_a_branch_has_halted_and_no_upstream_runs[sqlite-behind_child]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -41,7 +41,7 @@
+     "s.execution_id = :execution_id AND s.status = 'NOT_STARTED' AND s.join_type = 'AND' "
+     + "".join(f"AND instr(COALESCE(s.context, ''), '\"{marker}\"') = 0 " for marker in READINESS_MARKERS)
+     + f"AND {_UPSTREAM_IN.format(names=_in(WAITED_FOR))} AND NOT {_UPSTREAM_IN.format(names=_in(HALTED))} "
+-    f"AND (s.parent_stage_id IS NOT NULL OR {_UPSTREAM_IN.format(names=_in(STILL_ACTIVE))} "
++    f"AND ({_UPSTREAM_IN.format(names=_in(STILL_ACTIVE))} "
+     "OR NOT EXISTS (SELECT 1 FROM stage_executions h WHERE h.execution_id = s.execution_id "
+     "AND h.parent_stage_id IS NULL AND h.stabilize_tenant = s.stabilize_tenant "
+     f"AND h.status IN ({_in(HALTED)})))"

@@ -9,6 +9,8 @@ them on the engine and compares.
   loop     the same for workflows with a backward jump
   pause    as order, with pauses of the workflow in between
   cancel   the workflow is canceled at a random moment and leaves no stage open
+  stop     stages stop their own branch, a region is canceled at a random moment and signals come late: the
+           other branches run as in order, and the workflow ends when nothing else can run
   restart  stages that have completed are restarted, on the way and after the end: as order otherwise
   crash    the process dies at random transaction boundaries and is started again with recovery: statuses
            match, and each stage runs at least as often as it must
@@ -53,7 +55,7 @@ from _random_engine import (  # noqa: E402
     processor,
     traced,
 )
-from _random_flows import DONE, Fate, Node, carries, expected, halted, spec  # noqa: E402
+from _random_flows import DONE, HALTS, Fate, Node, carries, expected, halted, spec  # noqa: E402
 from _random_operator import Operator  # noqa: E402
 
 from stabilize import QueueProcessor, SqliteWorkflowStore, Workflow  # noqa: E402
@@ -67,10 +69,27 @@ MUST_HAPPEN = {
     "stale": ["repeated deliveries"],
     "pause": ["pauses"],
     "cancel": ["cancellations"],
+    "stop": ["canceled regions", "late signals"],
     "restart": ["restarts on the way", "restarts after the end"],
 }
 ERRORS: list[str] = []
 Result = tuple[str, int, list[str], "collections.Counter[str]", list[str]]
+
+
+def drawn(mode: str, seed: int) -> dict[str, Node]:
+    """The workflow of a seed in a mode."""
+    if mode == "threads":
+        return spec(seed, loops=seed % 4 == 0, stops=seed % 4 == 1)
+    recovers = mode in ("crash", "stale")
+    nodes = spec(
+        seed,
+        loops=mode == "loop" or (recovers and seed % 3 == 0),
+        stops=mode == "stop" or (recovers and seed % 3 == 1),
+    )
+    if mode == "restart":
+        for node in nodes.values():
+            node.body = "poll" if node.body == "signal" else node.body
+    return nodes
 
 
 def judge_canceled(workflow: Workflow) -> list[str]:
@@ -100,7 +119,9 @@ def judge(
                 fates[other.ref].sees -= {ref}
     wrong = []
     failed = any("TERMINAL" in f.status for f in fates.values())
-    want = ["TERMINAL", "CANCELED"] if failed and restarted else ["TERMINAL"] if failed else ["SUCCEEDED"]
+    want = ["CANCELED"] if any("CANCELED" in f.status for f in fates.values()) else ["SUCCEEDED"]
+    if failed:
+        want = ["TERMINAL", "CANCELED"] if restarted else ["TERMINAL"]
     if workflow.status.name not in want:
         wrong.append(f"workflow is {workflow.status.name}, not {'/'.join(want)}")
     open_stages = [s.ref_id for s in workflow.stages if s.status.name in ("RUNNING", "SUSPENDED", "PAUSED", "BUFFERED")]
@@ -130,7 +151,7 @@ def _inputs(flow: str, node: Node, fate: Fate) -> list[str]:
 
 def _children(ran: collections.Counter[str], node: Node, fate: Fate, exact: bool) -> list[str]:
     wrong = []
-    once = 1 if ran[node.ref] else 0
+    once = 1 if ran[node.ref] and not fate.status & HALTS else 0
     for place, count, least in (("before", node.before, ran[node.ref] if exact else once), ("after", node.after, once)):
         for i in range(count):
             runs = ran[f"{node.ref}.{place}{i}"]
@@ -149,7 +170,7 @@ def _winners(nodes: dict[str, Node], seen: dict[str, str], fates: dict[str, Fate
         if not n.disabled and any(carries(nodes, fates, u, n.ref) for u in n.needs)
     ] or [n for n in members if not n.disabled and not n.needs]
     won = [n.ref for n in members if seen[n.ref] in DONE - {"SKIPPED"}]
-    gated = any(n.milestone for n in members)
+    gated = any(n.milestone or fates[n.ref].status & HALTS for n in members)
     if len(won) > 1 or (alive and not won and not gated):
         return [f"the choice between {[n.ref for n in alive]} was won by {won}"]
     return []
@@ -158,10 +179,7 @@ def _winners(nodes: dict[str, Node], seen: dict[str, str], fates: dict[str, Fate
 def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[list[str], list[str]]:
     """The differences of one workflow, and the messages it handled."""
     trace: list[str] = []
-    nodes = spec(seed, loops=mode == "loop" or (mode in ("crash", "stale") and seed % 3 == 0))
-    if mode == "restart":
-        for node in nodes.values():
-            node.body = "poll" if node.body == "signal" else node.body
+    nodes = drawn(mode, seed)
     rng = random.Random(seed * 7919 + 1)
     lock = {"crash": 0.15, "stale": 0.01}.get(mode, 60.0)
     with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as folder:
@@ -176,7 +194,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
             return store, queue, processor(store, queue)
 
         store, queue, engine = opened(True)
-        flow = begin(store, queue, nodes, f"{mode}-{seed}")
+        flow = begin(store, queue, nodes, f"{mode}-{seed}", signals=mode != "stop")
         chance = 0.03 if mode == "crash" else 0.0
         mortal(store, rng, chance)
         traced(engine, store, flow, trace.append, deep)
@@ -207,6 +225,8 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
                 quiet += 1
                 if (queue.size() == 0 or quiet > 40) and not operator.at_the_end(store, queue):
                     break
+            elif queue.size() == 0 and operator.is_done(store, queue):
+                break
             time.sleep(0.004)
         HAPPENED.update(operator.done)
         exact = mode not in ("crash", "stale")
@@ -266,7 +286,7 @@ def together(seeds: list[int]) -> list[Result]:
             engine.start()
         for start in range(0, len(seeds), 25):
             batch = seeds[start : start + 25]
-            flows = {s: begin(store, queues[0], spec(s, loops=s % 4 == 0), f"threads-{s}") for s in batch}
+            flows = {s: begin(store, queues[0], drawn("threads", s), f"threads-{s}") for s in batch}
             settle(store, list(flows.values()))
             for s in batch:
                 wrong = judge(store.retrieve(flows[s]), FLOWS[flows[s]], exact=True)
@@ -299,7 +319,7 @@ def _one(job: tuple[str, int]) -> Result:
 
 def again(mode: str, seed: int, times: int) -> None:
     """Run one workflow until it differs, and print what each message of that run changed."""
-    for node in spec(seed, loops=mode == "loop" or (mode in ("crash", "stale") and seed % 3 == 0)).values():
+    for node in drawn(mode, seed).values():
         print(node)
     for attempt in range(1, times + 1):
         wrong, trace = alone(mode, seed, deep=True)
@@ -309,12 +329,12 @@ def again(mode: str, seed: int, times: int) -> None:
             return
 
 
-def features(seeds: list[int], loops: bool) -> str:
+def features(mode: str, seeds: list[int]) -> str:
     count: collections.Counter[str] = collections.Counter()
     for seed in seeds:
-        nodes = spec(seed, loops)
+        nodes = drawn(mode, seed)
         names = {n.join for n in nodes.values()} | {n.body for n in nodes.values()}
-        for name in ("split", "disabled", "mutex", "slot", "group", "milestone", "before", "after", "jump"):
+        for name in ("split", "disabled", "mutex", "slot", "group", "milestone", "before", "after", "jump", "region"):
             if any(getattr(n, name) for n in nodes.values()):
                 names.add(name)
         count.update(names)
@@ -329,11 +349,12 @@ def main() -> int:
         print(f"{len(ERRORS)} handler errors: {collections.Counter(ERRORS).most_common(3)}")
         return 0
     amount, first = int(os.environ.get("FLOWS", "150")), int(os.environ.get("FIRST", "1"))
-    modes = os.environ.get("MODES", "order loop pause cancel restart crash stale threads").split()
+    modes = os.environ.get("MODES", "order loop pause cancel stop restart crash stale threads").split()
     seeds = list(range(first, first + amount))
     control, _trace = alone("order", first, extra=1)
     print(f"[PASS] CONTROL refuted: {control[0]}" if control else "[FAIL] CONTROL the comparison sees nothing")
-    print(f"  order: {features(seeds, False)}\n  loop: {features(seeds, True)}")
+    for mode in ("order", "loop", "stop"):
+        print(f"  {mode}: {features(mode, seeds)}")
     bad = 0 if control else 1
     results = []
     for mode in modes:

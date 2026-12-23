@@ -1,0 +1,13 @@
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[sqlite-AND]
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[postgres-AND]
+--- a/src/stabilize/recovery_rules.py
++++ b/src/stabilize/recovery_rules.py
+@@ -59,7 +59,7 @@
+             ", ".join(unknown),
+         )
+         return False
+-    return _parent_is_due(stage, workflow) and start_would_act(stage, known)
++    return _parent_is_due(stage, workflow)
+ 
+ 
+ def _parent_is_due(stage: StageExecution, workflow: Workflow) -> bool:

@@ -46,8 +46,8 @@ class DecisionDefaults:
     def retrieve_to_complete(self, execution_id: str) -> Workflow | None:
         """The workflow, or None while CompleteWorkflow has nothing to do for it.
 
-        That is the case for a workflow that is complete or paused, and for one with an active
-        top-level stage, no TERMINAL one, and no STOPPED one unless another is RUNNING.
+        That is the case for a workflow that is complete or paused, and for one with a top-level
+        stage in progress and no TERMINAL one.
 
         Raises:
             WorkflowNotFoundError: If not found
@@ -57,6 +57,8 @@ class DecisionDefaults:
     def retrieve_to_start(self, stage_id: str, execution_id: str) -> StageExecution | None:
         """The stage with its upstream stages, or None while an AND join waits for an active upstream.
 
+        A top-level stage is returned all the same when a top-level stage has halted and none of its
+        upstream stages is in progress, because the ones it waits for may then never start.
         A stage whose start was already planned may come without its upstream stages.
 
         Raises:

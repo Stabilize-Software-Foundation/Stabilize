@@ -1,0 +1,11 @@
+test-id: tests/test_jumps_through_joins.py::test_a_jump_target_is_found_behind_a_long_chain
+--- a/src/stabilize/handlers/jump_to_stage/traversal.py
++++ b/src/stabilize/handlers/jump_to_stage/traversal.py
+@@ -53,7 +53,6 @@
+             if stage.ref_id not in visited:
+                 visited.add(stage.ref_id)
+                 downstream.append(stage)
+-                pending.append(stage.ref_id)
+     return downstream
+ 
+ 

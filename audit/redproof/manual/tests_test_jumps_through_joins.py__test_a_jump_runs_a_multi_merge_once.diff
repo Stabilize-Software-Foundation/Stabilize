@@ -1,0 +1,15 @@
+test-id: tests/test_jumps_through_joins.py::test_a_jump_runs_a_multi_merge_once[sqlite-backward-3]
+test-id: tests/test_jumps_through_joins.py::test_a_jump_runs_a_multi_merge_once[sqlite-path-3]
+test-id: tests/test_jumps_through_joins.py::test_a_jump_runs_a_multi_merge_once[postgres-backward-3]
+test-id: tests/test_jumps_through_joins.py::test_a_jump_runs_a_multi_merge_once[postgres-path-3]
+--- a/src/stabilize/handlers/jump_to_stage/reset.py
++++ b/src/stabilize/handlers/jump_to_stage/reset.py
+@@ -126,7 +126,7 @@
+     if pruned:
+         stage.context[PRUNED_FROM] = pruned
+     if consumed:
+-        stage.context[MM_CONSUMED] = consumed
++        pass
+ 
+ 
+ def _end(stage: StageExecution, tasks: Iterable[TaskExecution], status: WorkflowStatus, end_time: int) -> None:

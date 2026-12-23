@@ -1,0 +1,15 @@
+test-id: tests/test_task_error_storage.py::test_a_retry_context_that_cannot_be_stored_ends_the_task[sqlite-tuple_key]
+test-id: tests/test_task_error_storage.py::test_a_retry_context_that_cannot_be_stored_ends_the_task[sqlite-not_a_mapping]
+test-id: tests/test_task_error_storage.py::test_a_retry_context_that_cannot_be_stored_ends_the_task[postgres-tuple_key]
+test-id: tests/test_task_error_storage.py::test_a_retry_context_that_cannot_be_stored_ends_the_task[postgres-not_a_mapping]
+--- a/src/stabilize/handlers/run_task/error.py
++++ b/src/stabilize/handlers/run_task/error.py
+@@ -311,7 +311,7 @@
+         try:
+             retry_on_concurrency_error(do_update_context, f"updating context for task {task_model.name}")
+         except Exception as e:
+-            if not store_refused(e):
++            if message:
+                 raise
+             reason = f"its context_update could not be stored: {type(e).__name__}: {error_text(e)}"
+             refused = PermanentError(f"{error_text(exception)}; {reason}", cause=exception)

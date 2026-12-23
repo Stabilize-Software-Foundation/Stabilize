@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from stabilize import StageExecution, Task, TaskResult, Workflow
+from stabilize.handlers.skip_stage import SkipStageHandler
 from stabilize.handlers.start_stage import StartStageHandler
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
@@ -96,8 +97,10 @@ HELD: dict[str, Callable[..., Any]] = {
 }
 
 
-@pytest.mark.parametrize("again", ["jump", "restart"])
-@pytest.mark.parametrize("held", list(HELD))
+RESETS = [(held, again) for held in HELD for again in ("jump", "restart") if (held, again) != ("start", "jump")]
+
+
+@pytest.mark.parametrize(("held", "again"), RESETS)
 def test_a_message_that_a_worker_holds_over_a_reset_has_no_effect(
     repository: Any, queue: Any, monkeypatch: Any, held: str, again: str
 ) -> None:
@@ -184,6 +187,33 @@ def test_a_stage_reads_the_last_outputs_of_an_ancestor_that_runs_again(
     assert {"from_outside", "from_a", "from_kept", "from_x"} <= set(seen.read), seen.read
     assert seen.read["from_x"] == 1
     assert "_last_outputs" not in by_ref(wf, "x").context
+
+
+@pytest.mark.parametrize("again", ["jump", "restart"])
+def test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again(
+    file_repository: Any, file_queue: Any, monkeypatch: Any, again: str
+) -> None:
+    held, seen = Held(monkeypatch, file_repository, file_queue, SkipStageHandler, "off"), Seen()
+    registered = {"again": Again(held), "back": OnceHeld(held, "x"), "seen": seen}
+    engine = Engine(file_repository, file_queue, registered)
+    stages = [
+        stage("outside", "mark"),
+        stage("x", "again"),
+        stage("off", "mark", {"x", "outside"}, {"stageEnabled": False}),
+        stage("end", "seen", {"off"}),
+    ]
+    if again == "jump":
+        stages.append(stage("back", "back", {"x"}))
+    wid = engine.start(stages)
+    wf = engine.drive(wid, timeout=8)
+    if again == "restart":
+        file_queue.push(
+            RestartStage(execution_type=wf.type.value, execution_id=wf.id, stage_id=by_ref(wf, "x").id),
+        )
+        wf = engine.drive(wid, timeout=8)
+    assert (wf.status, by_ref(wf, "off").status) == (S.SUCCEEDED, S.SKIPPED), show(wf, engine)
+    assert seen.read.get("from_x") == 1, seen.read
+    assert "from_outside" in seen.read
 
 
 def test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not_finished(

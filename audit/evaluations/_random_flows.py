@@ -2,7 +2,7 @@
 
 `spec` draws a workflow from a seed. `expected` derives the final status and the number of runs of each
 stage from the guide's rules, given the choices that the delivery order decides (the winner of a deferred
-choice, a gate on a milestone's RUNNING status). It uses no engine code.
+choice, a gate on a milestone's RUNNING status, a cancellation of some stages). It uses no engine code.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import random
 from dataclasses import dataclass, field
 
 DONE = {"SUCCEEDED", "FAILED_CONTINUE", "SKIPPED"}
+HALTS = {"STOPPED", "CANCELED", "NOT_STARTED"}
 BODIES = ["ok", "ok", "ok", "poll", "flaky", "two", "continue", "signal"]
 
 
@@ -31,6 +32,7 @@ class Node:
     before: int = 0
     after: int = 0
     jump: tuple[str, int] | None = None
+    region: str | None = None
 
 
 @dataclass
@@ -53,7 +55,7 @@ def _ancestors(nodes: dict[str, Node], ref: str) -> set[str]:
     return found
 
 
-def spec(seed: int, loops: bool = False) -> dict[str, Node]:
+def spec(seed: int, loops: bool = False, stops: bool = False) -> dict[str, Node]:
     rng = random.Random(seed)
     nodes: dict[str, Node] = {}
     refs = [f"s{i}" for i in range(rng.randint(3, 9))]
@@ -90,7 +92,21 @@ def spec(seed: int, loops: bool = False) -> dict[str, Node]:
             nodes[gated].milestone = (rng.choice(others), rng.choice(["SUCCEEDED", "RUNNING"]))
     if rng.random() < 0.15:
         nodes[rng.choice(refs)].body = "fail"
+    if stops:
+        _add_stops(rng, nodes)
     return nodes
+
+
+def _add_stops(rng: random.Random, nodes: dict[str, Node]) -> None:
+    """Let one or two stages stop their own branch, or put them into the region the operator cancels."""
+    for node in nodes.values():
+        if node.body == "fail":
+            node.body = "ok" if node.group else "stop"
+    for node in rng.sample(list(nodes.values()), rng.randint(1, 2)):
+        if node.group or node.disabled or rng.random() < 0.4:
+            node.region = "r"
+        else:
+            node.body = "stop"
 
 
 def _add_choice(rng: random.Random, nodes: dict[str, Node]) -> None:
@@ -113,7 +129,8 @@ def _add_loop(rng: random.Random, nodes: dict[str, Node]) -> None:
     for source, target in pairs:
         fates = expected(nodes, {})
         ends = nodes[source], nodes[target]
-        if any(n.disabled or fates[n.ref].pruned or n.join == "MULTI_MERGE" for n in ends):
+        dead = [n for n in ends if fates[n.ref].pruned or "TERMINAL" in fates[n.ref].status]
+        if dead or any(n.disabled or n.join == "MULTI_MERGE" for n in ends):
             continue
         nodes[source].jump, nodes[source].body = (target, rng.randint(1, 3)), "ok"
         for node in nodes.values():
@@ -166,8 +183,18 @@ def carries(nodes: dict[str, Node], fates: dict[str, Fate], upstream: str, ref: 
     return not fates[upstream].pruned and (skipped or nodes[upstream].split.get(ref, True))
 
 
+def _waits_for_good(node: Node, live: int, blocked: int) -> bool:
+    """Whether a join cannot be met because *blocked* of its *live* upstreams halted or wait behind one that did."""
+    if node.join in ("AND", "OR"):
+        return blocked > 0
+    return live - blocked < (node.threshold if node.join == "N_OF_M" else 1)
+
+
 def _fate(nodes: dict[str, Node], node: Node, fates: dict[str, Fate], seen: dict[str, str]) -> Fate:
     live = [u for u in node.needs if carries(nodes, fates, u, node.ref)]
+    blocked = sum(bool(fates[u].status & HALTS) for u in live)
+    if node.region and seen.get(node.ref) == "CANCELED":
+        return Fate({"CANCELED"}, 0, max(1, len(live)))
     if node.needs and not live:
         return Fate({"SKIPPED"}, 0, 0, pruned=True)
     full = node.join in ("AND", "OR")
@@ -175,6 +202,8 @@ def _fate(nodes: dict[str, Node], node: Node, fates: dict[str, Fate], seen: dict
     if full:
         for u in live:
             sees |= fates[u].sees | ({u} if fates[u].low else set())
+    if blocked and _waits_for_good(node, len(live), blocked) and seen.get(node.ref) != "TERMINAL":
+        return Fate({"NOT_STARTED"}, 0, 0, sees=sees)
     if node.join == "N_OF_M" and node.threshold > len(live):
         return Fate({"TERMINAL"}, 0, 0, sees=sees)
     if node.disabled:
@@ -186,8 +215,8 @@ def _fate(nodes: dict[str, Node], node: Node, fates: dict[str, Fate], seen: dict
             return Fate({"SKIPPED"}, 0, 0, sees=sees)
     if node.group and seen.get(node.ref) == "SKIPPED":
         return Fate({"SKIPPED"}, 0, 1 if node.claim == "on_complete" else 0, pruned=True)
-    runs = len(live) if node.join == "MULTI_MERGE" else 1
-    status = {"continue": "FAILED_CONTINUE", "fail": "TERMINAL"}.get(node.body, "SUCCEEDED")
+    runs = len(live) - blocked if node.join == "MULTI_MERGE" and node.body != "stop" else 1
+    status = {"continue": "FAILED_CONTINUE", "fail": "TERMINAL", "stop": "STOPPED"}.get(node.body, "SUCCEEDED")
     return Fate({status}, runs, runs, sees=sees)
 
 

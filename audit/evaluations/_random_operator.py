@@ -6,34 +6,63 @@ import collections
 import random
 from typing import Any
 
-from stabilize import Orchestrator
+from _random_engine import go
 
+from stabilize import Orchestrator
+from stabilize.queue.messages import CancelRegion
 
 
 class Operator:
-    """Pauses and resumes, cancels, or restarts stages of one workflow at random moments."""
+    """Pauses and resumes, cancels, signals or restarts stages of one workflow at random moments."""
 
     def __init__(self, mode: str, rng: random.Random, flow: str) -> None:
         self.mode, self.rng, self.flow = mode, rng, flow
         self.done: collections.Counter[str] = collections.Counter()
         self.restarted: collections.Counter[str] = collections.Counter()
+        self.signalled: set[str] = set()
         self.resumes_in: int | None = None
         self.cancels_in = rng.randint(1, 60)
 
     def before_a_message(self, store: Any, queue: Any) -> None:
         if self.mode == "pause":
             self._pause_or_resume(store, queue)
-        elif self.mode == "cancel":
+        elif self.mode in ("cancel", "stop"):
             self.cancels_in -= 1
             if self.cancels_in == 0:
-                Orchestrator(queue, store=store).cancel(store.retrieve(self.flow), "probe", "at random")
-                self.done["cancellations"] += 1
+                self._cancel(store, queue)
+            if self.mode == "stop" and self.rng.random() < 0.03:
+                self._signal(store, queue)
         elif self.mode == "restart" and self.done["restarts on the way"] < 3 and self.rng.random() < 0.05:
             self._restart(store, queue)
+
+    def is_done(self, store: Any, queue: Any) -> bool:
+        """True when a workflow without a message in the queue gets none from here either."""
+        if self.mode == "stop":
+            return not self._signal(store, queue)
+        return self.resumes_in is None
 
     def at_the_end(self, store: Any, queue: Any) -> bool:
         """Restart a stage of a workflow that has ended. True when there is more to run."""
         return self.mode == "restart" and self.done["restarts after the end"] < 2 and self._restart(store, queue, True)
+
+    def _cancel(self, store: Any, queue: Any) -> None:
+        workflow = store.retrieve(self.flow)
+        if self.mode == "cancel":
+            Orchestrator(queue, store=store).cancel(workflow, "probe", "at random")
+            self.done["cancellations"] += 1
+        elif any(s.cancel_region and not s.status.is_complete for s in workflow.stages):
+            queue.push(CancelRegion(execution_type=workflow.type.value, execution_id=self.flow, region="r"))
+            self.done["canceled regions"] += 1
+
+    def _signal(self, store: Any, queue: Any) -> bool:
+        """Send the signal to each suspended stage that has not had it. True when one was sent."""
+        workflow = store.retrieve(self.flow)
+        waiting = [s for s in workflow.stages if s.status.name == "SUSPENDED" and s.id not in self.signalled]
+        for stage in waiting:
+            queue.push(go(workflow, stage))
+            self.signalled.add(stage.id)
+            self.done["late signals"] += 1
+        return bool(waiting)
 
     def _pause_or_resume(self, store: Any, queue: Any) -> None:
         if self.resumes_in is None:

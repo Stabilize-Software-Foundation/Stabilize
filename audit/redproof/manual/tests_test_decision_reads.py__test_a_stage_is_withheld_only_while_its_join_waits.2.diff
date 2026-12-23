@@ -1,0 +1,22 @@
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-AND-jump]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-AND-pruned_from]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-AND-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-none]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-jump]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-pruned_from]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-OR-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-none]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-jump]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-pruned_from]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[sqlite-DISCRIMINATOR-dynamic]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -86,7 +86,7 @@
+     def retrieve_to_start(self, stage_id: str, execution_id: str) -> StageExecution | None:
+         key = {"id": stage_id, "execution_id": execution_id, "tenant": self.tenant}
+         read = self._get_connection().execute(_START_READ, key).fetchone()
+-        if read is not None and read["waits"]:
++        if read is not None:
+             return None
+         return self._load_stage(stage_id, with_upstreams=read is None or bool(read["may_plan"]))
+ 

@@ -104,6 +104,21 @@ def test_a_stage_is_withheld_only_while_its_join_waits(repository: Any, join: st
     assert bool(withheld) == (join == "AND" and marker == "none")
 
 
+@pytest.mark.parametrize("place", ["branch", "child", "behind_child"])
+def test_a_join_is_read_when_a_branch_has_halted_and_no_upstream_runs(repository: Any, place: str) -> None:
+    for halted, upstream in product(S, ACTIVE_STATUSES):
+        other, target = _with(halted, stage("other", "mark")), stage("c", "mark", {"a", "b"})
+        first, second = _with(S.SUCCEEDED, stage("a", "mark")), _with(upstream, stage("b", "mark"))
+        parent = _with(S.RUNNING, stage("parent", "mark"))
+        workflow = Workflow.create(application="decide", name="h", stages=[parent, other, first, second, target])
+        for child in {"branch": [], "child": [other], "behind_child": [first, second, target]}[place]:
+            child.parent_stage_id = parent.id
+        repository.store(workflow)
+        read = repository.retrieve_to_start(target.id, workflow.id)
+        expected = place == "branch" and halted.is_halt and upstream == S.NOT_STARTED
+        assert (read is not None) == expected, f"{place}: beside {halted}, behind {upstream}"
+
+
 def test_a_stage_that_runs_or_belongs_to_another_workflow_is_not_withheld(repository: Any) -> None:
     waiting, running = stage("b", "mark", {"a"}), _with(S.RUNNING, stage("c", "mark", {"a"}))
     workflow = Workflow.create(application="decide", name="o", stages=[stage("a", "mark"), waiting, running])

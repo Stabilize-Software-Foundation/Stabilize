@@ -1,0 +1,23 @@
+test-id: tests/test_stopped_branches.py::test_a_stopped_branch_does_not_end_a_workflow_that_waits_for_a_signal[sqlite]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -79,7 +79,7 @@
+         return self._get_connection().execute(sql, {**key, "tenant": self.tenant}).fetchone() is not None
+ 
+     def retrieve_to_complete(self, execution_id: str) -> Workflow | None:
+-        if self._waits(_WORKFLOW_WAITS, {"id": execution_id}):
++        if False:
+             return None
+         return self.retrieve(execution_id)
+ 
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -217,7 +217,7 @@
+             self._fire_again(due, message)
+             return None
+ 
+-        goes_on = can_go_on(stages)
++        goes_on = False
+         if WorkflowStatus.STOPPED in statuses and not goes_on:
+             if self._should_override_success(execution):
+                 return WorkflowStatus.TERMINAL

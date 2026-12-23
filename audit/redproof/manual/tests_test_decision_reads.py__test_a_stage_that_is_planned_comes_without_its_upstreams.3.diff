@@ -1,0 +1,14 @@
+test-id: tests/test_decision_reads.py::test_a_stage_that_is_planned_comes_without_its_upstreams[postgres-RUNNING-names1-context1-refs1]
+test-id: tests/test_decision_reads.py::test_a_stage_that_is_planned_comes_without_its_upstreams[postgres-SUCCEEDED-names2-context2-refs2]
+test-id: tests/test_decision_reads.py::test_a_stage_that_is_planned_comes_without_its_upstreams[postgres-SUCCEEDED-names3-context3-refs3]
+--- a/src/stabilize/persistence/postgres/decisions.py
++++ b/src/stabilize/persistence/postgres/decisions.py
+@@ -63,7 +63,7 @@
+ _STAGE_STATEMENTS = (
+     f"SELECT {_STAGE}, {_JOIN_WAITS} AS waits {ONE_STAGE}",
+     STAGE_OWNER_SQL,
+-    related_sql(f"{_MAY_PLAN} AND NOT {_JOIN_WAITS}"),
++    related_sql(),
+     STAGE_TASKS_SQL,
+ )
+ 

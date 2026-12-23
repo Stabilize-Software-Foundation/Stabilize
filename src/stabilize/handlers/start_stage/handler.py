@@ -11,7 +11,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from stabilize.dag.readiness import PRUNED, PredicatePhase, evaluate_readiness
-from stabilize.dag.startable import JUMP_BYPASS
+from stabilize.dag.startable import IN_PROGRESS, JUMP_BYPASS, is_dead_end
 from stabilize.errors import ConcurrencyError, is_store_unavailable, is_transient
 from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.handlers.start_stage.starting import StartStageStarting
@@ -165,6 +165,7 @@ class StartStageHandler(StartStageStarting):
 
                     if any_active:
                         # Stop polling - wait for upstream trigger
+                        self._end_at_a_dead_end(stage, upstream_stages, message)
                         return
 
                 # Upstream not complete and not active (stuck?) - check retry count before re-queuing
@@ -229,6 +230,20 @@ class StartStageHandler(StartStageStarting):
         if {upstream.ref_id for upstream in read} == set(stage.requisite_stage_ref_ids):
             return read
         return self.repository.get_upstream_stages(stage.execution.id, stage.ref_id)
+
+    def _end_at_a_dead_end(self, stage: StageExecution, upstreams: list[StageExecution], message: StartStage) -> None:
+        """Complete the workflow when *stage* waits behind a halted stage and no other stage can run."""
+        if stage.parent_stage_id is not None or any(upstream.status in IN_PROGRESS for upstream in upstreams):
+            return
+        workflow = self.repository.retrieve_to_complete(message.execution_id)
+        if workflow is None or not is_dead_end(stage.ref_id, workflow.top_level_stages()):
+            return
+        logger.info("Stage %s (%s) waits for a stage that cannot start any more", stage.name, stage.id)
+        self.push_marked(
+            message,
+            "StartStage",
+            CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id),
+        )
 
     def _end_unstartable(self, stage: StageExecution, message: StartStage, reason: str) -> None:
         """End a stage that no upstream can start any more, and drive what follows it."""

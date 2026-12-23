@@ -55,17 +55,16 @@ class StartStagePlannerMixin:
         declared: dict[str, Any] = dict(stage.context.get(DECLARED_VALUES) or {})
 
         merged = ancestor_outputs
-        for key, value in stage.context.items():
+        for key, held in stage.context.items():
             if key in (HYDRATED_KEYS, DECLARED_VALUES, PLANNED_DIGESTS):
                 continue
             if key in reducers:
                 # A reducer produced the authoritative value for this key;
                 # do not let the join stage's own context override it.
                 continue
-            if key in previously_hydrated:
-                if key in ancestor_keys or key not in declared:
-                    continue
-                value = declared[key]
+            if key in previously_hydrated and (key in ancestor_keys or key not in declared):
+                continue
+            value = declared[key] if key in previously_hydrated else held
             if key in ancestor_keys:
                 declared[key] = value
             if key in merged and isinstance(merged[key], list) and isinstance(value, list):

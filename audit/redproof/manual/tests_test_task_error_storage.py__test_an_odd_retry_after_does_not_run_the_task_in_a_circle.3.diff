@@ -1,0 +1,13 @@
+test-id: tests/test_task_error_storage.py::test_an_odd_retry_after_does_not_run_the_task_in_a_circle[sqlite-nan]
+test-id: tests/test_task_error_storage.py::test_an_odd_retry_after_does_not_run_the_task_in_a_circle[postgres-nan]
+--- a/src/stabilize/handlers/run_task/error.py
++++ b/src/stabilize/handlers/run_task/error.py
+@@ -245,7 +245,7 @@
+     hints = [
+         float(hint)
+         for exc in walk_causes(exception)
+-        if isinstance(hint := getattr(exc, "retry_after", None), (int, float)) and hint > 0
++        if isinstance(hint := getattr(exc, "retry_after", None), (int, float))
+     ]
+     return timedelta(seconds=min(max(hints), LONGEST_RETRY_AFTER_SECONDS)) if hints else timedelta(0)
+ 

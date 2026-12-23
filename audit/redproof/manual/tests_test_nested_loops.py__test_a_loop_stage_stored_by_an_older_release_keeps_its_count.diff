@@ -1,0 +1,12 @@
+test-id: tests/test_nested_loops.py::test_a_loop_stage_stored_by_an_older_release_keeps_its_count
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -84,7 +84,7 @@
+     published = context.get(LOOP_ITERATIONS)
+     if isinstance(published, dict) and loop_ref in published:
+         return int(published[loop_ref] or 0)
+-    return int(context.get(LOOP_ITERATION, 0) or 0)
++    return 0
+ 
+ 
+ def _at_pass_start(stage: StageExecution) -> dict[str, Any]:

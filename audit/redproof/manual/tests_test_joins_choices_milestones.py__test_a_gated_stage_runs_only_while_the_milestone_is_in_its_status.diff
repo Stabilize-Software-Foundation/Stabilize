@@ -1,0 +1,15 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_runs_only_while_the_milestone_is_in_its_status[sqlite-True]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_runs_only_while_the_milestone_is_in_its_status[sqlite-False]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_runs_only_while_the_milestone_is_in_its_status[postgres-True]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_runs_only_while_the_milestone_is_in_its_status[postgres-False]
+--- a/src/stabilize/handlers/start_stage/starting.py
++++ b/src/stabilize/handlers/start_stage/starting.py
+@@ -121,7 +121,7 @@
+ 
+     def _held_at_milestone(self, stage: StageExecution, message: StartStage) -> bool:
+         """WCP-18: skip a stage whose milestone has passed, and keep one whose milestone is still to come waiting."""
+-        if not is_gated(stage):
++        if stage is not None:
+             return False
+         gate, milestone = gate_of(stage, self.repository.retrieve(stage.execution.id).stages)
+         if gate == Gate.OPEN:

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from stabilize import metrics
 from stabilize.dag.concurrency import waits_for_slot
-from stabilize.dag.startable import by_ref_id, fires_again, start_would_act
+from stabilize.dag.startable import IN_PROGRESS, by_ref_id, can_go_on, fires_again
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.models.status import CONTINUABLE_STATUSES, WorkflowStatus
 from stabilize.queue.messages import (
@@ -34,15 +34,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_LIVE_STAGE_STATUSES = frozenset(
-    {WorkflowStatus.RUNNING, WorkflowStatus.SUSPENDED, WorkflowStatus.PAUSED, WorkflowStatus.BUFFERED}
-)
-
 _WITHOUT_FAILURE = frozenset({WorkflowStatus.NOT_STARTED, WorkflowStatus.SUCCEEDED, WorkflowStatus.SKIPPED})
-
-_ACTIVE_STAGE_STATUSES = frozenset(
-    {WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED}
-)
 
 
 class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
@@ -112,7 +104,7 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             # Collect running stages to cancel if not successful
             running_stages = []
             if status != WorkflowStatus.SUCCEEDED:
-                running_stages = [s for s in execution.top_level_stages() if s.status in _LIVE_STAGE_STATUSES]
+                running_stages = [s for s in execution.top_level_stages() if s.status in IN_PROGRESS]
 
             never_started: list[StageExecution] = []
             if status == WorkflowStatus.CANCELED and execution.is_canceled:
@@ -225,17 +217,21 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             self._fire_again(due, message)
             return None
 
-        if WorkflowStatus.STOPPED in statuses and not self._other_branches_incomplete(stages):
+        goes_on = can_go_on(stages)
+        if WorkflowStatus.STOPPED in statuses and not goes_on:
             if self._should_override_success(execution):
                 return WorkflowStatus.TERMINAL
+            cut_short = execution.is_canceled and WorkflowStatus.NOT_STARTED in statuses
+            if cut_short or WorkflowStatus.CANCELED in statuses:
+                return WorkflowStatus.CANCELED
             return WorkflowStatus.SUCCEEDED
 
-        active = [s for s in stages if s.status in _ACTIVE_STAGE_STATUSES]
+        active = [s for s in stages if s.status in IN_PROGRESS]
         waiting = [s for s in stages if waits_for_slot(s)]
         if (active or waiting) and not execution.is_canceled:
             return None
 
-        sibling_can_run = not execution.is_canceled and self._other_branches_incomplete(stages)
+        sibling_can_run = not execution.is_canceled and goes_on
         if (WorkflowStatus.CANCELED in statuses and not sibling_can_run) or (waiting and not active):
             return WorkflowStatus.CANCELED
 
@@ -283,13 +279,6 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             for stage in due
         ]
         self.push_marked(message, "CompleteWorkflow", *starts)
-
-    def _other_branches_incomplete(self, stages: list[StageExecution]) -> bool:
-        """Check if a stage is running, or waits for a StartStage message that would act on it."""
-        if any(stage.status == WorkflowStatus.RUNNING for stage in stages):
-            return True
-        known = by_ref_id(stages)
-        return any(start_would_act(stage, known) for stage in stages)
 
     def _should_override_success(self, execution: Workflow) -> bool:
         """Check if success should be overridden to failure."""

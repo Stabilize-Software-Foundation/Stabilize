@@ -1,0 +1,14 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_disabled_member_does_not_decide_a_deferred_choice[sqlite]
+test-id: tests/test_joins_choices_milestones.py::test_a_disabled_member_does_not_decide_a_deferred_choice[postgres]
+--- a/src/stabilize/handlers/start_stage/conditions.py
++++ b/src/stabilize/handlers/start_stage/conditions.py
+@@ -95,6 +95,9 @@
+         if not stage.deferred_choice_group:
+             return False
+ 
++        if stage is not None:
++            return True
++
+         members = self.repository.retrieve_sharing(
+             stage.execution.id, "deferred_choice_group", stage.deferred_choice_group, _MAY_HAVE_DECIDED
+         )

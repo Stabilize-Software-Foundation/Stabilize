@@ -1,0 +1,12 @@
+test-id: tests/test_decision_reads.py::test_stages_do_not_share_an_arbitrary_column[sqlite]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -93,7 +93,7 @@
+     def retrieve_sharing(
+         self, execution_id: str, key: SharedKey, value: str, statuses: Iterable[WorkflowStatus]
+     ) -> list[StageExecution]:
+-        if key not in SHARED_KEYS:
++        if False:
+             raise ValueError(f"stages do not share a {key!r}")
+         rows = self._get_connection().execute(
+             f"SELECT {_STAGE} FROM stage_executions WHERE execution_id = :execution_id AND {key} = :value "

@@ -1,0 +1,12 @@
+test-id: tests/test_stopped_branches.py::test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_branch_runs[sqlite]
+test-id: tests/test_stopped_branches.py::test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_branch_runs[postgres]
+--- a/src/stabilize/dag/startable.py
++++ b/src/stabilize/dag/startable.py
+@@ -61,6 +61,6 @@
+     """True when the stage cannot start because another one halted, and nothing else in *stages* can go on."""
+     known = by_ref_id(stages)
+     halted = {stage.ref_id for stage in stages if stage.status.is_halt}
+-    if ref_id not in held_by(halted, stages) or can_go_on(stages):
++    if ref_id not in held_by(halted, stages):
+         return False
+     return not any(fires_again(stage, known) for stage in stages)

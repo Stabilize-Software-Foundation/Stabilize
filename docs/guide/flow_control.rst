@@ -429,6 +429,34 @@ Cancel all stages in a named region at once. Tag stages with
         region="evidence_access",
     ))
 
+The other branches go on, and the stages behind a canceled one stay ``NOT_STARTED``.
+
+When a Branch Halts
+~~~~~~~~~~~~~~~~~~~
+
+A stage that ends ``TERMINAL`` ends the workflow as ``TERMINAL``, and the stages that still run are
+canceled. The context of the stage can change that:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Context of the stage
+     - After a failure
+   * - ``continuePipelineOnFailure: True``
+     - The stage ends ``FAILED_CONTINUE``, and the stages behind it run.
+   * - ``failPipeline: False``
+     - The stage ends ``STOPPED``. The stages behind it do not run, and the other branches do.
+   * - ``failPipeline: False`` and ``completeOtherBranchesThenFail: True``
+     - As above, and the workflow ends ``TERMINAL`` after the other branches.
+
+A workflow with a ``STOPPED`` or ``CANCELED`` stage ends when no other stage can run. A branch that is
+suspended, paused or buffered counts as one that can. A join that waits for a stage behind the halted
+one does not. The result is ``CANCELED`` if a stage was canceled and ``SUCCEEDED`` otherwise.
+
+Up to 0.40.0 such a join kept the workflow ``RUNNING`` when the last branch to complete led into it. A
+``STOPPED`` stage ended the workflow while another branch was suspended.
+
 
 Trigger Patterns (Signals)
 --------------------------

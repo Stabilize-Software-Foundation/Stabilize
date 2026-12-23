@@ -1,0 +1,10 @@
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[sqlite-SUCCEEDED-readers3-expected3]
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[postgres-SUCCEEDED-readers3-expected3]
+--- a/src/stabilize/persistence/columns.py
++++ b/src/stabilize/persistence/columns.py
+@@ -230,4 +230,4 @@
+ def context_if_unfinished() -> str:
+     """The context column of a stage row, NULL for a stage that has completed."""
+     ended = ", ".join(f"'{status.name}'" for status in WorkflowStatus if status.is_complete)
+-    return f"CASE WHEN status IN ({ended}) THEN NULL ELSE context END AS unfinished"
++    return "context AS unfinished"

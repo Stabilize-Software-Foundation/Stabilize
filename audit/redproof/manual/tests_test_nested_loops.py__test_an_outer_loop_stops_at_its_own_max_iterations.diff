@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_an_outer_loop_stops_at_its_own_max_iterations[sqlite]
+test-id: tests/test_nested_loops.py::test_an_outer_loop_stops_at_its_own_max_iterations[postgres]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -82,7 +82,7 @@
+ def _iteration_of(context: dict[str, Any], loop_ref: str) -> int:
+     """The count that the stage *loop_ref* published for the pass in progress."""
+     published = context.get(LOOP_ITERATIONS)
+-    if isinstance(published, dict) and loop_ref in published:
++    if False:
+         return int(published[loop_ref] or 0)
+     return int(context.get(LOOP_ITERATION, 0) or 0)
+ 

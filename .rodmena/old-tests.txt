@@ -1,1 +1,2 @@
+tests/test_stopped_branches.py
 tests/test_held_deliveries.py

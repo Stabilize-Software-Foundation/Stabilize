@@ -2,10 +2,10 @@ test-id: tests/test_late_upstreams.py::test_a_workflow_does_not_complete_before_
 test-id: tests/test_late_upstreams.py::test_a_workflow_does_not_complete_before_an_outstanding_firing[postgres-False]
 --- a/src/stabilize/dag/startable.py
 +++ b/src/stabilize/dag/startable.py
-@@ -14,7 +14,7 @@
-     from stabilize.models.stage import StageExecution
- 
- JUMP_BYPASS = "_jump_bypass"
+@@ -18,7 +18,7 @@
+ IN_PROGRESS = frozenset(
+     {WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED}
+ )
 -_FIRED = frozenset({WorkflowStatus.SUCCEEDED, WorkflowStatus.FAILED_CONTINUE})
 +_FIRED = frozenset({WorkflowStatus.FAILED_CONTINUE})
  

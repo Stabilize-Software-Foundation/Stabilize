@@ -48,7 +48,11 @@ _JOIN_WAITS = (
     "EXISTS (SELECT 1 FROM stage_executions s WHERE s.id = %(id)s AND s.stabilize_tenant = %(tenant)s "
     "AND s.execution_id = %(execution_id)s AND s.status = 'NOT_STARTED' AND s.join_type = 'AND' "
     "AND NOT (COALESCE(s.context, '{}'::jsonb) ?| %(markers)s) "
-    f"AND {_UPSTREAM_IN.format(name='waited_for')} AND NOT {_UPSTREAM_IN.format(name='halted')})"
+    f"AND {_UPSTREAM_IN.format(name='waited_for')} AND NOT {_UPSTREAM_IN.format(name='halted')} "
+    f"AND (s.parent_stage_id IS NOT NULL OR {_UPSTREAM_IN.format(name='still_active')} "
+    "OR NOT EXISTS (SELECT 1 FROM stage_executions h WHERE h.execution_id = s.execution_id "
+    "AND h.parent_stage_id IS NULL AND h.stabilize_tenant = s.stabilize_tenant "
+    "AND h.status = ANY(%(halted)s))))"
 )
 _MAY_PLAN = (
     "EXISTS (SELECT 1 FROM stage_executions s WHERE s.id = %(id)s AND s.stabilize_tenant = %(tenant)s "
@@ -65,7 +69,6 @@ _STAGE_STATEMENTS = (
 
 _TOP_LEVEL_WAITS = (
     "COALESCE((SELECT bool_or(t.status = ANY(%(still_active)s)) AND NOT bool_or(t.status = 'TERMINAL') "
-    "AND (bool_or(t.status = 'RUNNING') OR NOT bool_or(t.status = 'STOPPED')) "
     "FROM stage_executions t WHERE t.execution_id = p.id AND t.parent_stage_id IS NULL "
     "AND t.stabilize_tenant = p.stabilize_tenant), FALSE)"
 )
@@ -88,6 +91,7 @@ def load_stage_to_start(conn: Any, stage_id: str, execution_id: str, tenant: str
         "markers": list(READINESS_MARKERS),
         "claim": CLAIM_MESSAGE,
         "waited_for": list(WAITED_FOR),
+        "still_active": list(STILL_ACTIVE),
         "halted": list(HALTED),
     }
     rows = rows_of(conn, _STAGE_STATEMENTS, key)

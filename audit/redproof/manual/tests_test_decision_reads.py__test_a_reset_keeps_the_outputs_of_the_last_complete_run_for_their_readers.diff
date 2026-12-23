@@ -1,0 +1,16 @@
+test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[SUCCEEDED-context0-outputs0-readers0-expected0]
+test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[SUCCEEDED-context1-outputs1-readers1-expected1]
+test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[RUNNING-context4-outputs4-readers4-expected4]
+test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[NOT_STARTED-context5-outputs5-readers5-expected5]
+test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[RUNNING-context6-outputs6-readers6-expected6]
+--- a/src/stabilize/handlers/jump_to_stage/reset.py
++++ b/src/stabilize/handlers/jump_to_stage/reset.py
+@@ -92,7 +92,7 @@
+         last = stage.context.get(LAST_OUTPUTS) or {}
+         outputs = last.get("outputs") or {}
+         readers = readers | (set(last.get("readers") or ()) - scope)
+-    return {LAST_OUTPUTS: {"outputs": dict(outputs), "readers": sorted(readers)}} if outputs and readers else {}
++    return {}
+ 
+ 
+ def _interrupted_trigger(stage: StageExecution, source_id: str) -> str | None:

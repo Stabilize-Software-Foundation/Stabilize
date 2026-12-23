@@ -1,0 +1,12 @@
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-AND-none]
+--- a/src/stabilize/persistence/postgres/decisions.py
++++ b/src/stabilize/persistence/postgres/decisions.py
+@@ -95,7 +95,7 @@
+         "halted": list(HALTED),
+     }
+     rows = rows_of(conn, _STAGE_STATEMENTS, key)
+-    if rows[0] and rows[0][0]["waits"]:
++    if False:
+         return None
+     stage: StageExecution = assemble_stage(stage_id, rows)
+     return stage
