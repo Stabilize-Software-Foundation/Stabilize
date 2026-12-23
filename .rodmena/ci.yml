@@ -131,7 +131,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4500 FIRST=1 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4500 FIRST=660001 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
 
   pause:
     name: "Debug pause"
@@ -142,7 +142,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=2500 FIRST=750001 MODES=pause .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=2500 FIRST=760001 MODES=pause .venv/bin/python audit/evaluations/probe_random_flows.py
 
   stop:
     name: "Debug stop"
@@ -153,7 +153,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4500 FIRST=523001 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4500 FIRST=670001 MODES=stop .venv/bin/python audit/evaluations/probe_random_flows.py
 
   restart:
     name: "Debug failed choices"
@@ -175,7 +175,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=530001 MODES=crash .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=3000 FIRST=680001 MODES=crash .venv/bin/python audit/evaluations/probe_random_flows.py
 
   stale:
     name: "Debug stale"
@@ -186,7 +186,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=420001 MODES=stale .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=3000 FIRST=650001 MODES=stale .venv/bin/python audit/evaluations/probe_random_flows.py
 
   loop:
     name: "Debug loop"
@@ -197,7 +197,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=5000 FIRST=540001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=5000 FIRST=700001 MODES=loop .venv/bin/python audit/evaluations/probe_random_flows.py
 
   order:
     name: "Debug order"
@@ -208,7 +208,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=441001 MODES='order cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=3000 FIRST=710001 MODES='order cancel' .venv/bin/python audit/evaluations/probe_random_flows.py
 
   threads:
     name: "Debug threads"
@@ -228,7 +228,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=150 FIRST=550001 MODES=threads STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=150 FIRST=720001 MODES=threads STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_random_flows.py
 
   grow-b:
     name: "Debug grow b"
@@ -239,7 +239,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4500 FIRST=610001 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4500 FIRST=730001 MODES=grow .venv/bin/python audit/evaluations/probe_random_flows.py
 
   stop-b:
     name: "Debug choices with a disabled member"
@@ -261,7 +261,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=4000 FIRST=630001 MODES=restart .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=4000 FIRST=740001 MODES=restart .venv/bin/python audit/evaluations/probe_random_flows.py
 
   crash-b:
     name: "Debug crash b"
@@ -272,7 +272,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=640001 MODES=crash .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=3000 FIRST=745001 MODES=crash .venv/bin/python audit/evaluations/probe_random_flows.py
 
   stale-b:
     name: "Debug stale b"
@@ -283,5 +283,5 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]' >/dev/null 2>&1
       - name: Run
         run: |
-          FLOWS=3000 FIRST=650001 MODES=stale .venv/bin/python audit/evaluations/probe_random_flows.py
+          FLOWS=3000 FIRST=690001 MODES=stale .venv/bin/python audit/evaluations/probe_random_flows.py
 

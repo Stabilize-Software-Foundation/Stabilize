@@ -1,0 +1,13 @@
+test-id: tests/test_lost_choices.py::test_a_canceled_workflow_leaves_no_child_of_an_armed_merge_unstarted[sqlite]
+test-id: tests/test_lost_choices.py::test_a_canceled_workflow_leaves_no_child_of_an_armed_merge_unstarted[postgres]
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -115,7 +115,7 @@
+ 
+             never_started: list[StageExecution] = []
+             if status == WorkflowStatus.CANCELED and execution.is_canceled:
+-                never_started = [s for s in execution.stages if s.status == WorkflowStatus.NOT_STARTED]
++                never_started = [s for s in execution.top_level_stages() if s.status == WorkflowStatus.NOT_STARTED]
+ 
+             # Save pipeline_config_id before cleanup
+             pipeline_config_id = execution.pipeline_config_id

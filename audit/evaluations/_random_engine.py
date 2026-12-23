@@ -24,6 +24,8 @@ from stabilize import (
     Workflow,
 )
 from stabilize.errors import TransientError
+from stabilize.events import EventReplayer, SqliteEventStore, configure_event_recorder, reset_event_recorder
+from stabilize.events.txn_scope import discard_held
 from stabilize.models.stage import JoinType, SplitType
 from stabilize.queue.messages import SignalStage
 from stabilize.resilience.config import HandlerConfig
@@ -202,6 +204,29 @@ def mortal(store: Any, rng: random.Random, chance: float) -> None:
             raise Died
 
     store.transaction = transaction
+
+
+def recorded(url: str, wanted: bool, create: bool) -> Any:
+    """Record the events of the engines built from here on beside the workflow, when *wanted*."""
+    discard_held()
+    reset_event_recorder()
+    if not wanted:
+        return None
+    events = SqliteEventStore(url, create_tables=create)
+    configure_event_recorder(events, publish_to_bus=False)
+    HAPPENED["with events"] += create
+    return events
+
+
+def replayed(events: Any, workflow: Workflow) -> list[str]:
+    """What a replay of the events shows in another status than the store does."""
+    state = EventReplayer(events).rebuild_workflow_state(workflow.id)
+    shown = {"the workflow": state["status"]}
+    stored = {"the workflow": workflow.status.name}
+    for stage in workflow.stages:
+        shown[stage.ref_id] = state["stages"].get(stage.id, {}).get("status", "NOT_STARTED")
+        stored[stage.ref_id] = stage.status.name
+    return [f"a replay shows {name} {shown[name]}, not {is_}" for name, is_ in stored.items() if shown[name] != is_]
 
 
 def processor(store: Any, queue: Any) -> QueueProcessor:

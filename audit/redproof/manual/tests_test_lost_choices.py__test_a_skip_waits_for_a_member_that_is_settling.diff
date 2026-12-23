@@ -1,0 +1,12 @@
+test-id: tests/test_lost_choices.py::test_a_skip_waits_for_a_member_that_is_settling[sqlite]
+test-id: tests/test_lost_choices.py::test_a_skip_waits_for_a_member_that_is_settling[postgres]
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -84,7 +84,6 @@
+ 
+     Takes the group's lock, so it must be the transaction's first statement.
+     """
+-    txn.lock_admission(settle_lock(execution_id, skipped.deferred_choice_group or ""))
+     found = last_failure(other_members(repository, execution_id, skipped))
+     if found is None:
+         return None

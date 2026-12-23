@@ -208,6 +208,8 @@ def expected(nodes: dict[str, Node], seen: dict[str, str]) -> dict[str, Fate]:
     if again:
         fired = _looped(nodes, {ref: status for ref, status in seen.items() if ref not in again})
         for ref in nodes.keys() - again:
+            if seen.get(ref) != "TERMINAL":
+                fired[ref].status -= {"TERMINAL"}
             fates[ref] = _either(fates[ref], fired[ref])
     return fates
 
@@ -315,15 +317,21 @@ def _added(parent: Fate) -> Fate:
 
 
 def halted(nodes: dict[str, Node], fates: dict[str, Fate]) -> set[str]:
-    """The stages that must not run because a stage they wait for ends TERMINAL."""
+    """The stages that must not run because a stage they wait for ends TERMINAL.
+
+    A member of a choice claimed on completion is pruned when it fails and another member can still win.
+    Only a stage that waits for each of the members is behind the failure of the choice.
+    """
     ends = {r for r, f in fates.items() if "TERMINAL" in f.status}
+    choice = {n.ref for n in nodes.values() if n.group and n.claim == "on_complete" and not n.disabled}
     stuck: set[str] = set()
     grew = True
     while grew:
         grew = False
         for node in nodes.values():
             live = [u for u in node.needs if carries(nodes, fates, u, node.ref)]
-            blocked = [u for u in live if u in ends or u in stuck]
+            passed = set() if choice <= set(node.needs) else choice
+            blocked = [u for u in live if (u in ends or u in stuck) and u not in passed]
             if node.ref not in stuck and blocked and (node.join in ("AND", "OR") or len(blocked) == len(live)):
                 stuck.add(node.ref)
                 grew = True

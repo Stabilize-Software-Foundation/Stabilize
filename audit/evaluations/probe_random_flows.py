@@ -20,6 +20,9 @@ them on the engine and compares.
   threads  PostgreSQL (STABILIZE_PROBE_DSN), 3 threaded processors, 25 workflows at a time: as order
   CONTROL  a model that expects one more run of the first stage is refuted by one of the first 20
 
+Two in five of the workflows, and all of the threads mode, record events in the database of the workflow. A
+replay of these events must show the status that the store holds of the workflow and of each stage.
+
 FLOWS is the number of workflows of each mode (default 150), JOBS the number of processes, FIRST the first
 seed and MODES the modes to run. WITH names features, as the counts in the output do, and passes over the
 workflows without them. A mode stops once 10 of its workflows differ. A failure prints its mode and seed, and
@@ -55,7 +58,9 @@ from _random_engine import (  # noqa: E402
     begin,
     mortal,
     processor,
+    recorded,
     register,
+    replayed,
     traced,
 )
 from _random_flows import ABSENT, DONE, HALTS, Fate, Node, carries, expected, halted, spec  # noqa: E402
@@ -67,6 +72,7 @@ from stabilize.recovery import recover_on_startup  # noqa: E402
 LIMIT_S = float(os.environ.get("LIMIT_S", "15"))
 ENOUGH = 10
 MUST_HAPPEN = {
+    "order": ["with events"],
     "crash": ["restarts"],
     "stale": ["repeated deliveries"],
     "pause": ["pauses", "late signals"],
@@ -197,26 +203,27 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
     nodes = drawn(mode, seed)
     rng = random.Random(seed * 7919 + 1)
     lock = {"crash": 0.15, "stale": 0.01}.get(mode, 60.0)
-    patience = 0.2 + 2 * min(lock, 0.5)
+    patience = int(50 + 500 * min(lock, 0.5))
     with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as folder:
         url = f"sqlite:///{folder}/flow.db"
 
-        def opened(create: bool) -> tuple[Any, Any, QueueProcessor]:
+        def opened(create: bool) -> tuple[Any, Any, QueueProcessor, Any]:
             store = SqliteWorkflowStore(url, create_tables=create)
+            events = recorded(url, seed % 5 < 2, create)
             queue = ShuffledQueue(
                 url, table_name="queue_messages", lock_duration=timedelta(seconds=lock), max_attempts=200
             )
             queue.rng, queue.width, queue.slow = rng, rng.randint(1, 4), 0.2 if mode == "stale" else 0.0
-            return store, queue, processor(store, queue)
+            return store, queue, processor(store, queue), events
 
-        store, queue, engine = opened(True)
+        store, queue, engine, events = opened(True)
         flow = begin(store, queue, nodes, f"{mode}-{seed}", signals=mode not in LATE_SIGNALS)
         chance = 0.03 if mode == "crash" else 0.0
         mortal(store, rng, chance)
         traced(engine, store, flow, trace.append, deep)
         operator = Operator(mode, rng, flow)
         ends = time.monotonic() + LIMIT_S
-        worked_at = time.monotonic()
+        idle = 0
         while time.monotonic() < ends:
             operator.before_a_message(store, queue)
             try:
@@ -225,7 +232,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
                 HAPPENED["restarts"] += 1
                 queue.close()
                 store.close()
-                store, queue, engine = opened(False)
+                store, queue, engine, events = opened(False)
                 recover_on_startup(store, queue)
                 mortal(store, rng, chance)
                 trace.append("-- the process started again")
@@ -233,20 +240,23 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
                 continue
             except Exception as error:
                 ERRORS.append(f"{type(error).__name__}: {error}")
+                idle = 0
                 continue
+            idle = 0 if worked else idle + 1
             if worked:
-                worked_at = time.monotonic()
                 continue
             if store.retrieve(flow).status.is_complete:
-                given_up = time.monotonic() - worked_at > patience
-                if (queue.size() == 0 or given_up) and not operator.at_the_end(store, queue):
+                if (queue.size() == 0 or idle > patience) and not operator.at_the_end(store, queue):
                     break
             elif queue.size() == 0 and operator.is_done(store, queue):
                 break
             time.sleep(0.004)
         HAPPENED.update(operator.done)
         exact = mode not in ("crash", "stale")
-        wrong = judge(store.retrieve(flow), nodes, exact, extra, operator.restarted)
+        ended = store.retrieve(flow)
+        wrong = judge(ended, nodes, exact, extra, operator.restarted)
+        wrong += replayed(events, ended) if events else []
+        wrong += [f"{d.message_type}: {' / '.join(d.reasons)}" for d in engine.delivery_defects]
         left = queue.size()
         if left:
             wrong.append(f"{left} messages left in the queue")
@@ -286,10 +296,13 @@ def together(seeds: list[int]) -> list[Result]:
 
     from stabilize import PostgresQueue, PostgresWorkflowStore
     from stabilize.cli.commands import mg_up
+    from stabilize.events import PostgresEventStore, configure_event_recorder, reset_event_recorder
 
     dsn = dedicated_dsn(os.environ["STABILIZE_PROBE_DSN"], "random_flows")
     mg_up(dsn)
     store = PostgresWorkflowStore(dsn)
+    events = PostgresEventStore(dsn)
+    configure_event_recorder(events, publish_to_bus=False)
     queues = [PostgresQueue(dsn, table_name="queue_messages") for _ in range(3)]
     engines = [processor(store, queue) for queue in queues]
     found = []
@@ -305,7 +318,8 @@ def together(seeds: list[int]) -> list[Result]:
             flows = {s: begin(store, queues[0], drawn("threads", s), f"threads-{s}") for s in batch}
             settle(store, list(flows.values()))
             for s in batch:
-                wrong = judge(store.retrieve(flows[s]), FLOWS[flows[s]], exact=True)
+                ended = store.retrieve(flows[s])
+                wrong = judge(ended, FLOWS[flows[s]], exact=True) + replayed(events, ended)
                 if wrong:
                     found.append(("threads", s, wrong, collections.Counter(), []))
             if len(found) >= ENOUGH:
@@ -320,6 +334,8 @@ def together(seeds: list[int]) -> list[Result]:
         for queue in queues:
             queue.close()
         store.close()
+        events.close()
+        reset_event_recorder()
     return found
 
 

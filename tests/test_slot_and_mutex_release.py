@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from stabilize import StageExecution, Task, TaskResult, Workflow
+from stabilize.events import EventType
 from stabilize.handlers import RestartStageHandler
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
@@ -17,6 +20,7 @@ from stabilize.recovery import recover_on_startup
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
 from stabilize.stages.multi_instance_builder import MultiInstanceBuilder
 from stabilize.tasks.interface import RetryableTask
+from tests.event_stack import Stack, events_of, open_stack
 from tests.flow_engine import Engine, by_ref, show, stage, tasks
 
 WAITING = "_concurrency_waiting_since"
@@ -159,3 +163,29 @@ def test_a_merge_that_waits_for_its_next_firing_holds_no_mutex(
     wf = engine.drive(wid, timeout=6)
     assert wf.status == S.SUCCEEDED, show(wf, engine)
     assert (named.ran.count("b"), named.ran.count("merge")) == (2, 2), named.ran
+
+
+@pytest.fixture
+def stack(backend: str, tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Stack]:
+    with open_stack(backend, tmp_path, request) as opened:
+        yield opened
+
+
+def test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once(stack: Stack) -> None:
+    holds = Holds()
+    engine = Engine(stack.store, stack.queue, {"holds": holds}, handler_retry_delay_seconds=30.0)
+    wid = engine.start(
+        [
+            stage("holder", "holds", context=SLOT),
+            stage("before", "mark"),
+            stage("waits", "mark", {"before"}, context=SLOT),
+        ]
+    )
+    wf = _handle_until(engine, wid, lambda wf: wf.status.is_complete or WAITING in by_ref(wf, "waits").context)
+    assert by_ref(wf, "holder").status == S.RUNNING, show(wf, engine)
+    holds.let_go = True
+    wf = engine.drive(wid, timeout=8)
+    assert wf.status == S.SUCCEEDED, show(wf, engine)
+    waits = by_ref(wf, "waits").id
+    changes = [e for e in events_of(stack, wid, EventType.STATUS_CHANGED) if e.entity_id == waits]
+    assert [e.data["new_status"] for e in changes] == ["RUNNING", "SUCCEEDED"]

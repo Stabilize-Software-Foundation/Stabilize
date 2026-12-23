@@ -1,0 +1,15 @@
+test-id: tests/test_lost_choices.py::test_a_skip_that_comes_after_the_failures_fails_the_choice[sqlite-its own condition]
+test-id: tests/test_lost_choices.py::test_a_skip_that_comes_after_the_failures_fails_the_choice[sqlite-a split]
+test-id: tests/test_lost_choices.py::test_a_skip_that_comes_after_the_failures_fails_the_choice[postgres-its own condition]
+test-id: tests/test_lost_choices.py::test_a_skip_that_comes_after_the_failures_fails_the_choice[postgres-a split]
+--- a/src/stabilize/handlers/skip_stage.py
++++ b/src/stabilize/handlers/skip_stage.py
+@@ -132,7 +132,7 @@
+             live_children = [s for s in stage.synthetic_stages() if not s.status.is_complete] if message.pruned else []
+             with self.repository.transaction(self.queue) as txn:
+                 if settles_on_complete(stage) and not execution.is_canceled:
+-                    self._fail_choice_in(txn, stage, message)
++                    pass
+                 txn.store_stage(stage)
+                 record_settle_row(txn, execution.id, stage)
+                 for child in live_children:

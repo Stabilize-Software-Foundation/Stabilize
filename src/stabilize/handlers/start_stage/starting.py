@@ -283,14 +283,7 @@ class StartStageStarting(
         # never succeed there, so every recovery attempt would be swallowed
         # as a "duplicate claim" and the workflow wedged forever. The version
         # check in store_stage still serializes concurrent re-planners.
-        if stage.status == WorkflowStatus.RUNNING:
-            claim_expected_phase = "RUNNING"
-        else:
-            claim_expected_phase = "NOT_STARTED"
-            stage.start_time = self.current_time_millis()
-            self.set_stage_status(stage, WorkflowStatus.RUNNING)
-            if message.message_id is not None:
-                stage.context[CLAIM_MESSAGE] = message.message_id
+        claim_expected_phase = "RUNNING" if stage.status == WorkflowStatus.RUNNING else "NOT_STARTED"
 
         parked = False
         try:
@@ -325,13 +318,14 @@ class StartStageStarting(
                 ):
                     raise _ClaimBlockedError("choice")
                 if not parked:
+                    if claim_expected_phase == "NOT_STARTED":
+                        stage.start_time = self.current_time_millis()
+                        self.set_stage_status(stage, WorkflowStatus.RUNNING)
+                        if message.message_id is not None:
+                            stage.context[CLAIM_MESSAGE] = message.message_id
                     stage.context.pop(WAITING, None)
                     txn.store_stage(stage, expected_phase=claim_expected_phase)
         except _ClaimBlockedError as blocked:
-            # The claim transaction rolled back: this stage did not start.
-            stage.status = WorkflowStatus.NOT_STARTED
-            stage.start_time = None
-            stage.context.pop(CLAIM_MESSAGE, None)
             if blocked.kind == "mutex":
                 # Mutex held by a live sibling - wait and retry.
                 logger.debug(
