@@ -150,3 +150,49 @@ def test_c11_an_unreachable_n_of_m_threshold_ends_promptly(repository: Any, queu
     )
     assert wf.status.is_complete, show(wf, eng)
     assert ("join" in eng.mark.ran) == (selected == 2), show(wf, eng)
+
+
+@pytest.mark.parametrize("join", ["AND", "DISCRIMINATOR", "N_OF_M"])
+@pytest.mark.parametrize("window", ["get_upstream_stages", "get_merged_ancestor_outputs"])
+def test_c02b_a_join_survives_two_upstreams_finishing_together(
+    file_repository: Any, file_queue: Any, monkeypatch: Any, join: str, window: str
+) -> None:
+    """The second upstream completes on another worker while this worker starts the join."""
+    import threading
+
+    repository, queue = file_repository, file_queue
+    eng = Engine(repository, queue, {})
+    original = getattr(repository, window)
+    outcome: list[str] = []
+
+    def interleave(execution_id: str, ref_id: str, *a: Any, **k: Any) -> Any:
+        result = original(execution_id, ref_id, *a, **k)
+        if ref_id == "join" and not outcome and threading.current_thread() is threading.main_thread():
+            outcome.append("entered")
+
+            def other_worker() -> None:
+                for _ in range(300):
+                    eng.processor.process_one()
+                    if by_ref(repository.retrieve(execution_id), "slow").status == S.SUCCEEDED:
+                        outcome.append("slow finished")
+                        return
+
+            worker = threading.Thread(target=other_worker)
+            worker.start()
+            worker.join(20)
+        return result
+
+    monkeypatch.setattr(repository, window, interleave)
+    extra: dict[str, Any] = {"join_threshold": 1} if join == "N_OF_M" else {}
+    wf = eng.run(
+        [
+            stage("root", "mark"),
+            stage("quick", "mark", {"root"}),
+            stage("slow", ["mark"] * 4, {"root"}),
+            stage("join", "mark", {"quick", "slow"}, join_type=JoinType[join], **extra),
+            stage("after", "mark", {"join"}),
+        ]
+    )
+    assert outcome[:1] == ["entered"]
+    assert wf.status == S.SUCCEEDED, f"{outcome} {show(wf, eng)}"
+    assert eng.mark.ran.count("join") == 1 and eng.mark.ran.count("after") == 1, show(wf, eng)

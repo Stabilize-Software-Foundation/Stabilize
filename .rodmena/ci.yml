@@ -24,4 +24,6 @@ jobs:
       - name: Installed package is the published one
         run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.40.0' and 'site-packages' in stabilize.__file__ else 1)"
       - name: Reproductions
-        run: PATH="$PWD/.old/bin:$PATH" STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest tests/repro -q -n 4 --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no 2>&1 | cut -c1-900
+        run: PATH="$PWD/.old/bin:$PATH" STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest tests/repro -q -n 4 --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -k "not surrogate" 2>&1 | cut -c1-900
+      - name: Reproductions that xdist cannot carry
+        run: PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest tests/repro -q -p no:xdist --timeout=150 -p no:cacheprovider -rA --tb=line --show-capture=no -k "surrogate" 2>&1 | cut -c1-900
