@@ -119,7 +119,10 @@ class StartStageOrchestrationMixin:
         """
         messages: list[Message] = []
         members = self.repository.retrieve_sharing(
-            stage.execution.id, "deferred_choice_group", stage.deferred_choice_group or "", (WorkflowStatus.NOT_STARTED,)
+            stage.execution.id,
+            "deferred_choice_group",
+            stage.deferred_choice_group or "",
+            (WorkflowStatus.NOT_STARTED,),
         )
         for s in members:
             if s.id != stage.id:

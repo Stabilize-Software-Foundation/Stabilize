@@ -68,3 +68,34 @@ def test_reading_ancestor_outputs_does_not_grow_with_siblings(repository: Any) -
     alone = _read_time(repository, 1)
     crowded = _read_time(repository, 300)
     assert crowded <= 5 * alone + 0.002, f"{alone * 1000:.2f} ms with 1 sibling, {crowded * 1000:.2f} ms with 300"
+
+
+def test_joining_two_long_lists_compares_each_item_a_few_times() -> None:
+    from stabilize.dag.merge import merge_ancestor_outputs
+
+    compared = [0]
+
+    class Item(int):
+        def __eq__(self, other: object) -> bool:
+            compared[0] += 1
+            return int.__eq__(self, other) is True
+
+        def __hash__(self) -> int:
+            return int.__hash__(self)
+
+    n = 400
+    outputs = {"a": {"rows": [Item(i) for i in range(n)]}, "b": {"rows": [Item(i) for i in range(n + 1)]}}
+    merged = merge_ancestor_outputs(["a", "b"], outputs, {"a": set(), "b": {"a"}})
+    assert merged["rows"] == list(range(n + 1))
+    assert compared[0] <= 6 * n, f"{compared[0]} comparisons for two lists of {n} items"
+
+
+def test_joined_lists_keep_order_and_equal_items_once() -> None:
+    from stabilize.dag.merge import merge_ancestor_outputs
+
+    first = [{"id": 1, "tags": ["x"]}, 2, None, [1, [2]]]
+    second = [{"tags": ["x"], "id": 1.0}, 2.0, "2", [1, [2]], {"id": 1}, "2", {1, 2}, {2, 1}]
+    outputs = {"a": {"rows": list(first)}, "b": {"rows": list(second)}}
+    merged = merge_ancestor_outputs(["a", "b"], outputs, {"a": set(), "b": {"a"}})
+    assert merged["rows"] == [*first, "2", {"id": 1}, {1, 2}]
+    assert outputs["a"]["rows"] == first and outputs["b"]["rows"] == second

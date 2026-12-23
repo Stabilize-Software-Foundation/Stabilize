@@ -623,6 +623,26 @@ Return loop state as **outputs**. Mutating ``stage.context`` in place does not
 persist: the stage is reloaded from the store before a task's result is
 processed.
 
+**Working through a list.** Move a position and leave the list as it is:
+
+.. code-block:: python
+
+    class ProcessItem(Task):
+        def execute(self, stage):
+            position = stage.context["position"]
+            handle(stage.context["items"][position])
+            return TaskResult.success(outputs={"position": position + 1})
+
+    stages = LoopBuilder.while_loop(
+        condition="position < total",
+        body_stages=[process_item],
+        context={"items": items, "position": 0, "total": len(items)},
+    )
+
+A body that returns ``{"items": items[1:]}`` does not shorten the list. The outputs of the condition
+and of the body are merged, and the merge joins lists (see :doc:`data_flow`). A loop that waits for
+such a list to become empty ends at ``max_iterations``.
+
 **The condition's identifiers must exist.** A condition naming something nothing
 publishes fails the stage and names the identifier, rather than evaluating to
 ``False`` and spinning silently to the bound. In the ``repeat_until`` example
@@ -1319,6 +1339,30 @@ All fields added to ``StageExecution`` for advanced control-flow patterns:
      - ``None``
      - Named region for group cancellation
 
+
+Flow Control in a Launcher Definition
+-------------------------------------
+
+``WorkflowLauncher`` reads workflows from dictionaries, for example from a JSON file. A stage names its
+flow control in camelCase beside ``refId`` and ``requisiteStageRefIds``:
+
+.. code-block:: python
+
+    {
+        "refId": "merge",
+        "type": "deploy",
+        "requisiteStageRefIds": ["eu", "us", "asia"],
+        "joinType": "n_of_m",
+        "joinThreshold": 2,
+        "mutexKey": "production",
+    }
+
+The keys are ``joinType``, ``joinThreshold``, ``splitType``, ``splitConditions``, ``mutexKey``,
+``concurrencyKey``, ``concurrencyLimit``, ``deferredChoiceGroup``, ``milestoneRefId``,
+``milestoneStatus``, ``cancelRegion`` and ``outputReducers``. Each sets the ``StageExecution`` field of
+the same name in snake_case. A join or split type may be written in any letter case, and an unknown one
+raises ``ValueError``. Up to 0.40.0 the launcher put these keys into the stage context, where they had no
+effect.
 
 Key Files
 ---------

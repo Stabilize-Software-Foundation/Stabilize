@@ -45,9 +45,9 @@ NETWORK_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)
 def submitted_run_id(stage: StageExecution) -> str | None:
     """The run this stage submitted, or one its own context names; a run id an ancestor output is neither."""
     context = stage.context
-    if stage.id in str(context.get("highway_idempotency_key")):
-        return context.get("highway_run_id")
-    return own_value(context, "highway_run_id")
+    own = stage.id in str(context.get("highway_idempotency_key"))
+    run_id: str | None = context.get("highway_run_id") if own else own_value(context, "highway_run_id")
+    return run_id
 
 
 def is_retryable_status(code: int) -> bool:

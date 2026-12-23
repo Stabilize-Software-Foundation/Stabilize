@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 FENCE_TRIGGER = "stabilize_tenant_fence"
 ACTIVITY_TRIGGER = "stabilize_activity"
+_UPGRADE = {
+    "postgres": "run stabilize mg-up",
+    "sqlite": "open the file once with SqliteWorkflowStore(..., create_tables=True), which applies the migrations",
+}
 ACTIVITY_TABLES = ("pipeline_executions", "stage_executions", "task_executions")
 
 
@@ -33,7 +37,7 @@ def _problems_for_columns(table: str, present: dict[str, dict[str, Any]], backen
         problems.append(f"ALTER TABLE {table} ADD COLUMN {TENANT_COLUMN} TEXT NOT NULL DEFAULT ''")
         missing.remove(TENANT_COLUMN)
     if missing:
-        problems.append(f"{table} lacks column(s) {', '.join(missing)}; run stabilize mg-up")
+        problems.append(f"{table} lacks column(s) {', '.join(missing)}; {_UPGRADE[backend]}")
     tenant = present.get(TENANT_COLUMN)
     if tenant is not None:
         if tenant["type"] not in ("text", "TEXT"):
@@ -135,7 +139,7 @@ def check_postgres_tables(conn: Any, schema: str | None, tables: list[str], mode
                 problems.append(f"ALTER TABLE {table} ADD CONSTRAINT {TENANT_CHECK} CHECK ({TENANT_COLUMN} <> '')")
     if problems:
         raise EngineSchemaError(
-            f"the schema is not in the shape stabilize 0.34 needs ({current} mode); run, as the owner: "
+            f"the schema is not in the shape this stabilize needs ({current} mode); run, as the owner: "
             + "; ".join(problems)
         )
 
@@ -158,5 +162,5 @@ def check_sqlite_tables(conn: sqlite3.Connection, tables: list[str], mode: str) 
             problems.append(f"trigger stabilize_fence_del_{table} is missing; run stabilize mg-tenancy enable")
     if problems:
         raise EngineSchemaError(
-            f"the file is not in the shape stabilize 0.34 needs ({mode} mode): " + "; ".join(problems)
+            f"the file is not in the shape this stabilize needs ({mode} mode): " + "; ".join(problems)
         )

@@ -9,6 +9,7 @@ from stabilize import StageExecution, Workflow
 from stabilize.dag.readiness import PredicatePhase, evaluate_readiness
 from stabilize.handlers.complete_workflow import CompleteWorkflowHandler
 from stabilize.models.stage import JoinType
+from stabilize.models.stage.stage import CLAIM_MESSAGE
 from stabilize.models.status import ACTIVE_STATUSES
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.persistence.store.decision_defaults import DecisionDefaults
@@ -111,6 +112,31 @@ def test_a_stage_that_runs_or_belongs_to_another_workflow_is_not_withheld(reposi
     assert repository.retrieve_to_start(waiting.id, "another").ref_id == "b"
     with pytest.raises(ValueError, match="not found"):
         repository.retrieve_to_start("no-such-stage", workflow.id)
+
+
+@pytest.mark.parametrize(
+    ("status", "names", "context", "refs"),
+    [
+        (S.NOT_STARTED, ["mark"], {}, {"a", "c"}),
+        (S.RUNNING, ["mark"], {}, {"c"}),
+        (S.SUCCEEDED, ["mark"], {}, {"c"}),
+        (S.SUCCEEDED, [], {}, {"c"}),
+        (S.RUNNING, ["mark"], {CLAIM_MESSAGE: "m-1"}, {"a", "c"}),
+        (S.RUNNING, [], {}, {"a", "c"}),
+    ],
+)
+def test_a_stage_that_is_planned_comes_without_its_upstreams(
+    repository: Any, status: S, names: list[str], context: dict[str, Any], refs: set[str]
+) -> None:
+    target = _with(status, stage("c", names, {"a"}, context=context))
+    workflow = Workflow.create(
+        application="decide", name="p", stages=[_with(S.SUCCEEDED, stage("a", "mark")), target]
+    )
+    repository.store(workflow)
+    read = repository.retrieve_to_start(target.id, workflow.id)
+    assert {s.ref_id for s in read.execution.stages} == refs
+    assert (read.status, len(read.tasks)) == (status, len(names))
+    assert {s.ref_id for s in repository.retrieve_stage(target.id).execution.stages} == {"a", "c"}
 
 
 @pytest.mark.parametrize("key", ["mutex_key", "deferred_choice_group"])

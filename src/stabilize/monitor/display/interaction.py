@@ -7,7 +7,7 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from stabilize.monitor.display.constants import PAIR_HEADER
+from stabilize.monitor.display.constants import PAIR_HEADER, POLL_MS
 
 if TYPE_CHECKING:
     from stabilize.monitor.data import (
@@ -23,18 +23,20 @@ def _local_time(epoch_ms: int) -> datetime:
 
 
 def get_input(stdscr: Any, prompt: str) -> str | None:
-    """Get input from user at bottom of screen."""
+    """Read a line at the bottom of the screen, waiting for the user to finish it."""
     height, width = stdscr.getmaxyx()
     _addstr(stdscr, height - 1, 0, " " * (width - 1), curses.A_REVERSE)
     _addstr(stdscr, height - 1, 0, prompt, curses.A_REVERSE | curses.A_BOLD)
     curses.echo()
     curses.curs_set(1)
+    stdscr.timeout(-1)
     try:
         input_bytes: bytes = stdscr.getstr(height - 1, len(prompt))
         return str(input_bytes.decode("utf-8").strip())
     except Exception:
         return None
     finally:
+        stdscr.timeout(POLL_MS)
         curses.noecho()
         curses.curs_set(0)
 
@@ -98,7 +100,7 @@ def show_scrollable_modal(stdscr: Any, title: str, text: str) -> None:
         win.refresh()
 
         key = win.getch()
-        if key == ord("q") or key == 27:
+        if key in (ord("q"), ord("Q"), 27):
             break
         if key == curses.KEY_UP:
             offset = max(0, offset - 1)
@@ -118,6 +120,14 @@ def show_scrollable_modal(stdscr: Any, title: str, text: str) -> None:
     stdscr.refresh()
 
 
+NEEDS_TENANT = "Start the monitor with --tenant NAME to open or change a workflow"
+
+
+def _shows_every_tenant(data_fetcher: MonitorDataFetcher) -> bool:
+    """Whether the rows belong to several tenants while the store reads and writes one."""
+    return data_fetcher.tenant is None and bool(getattr(data_fetcher.store, "tenant", ""))
+
+
 def handle_workflow_action(
     stdscr: Any,
     action: str,
@@ -131,6 +141,9 @@ def handle_workflow_action(
 
     wf_view: WorkflowView = selected_item["data"]
     wf_id = wf_view.id
+    if _shows_every_tenant(data_fetcher):
+        show_message(stdscr, NEEDS_TENANT, color=curses.COLOR_YELLOW)
+        return
 
     try:
         if action == "pause":
@@ -145,10 +158,17 @@ def handle_workflow_action(
             Orchestrator(data_fetcher.queue, store=data_fetcher.store).unpause(data_fetcher.store.retrieve(wf_id))
             show_message(stdscr, f"Resumed workflow {wf_id}")
         elif action == "cancel":
-            reason = get_input(stdscr, "Cancellation reason: ")
+            if data_fetcher.queue is None:
+                show_message(stdscr, "Cancel needs the queue; it is not available", color=curses.COLOR_RED)
+                return
+            from stabilize.orchestrator import Orchestrator
+
+            reason = get_input(stdscr, f"Reason to cancel {wf_id}: ")
             if reason:
-                data_fetcher.store.cancel(wf_id, canceled_by="monitor", reason=reason)
-                show_message(stdscr, f"Canceled workflow {wf_id}")
+                Orchestrator(data_fetcher.queue, store=data_fetcher.store).cancel(
+                    data_fetcher.store.retrieve(wf_id), user="monitor", reason=reason
+                )
+                show_message(stdscr, f"Requested cancellation of workflow {wf_id}")
             else:
                 show_message(stdscr, "Cancellation aborted")
     except Exception as e:
@@ -162,6 +182,9 @@ def show_details(
 ) -> None:
     """Show full details for the selected item."""
     if not selected_item:
+        return
+    if _shows_every_tenant(data_fetcher):
+        show_message(stdscr, NEEDS_TENANT, color=curses.COLOR_YELLOW)
         return
 
     import json

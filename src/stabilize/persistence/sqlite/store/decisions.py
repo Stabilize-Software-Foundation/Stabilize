@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from stabilize.models.stage.stage import CLAIM_MESSAGE
 from stabilize.persistence.columns import select_list
 from stabilize.persistence.sqlite.converters import row_to_stage
 from stabilize.persistence.store.decision_defaults import (
@@ -37,10 +38,18 @@ _UPSTREAM_IN = (
     "WHERE u.stabilize_tenant = s.stabilize_tenant AND u.status IN ({names}))"
 )
 _JOIN_WAITS = (
-    "SELECT 1 FROM stage_executions s WHERE s.id = :id AND s.stabilize_tenant = :tenant "
-    "AND s.execution_id = :execution_id AND s.status = 'NOT_STARTED' AND s.join_type = 'AND' "
+    "s.execution_id = :execution_id AND s.status = 'NOT_STARTED' AND s.join_type = 'AND' "
     + "".join(f"AND instr(COALESCE(s.context, ''), '\"{marker}\"') = 0 " for marker in READINESS_MARKERS)
     + f"AND {_UPSTREAM_IN.format(names=_in(WAITED_FOR))} AND NOT {_UPSTREAM_IN.format(names=_in(HALTED))}"
+)
+_MAY_PLAN = (
+    f"s.status = 'NOT_STARTED' OR (s.status = 'RUNNING' AND (instr(COALESCE(s.context, ''), '\"{CLAIM_MESSAGE}\"') > 0 "
+    "OR NOT EXISTS (SELECT 1 FROM task_executions t WHERE t.stage_id = s.id "
+    "AND t.stabilize_tenant = s.stabilize_tenant)))"
+)
+_START_READ = (
+    f"SELECT ({_JOIN_WAITS}) AS waits, ({_MAY_PLAN}) AS may_plan "
+    "FROM stage_executions s WHERE s.id = :id AND s.stabilize_tenant = :tenant"
 )
 _WORKFLOW_WAITS = (
     "SELECT 1 FROM pipeline_executions p WHERE p.id = :id AND p.stabilize_tenant = :tenant "
@@ -61,7 +70,7 @@ class SqliteDecisionMixin:
 
         def retrieve(self, execution_id: str) -> Workflow: ...
 
-        def retrieve_stage(self, stage_id: str) -> StageExecution: ...
+        def _load_stage(self, stage_id: str, with_upstreams: bool) -> StageExecution: ...
 
     def _waits(self, sql: str, key: dict[str, Any]) -> bool:
         return self._get_connection().execute(sql, {**key, "tenant": self.tenant}).fetchone() is not None
@@ -72,9 +81,11 @@ class SqliteDecisionMixin:
         return self.retrieve(execution_id)
 
     def retrieve_to_start(self, stage_id: str, execution_id: str) -> StageExecution | None:
-        if self._waits(_JOIN_WAITS, {"id": stage_id, "execution_id": execution_id}):
+        key = {"id": stage_id, "execution_id": execution_id, "tenant": self.tenant}
+        read = self._get_connection().execute(_START_READ, key).fetchone()
+        if read is not None and read["waits"]:
             return None
-        return self.retrieve_stage(stage_id)
+        return self._load_stage(stage_id, with_upstreams=read is None or bool(read["may_plan"]))
 
     def retrieve_sharing(
         self, execution_id: str, key: SharedKey, value: str, statuses: Iterable[WorkflowStatus]

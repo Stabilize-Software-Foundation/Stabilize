@@ -41,7 +41,7 @@ def prune_processed(
     tenant: str | None = None,
     all_tenants: bool = False,
 ) -> None:
-    from stabilize.cli.commands import resolve_cli_tenant, schema_mode, tenants_in
+    from stabilize.cli.commands import one_at_a_time, resolve_cli_tenant, schema_mode, tenants_in
 
     url = _require(db_url)
     watched = resolve_cli_tenant(schema_mode(url), tenant, all_tenants)
@@ -50,7 +50,7 @@ def prune_processed(
         print("No tenant has rows; nothing to do")
         return
     queue_url = engine_url(queue_db_url) if queue_db_url else None
-    for one in targets:
+    for one in one_at_a_time(targets):
         _prune_processed_for(url, one, older_than_hours, batch_size, max_rows, queue_tables, queue_url)
 
 
@@ -109,7 +109,7 @@ def purge_workflows(
     tenant: str | None = None,
     all_tenants: bool = False,
 ) -> None:
-    from stabilize.cli.commands import resolve_cli_tenant, schema_mode, tenants_in
+    from stabilize.cli.commands import one_at_a_time, resolve_cli_tenant, schema_mode, tenants_in
 
     url = _require(db_url)
     watched = resolve_cli_tenant(schema_mode(url), tenant, all_tenants)
@@ -117,7 +117,7 @@ def purge_workflows(
     if not targets:
         print("No tenant has rows; nothing to do")
         return
-    for one in targets:
+    for one in one_at_a_time(targets):
         _purge_workflows_for(url, one, completed_before_days, application, queue_table, batch_size, dry_run)
 
 
@@ -168,7 +168,7 @@ def purge_events(
     tenant: str | None = None,
     all_tenants: bool = False,
 ) -> None:
-    from stabilize.cli.commands import resolve_cli_tenant, schema_mode, tenants_in
+    from stabilize.cli.commands import one_at_a_time, resolve_cli_tenant, schema_mode, tenants_in
 
     if before_sequence is None and older_than_days is None:
         raise SystemExit("purge-events needs --before-sequence or --older-than-days")
@@ -183,7 +183,7 @@ def purge_events(
         from datetime import UTC, datetime, timedelta
 
         before = datetime.now(UTC) - timedelta(days=older_than_days)
-    for one in targets:
+    for one in one_at_a_time(targets):
         _purge_events_for(url, one, before_sequence, before, ignore_subscriptions, dry_run, batch_size)
 
 

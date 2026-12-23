@@ -255,6 +255,14 @@ class ConnectionManager(metaclass=SingletonMeta):
                     "its own process (one tenant per SQLite file per process)"
                 )
 
+    def release_sqlite_tenants(self) -> None:
+        """Close this thread's SQLite connections and let each file be used for another tenant."""
+        with self._sqlite_lock:
+            files = list(self._sqlite_tenants)
+            self._sqlite_tenants.clear()
+        for db_path in files:
+            self.close_sqlite_connection(db_path)
+
     def sqlite_tenant(self, connection_string: str) -> str | None:
         return self._sqlite_tenants.get(self._parse_sqlite_path(connection_string))
 

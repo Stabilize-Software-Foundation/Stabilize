@@ -117,7 +117,7 @@ class SubscriptionManager:
             handler: Function to call with each event.
             event_types: Only receive these event types (None = all).
             entity_filter: Filter by entity properties.
-            webhook_url: Optional webhook URL to call.
+            webhook_url: Stored with the subscription for your own use. The engine calls no URL.
             start_from: "latest" (current position), "beginning" (sequence 0),
                        or a sequence number string.
             max_errors: Disable the subscription after this many failures in a

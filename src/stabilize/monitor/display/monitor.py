@@ -7,6 +7,7 @@ import curses
 import queue
 from typing import TYPE_CHECKING, Any
 
+from stabilize.monitor.display.constants import POLL_MS
 from stabilize.monitor.display.fetcher import DataFetcherThread
 from stabilize.monitor.display.interaction import (
     handle_workflow_action,
@@ -58,7 +59,7 @@ class MonitorDisplay:
     def run(self) -> None:
         """Main display loop with auto-refresh."""
         curses.curs_set(0)
-        self.stdscr.timeout(100)
+        self.stdscr.timeout(POLL_MS)
 
         self.fetcher_thread = DataFetcherThread(
             self.data_fetcher,

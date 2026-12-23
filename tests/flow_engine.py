@@ -55,7 +55,9 @@ class Mark(Task):
 
 
 class Engine:
-    def __init__(self, store: Any, queue: Any, registered: dict[str, Any], **cfg: Any) -> None:
+    def __init__(
+        self, store: Any, queue: Any, registered: dict[str, Any], circuit_factory: Any = None, **cfg: Any
+    ) -> None:
         self.store = store
         self.queue = queue
         self.mark = Mark()
@@ -65,7 +67,13 @@ class Engine:
             registry.register(name, impl)
         cfg.setdefault("handler_retry_delay_seconds", 0.05)
         cfg.setdefault("max_stage_wait_retries", 15)
-        self.processor = QueueProcessor(queue, store=store, task_registry=registry, handler_config=HandlerConfig(**cfg))
+        self.processor = QueueProcessor(
+            queue,
+            store=store,
+            task_registry=registry,
+            handler_config=HandlerConfig(**cfg),
+            circuit_factory=circuit_factory,
+        )
         self.processor.config.retry_delay = timedelta(milliseconds=50)
         self.errors: list[str] = []
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from stabilize.models.stage.stage import CLAIM_MESSAGE
 from stabilize.persistence.columns import select_list
 from stabilize.persistence.postgres.converters import row_to_stage
 from stabilize.persistence.postgres.loads import (
@@ -49,10 +50,16 @@ _JOIN_WAITS = (
     "AND NOT (COALESCE(s.context, '{}'::jsonb) ?| %(markers)s) "
     f"AND {_UPSTREAM_IN.format(name='waited_for')} AND NOT {_UPSTREAM_IN.format(name='halted')})"
 )
+_MAY_PLAN = (
+    "EXISTS (SELECT 1 FROM stage_executions s WHERE s.id = %(id)s AND s.stabilize_tenant = %(tenant)s "
+    "AND (s.status = 'NOT_STARTED' OR (s.status = 'RUNNING' AND (COALESCE(s.context, '{}'::jsonb) ? %(claim)s "
+    "OR NOT EXISTS (SELECT 1 FROM task_executions t WHERE t.stage_id = s.id "
+    "AND t.stabilize_tenant = s.stabilize_tenant)))))"
+)
 _STAGE_STATEMENTS = (
     f"SELECT {_STAGE}, {_JOIN_WAITS} AS waits {ONE_STAGE}",
     STAGE_OWNER_SQL,
-    related_sql(f"NOT {_JOIN_WAITS}"),
+    related_sql(f"{_MAY_PLAN} AND NOT {_JOIN_WAITS}"),
     STAGE_TASKS_SQL,
 )
 
@@ -79,6 +86,7 @@ def load_stage_to_start(conn: Any, stage_id: str, execution_id: str, tenant: str
         "tenant": tenant,
         "execution_id": execution_id,
         "markers": list(READINESS_MARKERS),
+        "claim": CLAIM_MESSAGE,
         "waited_for": list(WAITED_FOR),
         "halted": list(HALTED),
     }

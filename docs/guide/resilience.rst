@@ -213,6 +213,11 @@ its environment and does not look at the DSN its store was given. The state live
 ``rc_circuit_breakers``, which ``resilient-circuit-cli pg-setup`` creates. When the table is missing
 the engine logs an error for each processor it builds and keeps the state per process.
 
+A breaker is stored from its first failure on, under the workflow id and the task type. When the
+workflow completes, the engine deletes its rows. A row can remain when a worker reports a failure
+after another worker has completed the workflow. Rows of completed workflows are no longer read, and
+you can delete them by ``updated_at`` at any time.
+
 ``MG_DATABASE_URL`` is also the variable ``mg-up`` reads, and in many projects it names the owner of
 the schema. If your workers have it in their environment and should not use it, unset it for them or
 give the processor a factory of its own:
@@ -223,6 +228,10 @@ give the processor a factory of its own:
     processor = QueueProcessor(queue, ..., circuit_factory=WorkflowCircuitFactory(config))
 
 .. note::
+
+   Up to 0.40.0 the workflow id was not part of the key, and all workflows of a process shared one
+   breaker for each task type. With ``MG_DATABASE_URL`` set, all workers and tenants shared it. Ten
+   calls with five failures in one workflow stopped the task type for everybody.
 
    Before 0.39.0 the window followed the reduced fraction. The default 5/10 was
    read as 1/2. A breaker opened at one failure in the last two calls. After

@@ -69,8 +69,12 @@ def topological_order(
     return ordered
 
 
-def _reaches(graph: dict[str, list[str]], source: str, target: str) -> bool:
-    """Whether target is downstream of source within the ancestor subgraph."""
+def _reaches(graph: dict[str, list[str]], position: dict[str, int], source: str, target: str) -> bool:
+    """Whether target is downstream of source within the ancestor subgraph.
+
+    A path runs along the topological order, so a stage that comes after the target is not on it.
+    """
+    limit = position[target]
     seen = {source}
     queue = deque([source])
     while queue:
@@ -78,10 +82,48 @@ def _reaches(graph: dict[str, list[str]], source: str, target: str) -> bool:
         for successor in graph.get(current, ()):
             if successor == target:
                 return True
+            if position[successor] > limit:
+                continue
             if successor not in seen:
                 seen.add(successor)
                 queue.append(successor)
     return False
+
+
+def _comparable(value: Any) -> Any:
+    """A hashable value that equals another one when the originals are equal.
+
+    Raises:
+        TypeError: for a value that has none
+    """
+    if isinstance(value, dict):
+        return (dict, frozenset((key, _comparable(item)) for key, item in value.items()))
+    if isinstance(value, list):
+        return (list, tuple(map(_comparable, value)))
+    hash(value)
+    return value
+
+
+class _JoinedList:
+    """A list that takes up the items of further lists which it does not hold yet."""
+
+    def __init__(self, items: list[Any]) -> None:
+        self.items = items
+        self._held: set[Any] | None = None
+
+    def join(self, more: list[Any]) -> None:
+        try:
+            held = self._held if self._held is not None else set(map(_comparable, self.items))
+            candidates = [(item, _comparable(item)) for item in more]
+        except TypeError:
+            self._held = None
+            self.items.extend(item for item in more if item not in self.items)
+            return
+        for item, known_as in candidates:
+            if known_as not in held:
+                held.add(known_as)
+                self.items.append(item)
+        self._held = held
 
 
 def merge_ancestor_outputs(
@@ -105,7 +147,9 @@ def merge_ancestor_outputs(
             if req in in_scope:
                 graph[req].append(aid)
 
+    position = {aid: index for index, aid in enumerate(ordered_ancestors)}
     merged: dict[str, Any] = {}
+    joined: dict[str, _JoinedList] = {}
     written_by: dict[str, str] = {}
 
     for aid in ordered_ancestors:
@@ -113,10 +157,9 @@ def merge_ancestor_outputs(
             previous_writer = written_by.get(key)
 
             if key in merged and isinstance(merged[key], list) and isinstance(value, list):
-                existing = merged[key]
-                for item in value:
-                    if item not in existing:
-                        existing.append(item)
+                if key not in joined or joined[key].items is not merged[key]:
+                    joined[key] = _JoinedList(merged[key])
+                joined[key].join(value)
                 written_by[key] = aid
                 continue
 
@@ -129,8 +172,8 @@ def merge_ancestor_outputs(
                 previous_writer is not None
                 and key not in LOOP_KEYS
                 and merged.get(key) != value
-                and not _reaches(graph, previous_writer, aid)
-                and not _reaches(graph, aid, previous_writer)
+                and not _reaches(graph, position, previous_writer, aid)
+                and not _reaches(graph, position, aid, previous_writer)
             ):
                 message = (
                     f"Ambiguous output merge for stage {stage_ref_id!r}: "

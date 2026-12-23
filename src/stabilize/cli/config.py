@@ -171,13 +171,17 @@ def engine_url(db_url: str) -> str:
     """
     if db_url.startswith("sqlite"):
         return db_url
-    config = apply_schema_override(parse_db_url(db_url))
+    return configured_url(apply_schema_override(parse_db_url(db_url)))
+
+
+def configured_url(config: dict[str, Any]) -> str:
+    """The URL of *config*, with its schema carried as the search path."""
     schema = config.get("schema")
-    if schema:
-        params = dict(config.get("connect_params") or {})
-        params["options"] = f"{params.get('options', '')} -c search_path={validate_schema_name(schema)}".strip()
-        config["connect_params"] = params
-    return build_db_url(config)
+    if not schema:
+        return build_db_url(config)
+    params = dict(config.get("connect_params") or {})
+    params["options"] = f"{params.get('options', '')} -c search_path={validate_schema_name(schema)}".strip()
+    return build_db_url({**config, "connect_params": params})
 
 
 def _query_parameters(query: str) -> dict[str, list[str]]:

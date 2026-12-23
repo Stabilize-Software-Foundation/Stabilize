@@ -219,15 +219,19 @@ How It Works Internally
 
 Key files:
 
-*   ``src/stabilize/handlers/start_stage.py`` - Output merging logic
-*   ``src/stabilize/handlers/run_task.py`` - Output capture
-*   ``src/stabilize/persistence/memory.py`` - ``get_merged_ancestor_outputs()``
+*   ``src/stabilize/handlers/start_stage/`` - Starts a stage with the merged outputs
+*   ``src/stabilize/handlers/run_task/`` - Output capture
+*   ``src/stabilize/dag/merge.py`` - Order and rules of the merge
 *   ``src/stabilize/context/stage_context.py`` - Dynamic ancestor lookup
 
 Key Collision Warning
 ---------------------
 
 When multiple stages output to the same top-level key, only the last one (in topological order) survives. This commonly occurs with PythonTask since all RESULT values go under the ``result`` key.
+
+Lists are the exception. When several ancestors output a list under the same key, the lists are joined
+and an item that is already in the list is not added again. A stage cannot shorten a list that an
+ancestor has put out.
 
 The order is stable: ties between siblings break on ``ref_id``, so the same
 stored state always merges the same way, on any process or host. Stability is

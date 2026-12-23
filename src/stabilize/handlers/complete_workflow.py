@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from stabilize.models.workflow import Workflow
     from stabilize.persistence.store import WorkflowStore
     from stabilize.queue import Queue
+    from stabilize.resilience.circuits import WorkflowCircuitFactory
     from stabilize.resilience.config import HandlerConfig
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,8 @@ logger = logging.getLogger(__name__)
 _LIVE_STAGE_STATUSES = frozenset(
     {WorkflowStatus.RUNNING, WorkflowStatus.SUSPENDED, WorkflowStatus.PAUSED, WorkflowStatus.BUFFERED}
 )
+
+_WITHOUT_FAILURE = frozenset({WorkflowStatus.NOT_STARTED, WorkflowStatus.SUCCEEDED, WorkflowStatus.SKIPPED})
 
 _ACTIVE_STAGE_STATUSES = frozenset(
     {WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED}
@@ -59,8 +62,10 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         retry_delay: timedelta | None = None,
         handler_config: HandlerConfig | None = None,
         event_recorder: EventRecorder | None = None,
+        circuit_factory: WorkflowCircuitFactory | None = None,
     ) -> None:
         super().__init__(queue, repository, retry_delay, handler_config, event_recorder)
+        self.circuit_factory = circuit_factory
 
     @property
     def message_type(self) -> type[CompleteWorkflow]:
@@ -162,12 +167,32 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                     status=status.name,
                 )
             logger.info("Execution %s completed with status %s", execution.id, status)
+            self._clear_circuits(execution)
 
             # Clean up memory references after workflow completes
             # This breaks circular references to help garbage collection
             execution.cleanup()
 
         self.with_execution(message, on_execution, self.repository.retrieve_to_complete)
+
+    def _clear_circuits(self, execution: Workflow) -> None:
+        """Drop the circuit breakers of a completed workflow, stored ones included.
+
+        A breaker is stored from its first failure on. The task that failed has a failure status, or a
+        jump or a restart has reset it and raised its generation.
+        """
+        if self.circuit_factory is None:
+            return
+        failed = {
+            task.implementing_class
+            for stage in execution.stages
+            for task in stage.tasks
+            if task.generation or task.status not in _WITHOUT_FAILURE
+        }
+        try:
+            self.circuit_factory.clear_workflow_circuits(execution.id, failed)
+        except Exception:
+            logger.warning("The circuit breaker state of workflow %s was not deleted", execution.id, exc_info=True)
 
     def _determine_final_status(
         self,

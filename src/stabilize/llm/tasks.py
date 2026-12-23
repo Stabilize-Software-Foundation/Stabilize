@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from stabilize.errors import is_transient
 from stabilize.llm.client import ChatMessage, LLMClient
 from stabilize.tasks.interface import Task
 from stabilize.tasks.result import TaskResult
@@ -37,6 +38,9 @@ class LLMTask(Task):
       ``"completion"``).
 
     Outputs: ``{output_key: <text>, "llm_raw": <provider response>}``.
+
+    A transient error of the client is raised, and the engine runs the task again. Any other error
+    ends the task as TERMINAL.
     """
 
     aliases: ClassVar[list[str]] = ["llm", "chat"]
@@ -80,6 +84,8 @@ class LLMTask(Task):
                 temperature=stage.context.get("temperature"),
             )
         except Exception as e:
+            if is_transient(e):
+                raise
             return TaskResult.terminal(error=f"LLM call failed: {e}")
 
         output_key = stage.context.get("output_key", "completion")
@@ -104,6 +110,9 @@ class AgentLoopTask(LLMTask):
 
     Outputs: ``{output_key: <final text>, "tool_invocations": [...],
     "iterations": <n>}``.
+
+    A transient error of the client is raised while no tool has been called. After a tool call it ends
+    the task as TERMINAL, because another run would call the tools again.
     """
 
     aliases: ClassVar[list[str]] = ["agent", "react_agent", "agent_loop"]
@@ -165,6 +174,8 @@ class AgentLoopTask(LLMTask):
                     invocations.append({"tool": name, "result": result_text})
                     messages.append(ChatMessage(role="tool", content=result_text, tool_call_id=call_id, name=name))
         except Exception as e:
+            if is_transient(e) and not invocations:
+                raise
             return TaskResult.terminal(error=f"Agent loop failed: {e}")
 
         # Hit the iteration cap without a final answer.

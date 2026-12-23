@@ -57,6 +57,8 @@ class DecisionDefaults:
     def retrieve_to_start(self, stage_id: str, execution_id: str) -> StageExecution | None:
         """The stage with its upstream stages, or None while an AND join waits for an active upstream.
 
+        A stage whose start was already planned may come without its upstream stages.
+
         Raises:
             ValueError: If stage not found
         """

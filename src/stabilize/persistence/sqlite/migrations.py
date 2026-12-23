@@ -33,7 +33,7 @@ _VERSION_TABLE = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    applied_at TEXT NOT NULL DEFAULT (datetime('now', 'utc'))
+    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
 )
 """
 
@@ -93,7 +93,7 @@ MIGRATIONS: tuple[Migration, ...] = (
                 execution_id TEXT NOT NULL,
                 claim_key TEXT NOT NULL,
                 stage_id TEXT NOT NULL,
-                claimed_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+                claimed_at TEXT NOT NULL DEFAULT (datetime('now')),
                 PRIMARY KEY (execution_id, claim_key)
             )
             """,
@@ -113,8 +113,8 @@ MIGRATIONS: tuple[Migration, ...] = (
                 attempts INTEGER,
                 error TEXT,
                 last_error_at TEXT,
-                created_at TEXT DEFAULT (datetime('now', 'utc')),
-                moved_at TEXT DEFAULT (datetime('now', 'utc'))
+                created_at TEXT DEFAULT (datetime('now')),
+                moved_at TEXT DEFAULT (datetime('now'))
             )
             """,
             "CREATE INDEX IF NOT EXISTS idx_queue_messages_dlq_type ON queue_messages_dlq(message_type)",

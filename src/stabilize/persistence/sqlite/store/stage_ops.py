@@ -122,6 +122,9 @@ class SqliteStageOpsMixin:
 
     def retrieve_stage(self, stage_id: str) -> StageExecution:
         """Retrieve a single stage by ID."""
+        return self._load_stage(stage_id, with_upstreams=True)
+
+    def _load_stage(self, stage_id: str, with_upstreams: bool) -> StageExecution:
         conn = self._get_connection()
 
         # Get stage
@@ -149,7 +152,7 @@ class SqliteStageOpsMixin:
             # Load current stage AND its upstream stages so upstream_stages() works
             # This is critical for tasks that need to access upstream stage outputs
             all_stages = [stage]
-            upstream_stages = self.get_upstream_stages(execution.id, stage.ref_id)
+            upstream_stages = self.get_upstream_stages(execution.id, stage.ref_id) if with_upstreams else []
             for us in upstream_stages:
                 # Upstream stages should also hold strong ref to this partial execution context
                 us.set_execution_strong(execution)

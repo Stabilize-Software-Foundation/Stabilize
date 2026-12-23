@@ -401,7 +401,7 @@ class AtomicTransaction(SqliteTransactionOps, SqliteSlotTransactionMixin, StoreT
                 cursor = self._conn.execute(
                     """
                     UPDATE stage_claims
-                    SET stage_id = :stage_id, claimed_at = datetime('now', 'utc')
+                    SET stage_id = :stage_id, claimed_at = datetime('now')
                     WHERE execution_id = :execution_id
                       AND claim_key = :claim_key
                       AND stage_id = :owner_id AND stabilize_tenant = :tenant

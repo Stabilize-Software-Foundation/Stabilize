@@ -69,6 +69,9 @@ Executes Python code. Can run inline scripts or module functions.
     TaskExecution.create("python", "python")
     # Context: {"script": "RESULT = {'value': 42}"}
 
+The script runs in a process group of its own. When ``timeout`` passes, the engine kills the group, which
+includes the processes the script has started. The script may begin with ``from __future__`` imports.
+
 ``max_output_size`` (10 MB by default) limits how much of the output ``ShellTask``, ``PythonTask`` and
 ``DockerTask`` store. The worker reads the whole output into memory first. For a program that prints
 more than the worker can hold, redirect its output to a file. ``RESULT`` is read before the output is
