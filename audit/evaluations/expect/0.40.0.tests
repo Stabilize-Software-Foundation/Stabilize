@@ -210,7 +210,7 @@ tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_lea
 tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-SKIPPED]|{'from_quick': 1}
 tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[sqlite-on_start]|SUCCEEDED behind-one=SUCCEEDED behind-two=SUCCEEDED one=SKIPPED slow=SUCCEEDED two=SUCCEEDED
 tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[sqlite-on_complete]|SUCCEEDED behind-one=SUCCEEDED behind-two=SUCCEEDED one=SKIPPED slow=SUCCEEDED two=SUCCEEDED
-tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_complete-fails]|TERMINAL entry=SUCCEEDED one=TERMINAL two=SKIPPED
-tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_start-is-skipped]|SUCCEEDED entry=SUCCEEDED one=SKIPPED two=SKIPPED
+tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_complete-fails]|TERMINAL entry=SUCCEEDED one=TERMINAL slow=SUCCEEDED two=SKIPPED
+tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_start-is-skipped]|SUCCEEDED entry=SUCCEEDED one=SKIPPED slow=SUCCEEDED two=SKIPPED
 tests/test_stopped_branches.py::test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends[sqlite-runs-True]|CANCELED a=STOPPED c=RUNNING d=CANCELED
 tests/test_stopped_branches.py::test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends[sqlite-waits-for-a-slot-True]|CANCELED a=STOPPED c=CANCELED d=CANCELED

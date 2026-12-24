@@ -76,7 +76,11 @@ def test_two_stages_of_one_mutex_never_run_together(repository: WorkflowStore, q
 def test_a_stage_that_was_waiting_is_not_started_after_its_workflow_ended(
     repository: WorkflowStore, queue: Queue
 ) -> None:
-    wf = start(repository, queue, [_locked("a", "boom"), _locked("b", "mark")])
+    a = stage("a", ["hold", "boom"], {"hold_polls": 5})
+    a.mutex_key = "ledger"
+    b = _locked("b", "mark")
+    b.requisite_stage_ref_ids = {"first"}
+    wf = start(repository, queue, [a, stage("first", ["mark"]), b])
     processor = _processor(repository, queue, 2.0)
     ended = drive(processor, repository, wf.id, timeout=10.0, idle=1.0)
     assert ended.status == WorkflowStatus.TERMINAL, ended.status.name
@@ -88,7 +92,7 @@ def test_a_stage_that_was_waiting_is_not_started_after_its_workflow_ended(
         f"a waiting stage was started after its workflow ended TERMINAL; it is now {waited.status.name}"
     )
     assert waited.status == WorkflowStatus.NOT_STARTED
-    assert [ref for execution_id, ref in RAN if execution_id == wf.id] == []
+    assert [ref for execution_id, ref in RAN if execution_id == wf.id] == ["first"]
 
 
 def test_a_stage_that_waited_runs_while_its_workflow_is_still_running(repository: WorkflowStore, queue: Queue) -> None:

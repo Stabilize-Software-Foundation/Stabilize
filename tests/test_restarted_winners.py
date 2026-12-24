@@ -109,10 +109,13 @@ def test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open(
 ) -> None:
     result, ends = SECOND_RUN[second]
     entry = Changes(TaskResult.success(outputs={"go": True}), TaskResult.success(outputs={"go": False}))
-    engine = Engine(file_repository, file_queue, {"entry": entry, "changes": Changes(TaskResult.success(), result)})
+    after_one = Until(file_repository, lambda statuses: statuses["one"].is_complete, TaskResult.success())
+    changes = Changes(TaskResult.success(), result)
+    engine = Engine(file_repository, file_queue, {"entry": entry, "changes": changes, "after-one": after_one})
     enabled = {"stageEnabled": {"type": "expression", "expression": "entry.go"}} if second == "is-skipped" else {}
     one = _member("one", "changes", claim, {"entry"}, **enabled)
-    wf = engine.run([stage("entry", "entry"), one, _member("two", "mark", claim, {"entry"})], timeout=8)
+    slow = stage("slow", "after-one", {"entry"})
+    wf = engine.run([stage("entry", "entry"), one, slow, _member("two", "mark", claim, {"slow"})], timeout=8)
     assert [by_ref(wf, ref).status for ref in ("one", "two")] == [S.SUCCEEDED, S.SKIPPED], show(wf, engine)
     if enabled:
         _restart(engine, wf, "entry")
