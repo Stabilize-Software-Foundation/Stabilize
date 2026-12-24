@@ -27,7 +27,7 @@ from stabilize.errors import TransientError
 from stabilize.events import EventReplayer, SqliteEventStore, configure_event_recorder, reset_event_recorder
 from stabilize.events.txn_scope import discard_held
 from stabilize.models.stage import JoinType, SplitType
-from stabilize.queue.messages import SignalStage
+from stabilize.queue.messages import RunTask, SignalStage
 from stabilize.resilience.config import HandlerConfig
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
 from stabilize.stages.multi_instance_builder import MultiInstanceBuilder
@@ -227,6 +227,13 @@ def replayed(events: Any, workflow: Workflow) -> list[str]:
         shown[stage.ref_id] = state["stages"].get(stage.id, {}).get("status", "NOT_STARTED")
         stored[stage.ref_id] = stage.status.name
     return [f"a replay shows {name} {shown[name]}, not {is_}" for name, is_ in stored.items() if shown[name] != is_]
+
+
+def put_away(engine: QueueProcessor, queue: Any, store: Any) -> None:
+    """End the task threads of an engine, whose connections keep a deleted database on the disk, and close the rest."""
+    engine._handlers[RunTask].bulkhead_manager.shutdown(wait=True, timeout=5.0)
+    queue.close()
+    store.close()
 
 
 def processor(store: Any, queue: Any) -> QueueProcessor:

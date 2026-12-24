@@ -15,7 +15,7 @@ from stabilize.events import EventType
 from stabilize.handlers import RestartStageHandler
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import RestartStage
+from stabilize.queue.messages import RestartStage, StartStage
 from stabilize.recovery import recover_on_startup
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
 from stabilize.stages.multi_instance_builder import MultiInstanceBuilder
@@ -189,3 +189,61 @@ def test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once(stack: Stack
     waits = by_ref(wf, "waits").id
     changes = [e for e in events_of(stack, wid, EventType.STATUS_CHANGED) if e.entity_id == waits]
     assert [e.data["new_status"] for e in changes] == ["RUNNING", "SUCCEEDED"]
+
+
+def _settle(engine: Engine, message: Any) -> None:
+    engine.processor._handle_message(message)
+    engine.processor._settle_or_ack(message)
+
+
+def _start_of(engine: Engine, stage_id: str) -> Any:
+    """Settle messages until the queue delivers a start message of the stage, and return that one unsettled."""
+    for _ in range(600):
+        message = engine.queue.poll_one()
+        if isinstance(message, StartStage) and message.stage_id == stage_id:
+            return message
+        if message is None:
+            time.sleep(0.005)
+        else:
+            _settle(engine, message)
+    raise AssertionError("no start message was delivered")
+
+
+def test_a_start_message_delivered_twice_does_not_strand_a_stage_that_waits_for_a_slot(
+    file_repository: Any, file_queue: Any
+) -> None:
+    holds = Holds()
+    engine = Engine(file_repository, file_queue, {"holds": holds})
+    stages = [stage("holder", "holds", context=SLOT), stage("before", "mark")]
+    wid = engine.start([*stages, stage("waits", "mark", {"before"}, context=SLOT)])
+    waits = by_ref(file_repository.retrieve(wid), "waits").id
+    lease, file_queue.lock_duration = file_queue.lock_duration, timedelta(milliseconds=200)
+    first = _start_of(engine, waits)
+    time.sleep(0.3)
+    file_queue.lock_duration = lease
+    again = _start_of(engine, waits)
+    assert (again.message_id, again.attempts) == (first.message_id, 2)
+    _settle(engine, first)
+    _settle(engine, _start_of(engine, waits))
+    holds.let_go = True
+    _handle_until(engine, wid, lambda wf: by_ref(wf, "holder").status.is_complete)
+    _settle(engine, again)
+    wf = engine.drive(wid, timeout=8)
+    assert wf.status == S.SUCCEEDED, show(wf, engine)
+
+
+def test_a_processed_start_message_is_not_counted_as_one_that_is_still_to_come(
+    file_repository: Any, file_queue: Any
+) -> None:
+    waits = stage("waits", "mark", context=SLOT)
+    wf = Workflow.create(application="repro", name="repro", stages=[waits])
+    file_repository.store(wf)
+    file_queue.push(StartStage(execution_type=wf.type.value, execution_id=wf.id, stage_id=waits.id))
+    message = file_queue.poll_one()
+    file_queue.reschedule(message, timedelta(seconds=60))
+    with file_repository.transaction(file_queue) as txn:
+        assert txn.has_queued_stage_start(waits.id)
+    file_repository.mark_message_processed(message.message_id, "StartStage", wf.id)
+    with file_repository.transaction(file_queue) as txn:
+        queued, expedited = txn.has_queued_stage_start(waits.id), txn.expedite_stage_start(waits.id)
+    assert (queued, expedited) == (False, False)

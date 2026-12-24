@@ -58,6 +58,7 @@ from _random_engine import (  # noqa: E402
     begin,
     mortal,
     processor,
+    put_away,
     recorded,
     register,
     replayed,
@@ -230,8 +231,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
                 worked = engine.process_one()
             except Died:
                 HAPPENED["restarts"] += 1
-                queue.close()
-                store.close()
+                put_away(engine, queue, store)
                 store, queue, engine, events = opened(False)
                 recover_on_startup(store, queue)
                 mortal(store, rng, chance)
@@ -242,7 +242,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
                 ERRORS.append(f"{type(error).__name__}: {error}")
                 idle = 0
                 continue
-            idle = 0 if worked else idle + 1
+            idle = 0 if worked or (queue.next_ready_in() or 0.0) > 0.0 else idle + 1
             if worked:
                 continue
             if store.retrieve(flow).status.is_complete:
@@ -260,8 +260,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
         left = queue.size()
         if left:
             wrong.append(f"{left} messages left in the queue")
-        queue.close()
-        store.close()
+        put_away(engine, queue, store)
         return wrong, trace
 
 
@@ -409,7 +408,8 @@ def main() -> int:
                     pool.terminate()
                     break
     if "threads" in modes and os.environ.get("STABILIZE_PROBE_DSN"):
-        results += [("threads", 0, [], collections.Counter(), []), *together(seeds["threads"])]
+        recorded_all = collections.Counter({"with events": len(seeds["threads"])})
+        results += [("threads", 0, [], recorded_all, []), *together(seeds["threads"])]
     for mode in modes:
         ran = [r for r in results if r[0] == mode]
         wrong = [r for r in ran if r[2]]

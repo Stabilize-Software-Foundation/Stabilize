@@ -211,11 +211,11 @@ class StoreTransaction(ABC):
         return []
 
     def expedite_stage_start(self, stage_id: str) -> bool:
-        """Make a delayed, unclaimed StartStage of *stage_id* deliverable now; False when there is none."""
+        """Make a delayed, unclaimed, unprocessed StartStage of *stage_id* deliverable now; False when there is none."""
         return False
 
     def has_queued_stage_start(self, stage_id: str, *, except_message_id: str | None = None) -> bool:
-        """Whether a deliverable StartStage of *stage_id* is queued, apart from the delivery *except_message_id*."""
+        """Whether an unprocessed StartStage of *stage_id* is queued, apart from the delivery *except_message_id*."""
         return False
 
     def push_outside_delivery(self, message: Message) -> None:

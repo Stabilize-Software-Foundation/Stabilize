@@ -54,6 +54,15 @@ tests/test_event_delivery_and_replay.py::test_replay_leaves_the_snapshot_as_it_w
 tests/test_event_delivery_and_replay.py::test_the_queue_of_an_async_subscriber_is_released_once_empty|50 queues kept for removed subscribers
 tests/test_event_delivery_and_replay.py::test_time_travel_accepts_any_utc_offset|AssertionError: -5
 tests/test_event_delivery_and_replay.py::test_time_travel_reads_every_event|AssertionError: assert 'RUNNING' == 'SUCCEEDED'
+tests/test_events_match_state.py::test_a_pause_names_its_own_workflow[sqlite]|, 'ops') == ('
+tests/test_events_match_state.py::test_a_replay_shows_a_stage_that_waits_for_its_next_run_as_not_started[sqlite-armed again]|{'merge': 'SUCCEEDED'} != {'merge': 'NOT_STARTED'}
+tests/test_events_match_state.py::test_a_replay_shows_a_stage_that_waits_for_its_next_run_as_not_started[sqlite-restarted]|{'a': 'SUCCEEDED'} != {'a': 'NOT_STARTED'}
+tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-refused jump]|{'source': 'RUNNING'} != {'source': 'TERMINAL'}
+tests/test_events_match_state.py::test_a_save_that_waited_for_a_lock_keeps_its_events[sqlite]|assert [] == [['asked'], ['answer']]
+tests/test_events_match_state.py::test_an_event_names_the_workflow_and_the_person_of_its_own_message[sqlite]|== {'SignalStageHandler'}
+tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-passed by a jump]|0 events stage.skipped for passed
+tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-refused jump]|0 events stage.failed for source
+tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-source of a jump]|0 events stage.completed for source
 tests/test_failed_choices.py::test_a_canceled_workflow_with_an_undecided_choice_ends_canceled[sqlite]|TERMINAL after=NOT_STARTED one=SKIPPED two=TERMINAL
 tests/test_failed_choices.py::test_a_choice_nobody_won_is_decided_again_after_a_jump[sqlite]|SUCCEEDED after=SKIPPED entry=SUCCEEDED one=SKIPPED two=SKIPPED
 tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[sqlite]|SUCCEEDED after=SKIPPED entry=SUCCEEDED one=SKIPPED two=SKIPPED
@@ -152,7 +161,9 @@ tests/test_shell_placeholders.py::test_text_that_is_not_a_placeholder_is_left_al
 tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-fails]|live=NOT_STARTED
 tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-runs]|live=NOT_STARTED
 tests/test_slot_and_mutex_release.py::test_a_merge_that_waits_for_its_next_firing_holds_no_mutex[sqlite-merge]|RUNNING a=SUCCEEDED b=NOT_STARTED merge=NOT_STARTED
-tests/test_slot_and_mutex_release.py::test_recovery_ends_a_workflow_whose_waiting_instance_can_never_start[sqlite]|RUNNING plan=CANCELED
+tests/test_slot_and_mutex_release.py::test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once[postgres]|, 'SUCCEEDED'] == ['RUNNING', 'SUCCEEDED']
+tests/test_slot_and_mutex_release.py::test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once[sqlite]|RUNNING before=SUCCEEDED holder=NOT_STARTED waits=NOT_STARTED
+tests/test_slot_and_mutex_release.py::test_recovery_ends_a_workflow_whose_waiting_instance_can_never_start[sqlite]|plan=CANCELED plan_instance_0=NOT_STARTED plan_mi_join=NOT_STARTED
 tests/test_sqlite_maintenance.py::test_a_file_of_an_older_release_is_told_how_to_upgrade|Regex pattern did not match
 tests/test_sqlite_maintenance.py::test_events_are_purged_after_the_workflows_of_their_tenant_are_gone[postgres]|No tenant has rows; nothing to do
 tests/test_sqlite_maintenance.py::test_maintenance_covers_every_tenant_of_a_sqlite_file[command0]|TenantError

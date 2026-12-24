@@ -6,11 +6,16 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.concurrency import KEY, OCCUPYING_NAMES, WAITING
 from stabilize.persistence.store.slot_wake import OutsideDeliveryPushMixin
+from stabilize.queue.message_ids import owner_prefix
 
 if TYPE_CHECKING:
     from stabilize.queue import Queue
 
 START_STAGE = "StartStage"
+_UNPROCESSED = (
+    "NOT EXISTS (SELECT 1 FROM processed_messages AS p "
+    "WHERE p.message_id = %(key_prefix)s::text || q.id::text AND p.stabilize_tenant = %(tenant)s)"
+)
 
 
 class PostgresSlotTransactionMixin(OutsideDeliveryPushMixin):
@@ -73,11 +78,16 @@ class PostgresSlotTransactionMixin(OutsideDeliveryPushMixin):
     def expedite_stage_start(self, stage_id: str) -> bool:
         with self._conn.cursor() as cur:
             cur.execute(
-                f"UPDATE {self._queue_table()} SET deliver_at = NOW() "
+                f"UPDATE {self._queue_table()} AS q SET deliver_at = NOW() "
                 "WHERE payload ->> 'stage_id' = %(stage_id)s AND message_type = %(type)s "
                 "AND stabilize_tenant = %(tenant)s AND deliver_at > NOW() "
-                "AND (locked_until IS NULL OR locked_until < NOW())",
-                {"stage_id": stage_id, "type": START_STAGE, "tenant": self._tenant},
+                f"AND (locked_until IS NULL OR locked_until < NOW()) AND {_UNPROCESSED}",
+                {
+                    "stage_id": stage_id,
+                    "type": START_STAGE,
+                    "tenant": self._tenant,
+                    "key_prefix": owner_prefix(self._queue_table()) or "",
+                },
             )
             moved = int(cur.rowcount or 0)
         if moved:
@@ -89,16 +99,17 @@ class PostgresSlotTransactionMixin(OutsideDeliveryPushMixin):
 
         with self._conn.cursor() as cur:
             cur.execute(
-                f"SELECT 1 AS queued FROM {self._queue_table()} "
+                f"SELECT 1 AS queued FROM {self._queue_table()} AS q "
                 "WHERE payload ->> 'stage_id' = %(stage_id)s AND message_type = %(type)s "
                 "AND stabilize_tenant = %(tenant)s AND attempts < %(max_attempts)s "
-                "AND (%(keep)s::bigint IS NULL OR id <> %(keep)s::bigint) LIMIT 1",
+                f"AND (%(keep)s::bigint IS NULL OR id <> %(keep)s::bigint) AND {_UNPROCESSED} LIMIT 1",
                 {
                     "stage_id": stage_id,
                     "type": START_STAGE,
                     "tenant": self._tenant,
                     "max_attempts": int(getattr(self._queue, "max_attempts", 10)),
                     "keep": _queue_row_id(except_message_id),
+                    "key_prefix": owner_prefix(self._queue_table()) or "",
                 },
             )
             return cur.fetchone() is not None

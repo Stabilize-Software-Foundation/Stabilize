@@ -13,7 +13,7 @@ import pytest
 from stabilize import Orchestrator, StageExecution, Task, TaskResult, Workflow
 from stabilize.events import EventReplayer, EventType
 from stabilize.hitl import ApprovalTask, approve
-from stabilize.models.stage import JoinType, SyntheticStageOwner
+from stabilize.models.stage import JoinType, SplitType, SyntheticStageOwner
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.queue.messages import ContinueParentStage, RestartStage
 from tests.event_stack import Stack, events_of, open_stack
@@ -54,8 +54,9 @@ def _handled_until(engine: Engine, wid: str, met: Callable[[Workflow], bool]) ->
 
 
 def _unreachable_threshold(stack: Stack) -> Workflow:
-    join = stage("join", "mark", {"a", "b"}, join_type=JoinType.N_OF_M, join_threshold=3)
-    return _engine(stack).run([stage("a", "mark"), stage("b", "mark"), join])
+    root = stage("root", "mark", split_type=SplitType.OR, split_conditions={"a": "True", "b": "False"})
+    join = stage("join", "mark", {"a", "b"}, join_type=JoinType.N_OF_M, join_threshold=2)
+    return _engine(stack).run([root, stage("a", "mark", {"root"}), stage("b", "mark", {"root"}), join])
 
 
 def _refused_jump(stack: Stack) -> Workflow:
@@ -111,10 +112,10 @@ def _choice_whose_last_member_is_skipped(stack: Stack) -> Workflow:
     return _engine(stack).run([_choice("one", "fails"), slow, skipped])
 
 
-def _children_that_never_end(stack: Stack) -> Workflow:
+def _child_that_never_starts(stack: Stack) -> Workflow:
     parent = stage("parent", "mark")
     child = stage("child", "mark", parent_stage_id=parent.id, synthetic_stage_owner=SyntheticStageOwner.STAGE_AFTER)
-    parent.status, parent.tasks[0].status, child.status = S.RUNNING, S.SUCCEEDED, S.REDIRECT
+    parent.status, parent.tasks[0].status = S.RUNNING, S.SUCCEEDED
     wf = Workflow.create(application="repro", name="repro", stages=[parent, child])
     wf.status = S.RUNNING
     stack.store.store(wf)
@@ -129,7 +130,7 @@ def _children_that_never_end(stack: Stack) -> Workflow:
 
 Flow = Callable[[Stack], Workflow]
 ENDS: dict[str, tuple[Flow, str, S, EventType, str | None]] = {
-    "threshold": (_unreachable_threshold, "join", S.TERMINAL, EventType.STAGE_FAILED, "need 3"),
+    "threshold": (_unreachable_threshold, "join", S.TERMINAL, EventType.STAGE_FAILED, "need 2"),
     "refused jump": (_refused_jump, "source", S.TERMINAL, EventType.STAGE_FAILED, "Max jump count exceeded: 0/0"),
     "source of a jump": (_forward_jump, "source", S.SUCCEEDED, EventType.STAGE_COMPLETED, None),
     "passed by a jump": (_forward_jump, "passed", S.SKIPPED, EventType.STAGE_SKIPPED, None),
@@ -142,7 +143,7 @@ ENDS: dict[str, tuple[Flow, str, S, EventType, str | None]] = {
         EventType.STAGE_FAILED,
         "meant to fail",
     ),
-    "children": (_children_that_never_end, "parent", S.TERMINAL, EventType.STAGE_FAILED, "Exceeded max retries"),
+    "children": (_child_that_never_starts, "parent", S.TERMINAL, EventType.STAGE_FAILED, "Exceeded max retries"),
 }
 RESETS: dict[str, tuple[Flow, str]] = {"restarted": (_restart, "a"), "armed again": (_armed_merge, "merge")}
 
