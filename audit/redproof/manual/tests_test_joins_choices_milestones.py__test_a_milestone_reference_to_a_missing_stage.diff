@@ -2,7 +2,7 @@ test-id: tests/test_joins_choices_milestones.py::test_a_milestone_reference_to_a
 test-id: tests/test_joins_choices_milestones.py::test_a_milestone_reference_to_a_missing_stage[postgres-missing]
 --- a/src/stabilize/dag/milestone.py
 +++ b/src/stabilize/dag/milestone.py
-@@ -46,7 +46,7 @@
+@@ -49,7 +49,7 @@
      required = required_status(stage)
      milestone = next((s for s in stages if s.ref_id == stage.milestone_ref_id), None)
      if milestone is None:
@@ -10,4 +10,4 @@ test-id: tests/test_joins_choices_milestones.py::test_a_milestone_reference_to_a
 +        return Gate.OPEN, None
      if milestone.status == required:
          return Gate.OPEN, milestone
-     if milestone.status.is_complete or required == WorkflowStatus.NOT_STARTED:
+     if stage.parent_stage_id is None and is_failing(stages):

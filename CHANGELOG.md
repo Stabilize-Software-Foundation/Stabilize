@@ -4,7 +4,7 @@
 
 An audit of the flow control, jump, loop, task, event and command line code found faults that the test
 suite did not cover. They were reproduced on the published 0.40.0 unless the entry says otherwise, and
-are fixed here (#149 to #155). No schema change is needed and no message type is added. The upgrade
+are fixed here (#147, #149 to #158). No schema change is needed and no message type is added. The upgrade
 notes below list the behaviours that change.
 
 ### Fixed: circuit breakers (#155)
@@ -29,7 +29,9 @@ notes below list the behaviours that change.
 
 - **Milestones.** A stage gated by `milestone_ref_id` started at once in 0.40.0. It now stays
   NOT_STARTED until the milestone stage reaches `milestone_status`, and it is evaluated whenever that
-  stage starts or completes. When the status can no longer be reached, the gated stage is skipped.
+  stage starts or completes. When the status can no longer be reached, the gated stage is skipped. In a
+  workflow that is about to fail it is left as it is, and it can still start after the failed stage has been
+  restarted (#158).
   `Workflow.create` refuses a milestone that can only start after the stage it gates.
 
 - **Joins.** A multi-merge stage fired one time too many when a split had left out one of its
@@ -60,6 +62,10 @@ notes below list the behaviours that change.
   or paused started only after the stage had completed. A stage that waited for the instance then waited
   for good. The instance now starts at once.
 
+- **A canceled workflow with a stopped branch.** A workflow with a stopped stage that has
+  `completeOtherBranchesThenFail` ends as TERMINAL, also when it is canceled. It ended as CANCELED when the
+  cancellation of a stage came before that of the running stage it waits for (#158).
+
 - **Stages that wait for a slot.** A stage in line for a `concurrency_key` slot, or for a slot of its
   `max_concurrency` group, may no longer be able to start because a stage it requires was canceled or was
   restarted. It kept its place, and each free slot was offered to it. The stages behind it then started only
@@ -71,6 +77,11 @@ notes below list the behaviours that change.
   open again for the other members. In 0.40.0 none of them could start. When a workflow was canceled
   before an `on_complete` group had a winner, the cancellation could count as the last failure of the
   group, and the workflow ended as TERMINAL. It now ends as CANCELED.
+
+- **A restarted winner keeps its win.** When the member that had won a deferred choice was restarted, 0.40.0
+  took its win away. A sibling that was still running, or that started in that moment, could then win as
+  well, and the stages behind both members ran. The win now stays with the restarted member. If it fails, is
+  skipped or is canceled in that run, the choice is open again (#158).
 
 - **A deferred choice that nobody won.** When a member of an `on_complete` group had failed and the last
   other member was then skipped, canceled, passed by a jump or unable to start, the failure was lost. The
@@ -131,6 +142,8 @@ notes below list the behaviours that change.
 - **Outputs of a stage that runs again.** While a stage ran again after a jump or a restart, a stage further
   behind it could start and found none of its outputs. It now gets those of the last complete run. The same
   applies to a stage that a worker had claimed before the jump and that starts after the worker has died.
+  When the later run of a restarted stage or of a multi-merge stage was canceled, stopped or skipped, the outputs
+  of the finished run were lost for good. They now stay available (#158).
 
 - **A deferred choice that nobody won.** In an `on_complete` group whose members had all failed, a member that
   was restarted, or run again by a jump, was skipped whatever its new result was. The stages behind the group
@@ -197,8 +210,11 @@ notes below list the behaviours that change.
 
 - **`ProcessIsolatedTaskExecutor`.** A worker that died without a result was noticed only at the task
   timeout, and one that died while it sent its result kept the task waiting without a limit. Both are
-  now reported within 2 seconds. A result or an exception that cannot be sent between processes is
-  reported with its type and text.
+  now reported within 2 seconds. A worker that froze while it sent its result also kept the task waiting
+  without a limit. The task timeout now covers this case, and the worker process is killed (#157). A
+  worker that did not exit after it had sent its result and ignored SIGTERM kept running. It is now
+  killed after 15 seconds. A result or an exception that cannot be sent between processes is reported
+  with its type and text.
 
 - **Conflicts on a stage row.** `TransactionHelper` wrote the same stale object again for 3 to 31
   seconds. It now raises `ConcurrencyError` at once, and the caller reads the row again. The critical
@@ -303,6 +319,13 @@ notes below list the behaviours that change.
 - **Joining outputs.** 0.40.0 compared each item of a list with all items before it when it joined the lists
   of two upstreams, and searched the graph once for each pair of ancestors. Both costs now grow in line with
   the number of items and stages.
+
+- **The workflow row is locked for less time on PostgreSQL (#147).** When a workflow started, failed, was
+  canceled or was unpaused, the engine updated its row first and then queued one message or wrote one
+  stage at a time while it held the lock. The lock lasted longer with each stage, and on a database far
+  from the workers other sessions waited for it. The row is now updated last. How long it stays locked no
+  longer depends on the number of stages. A restart that opens an ended workflow again follows the same
+  order.
 
 ### Upgrade notes
 

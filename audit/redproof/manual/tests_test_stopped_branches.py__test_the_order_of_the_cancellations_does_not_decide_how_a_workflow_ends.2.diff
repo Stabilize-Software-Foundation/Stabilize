@@ -1,0 +1,15 @@
+test-id: tests/test_stopped_branches.py::test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends[sqlite-runs-False]
+test-id: tests/test_stopped_branches.py::test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends[sqlite-waits-for-a-slot-False]
+test-id: tests/test_stopped_branches.py::test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends[postgres-runs-False]
+test-id: tests/test_stopped_branches.py::test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends[postgres-waits-for-a-slot-False]
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -243,7 +243,7 @@
+ 
+         sibling_can_run = not execution.is_canceled and goes_on
+         if (WorkflowStatus.CANCELED in statuses and not sibling_can_run) or (waiting and not active):
+-            fails = self._should_override_success(execution)
++            fails = True
+             return WorkflowStatus.TERMINAL if fails else WorkflowStatus.CANCELED
+ 
+         if active:

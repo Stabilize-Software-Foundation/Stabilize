@@ -1,0 +1,15 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[sqlite-one]
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[sqlite-two]
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[postgres-one]
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[postgres-two]
+--- a/src/stabilize/handlers/start_stage/starting.py
++++ b/src/stabilize/handlers/start_stage/starting.py
+@@ -135,7 +135,7 @@
+         gate, milestone = gate_of(stage, workflow.stages)
+         if gate == Gate.OPEN:
+             return False
+-        if gate == Gate.WAIT and stage.parent_stage_id is None and fails_at_its_gates(workflow.top_level_stages()):
++        if gate == Gate.WAIT and stage.parent_stage_id is None and fails_at_its_gates([]):
+             logger.info("Stage %s waits for a milestone, and the workflow has failed", stage.name)
+             self.push_marked(
+                 message,

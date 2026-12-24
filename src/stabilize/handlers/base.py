@@ -17,7 +17,7 @@ from stabilize.errors import ConcurrencyError
 from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.handlers.conflict_retry import retry_conflicts
 from stabilize.handlers.event_recording import EventRecordingMixin
-from stabilize.models.status import WorkflowStatus, validate_transition
+from stabilize.models.status import RUN_COMPLETE_STATUSES, WorkflowStatus, validate_transition
 from stabilize.persistence.store import WorkflowNotFoundError
 from stabilize.queue.messages import (
     InvalidStageId,
@@ -373,8 +373,9 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
             entity_id=stage.id,
         )
         stage.status = new_status
-        if new_status.is_complete:
+        if new_status in RUN_COMPLETE_STATUSES:
             stage.context.pop(LAST_OUTPUTS, None)
+        if new_status.is_complete:
             drop_context_signals(stage, new_status)
         self.record_status_transition("stage", stage.id, _workflow_id_of(stage), old_status, new_status, stage.version)
 

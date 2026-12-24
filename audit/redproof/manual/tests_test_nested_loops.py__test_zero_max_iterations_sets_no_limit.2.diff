@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_zero_max_iterations_sets_no_limit[sqlite-repeat_until]
+test-id: tests/test_nested_loops.py::test_zero_max_iterations_sets_no_limit[postgres-repeat_until]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -188,7 +188,7 @@
+                 outputs={"loop_iterations": iteration + 1, "loop_exhausted": False},
+             )
+ 
+-        if iteration + 1 >= maximum > 0:
++        if iteration + 1 >= maximum:
+             return TaskResult.failed_continue(
+                 error=f"loop '{stage.ref_id}' exceeded max_iterations={maximum}",
+                 outputs={"loop_iterations": iteration + 1, "loop_exhausted": True},

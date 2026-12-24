@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from stabilize import Orchestrator, StageExecution, Task, TaskResult, Workflow
+from stabilize.dag.concurrency import WAITING
 from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.queue.messages import CancelRegion, CompleteWorkflow, RestartStage, SignalStage, StartStage
@@ -124,12 +125,13 @@ def test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_b
     restarted: list[str] = []
 
     def c_has_run_again(statuses: dict[str, S]) -> bool:
-        return not restarted or (engine.mark.ran.count("c") == 2 and statuses["c"] == S.SUCCEEDED)
+        return bool(restarted) and engine.mark.ran.count("c") == 2 and statuses["c"] == S.SUCCEEDED
 
     late = Until(file_repository, c_has_run_again, TaskResult.success())
-    engine = Engine(file_repository, file_queue, {"fails": Fails(), "late": late})
+    after_c = Until(file_repository, lambda statuses: statuses["c"].is_complete, TaskResult.terminal("meant to fail"))
+    engine = Engine(file_repository, file_queue, {"after-c": after_c, "late": late})
     stages = [
-        stage("a", "fails"),
+        stage("a", "after-c"),
         stage("b", "mark", {"a"}),
         stage("c", "mark"),
         stage("join", "mark", {"b", "c"}),
@@ -232,3 +234,26 @@ def test_a_canceled_workflow_with_a_stopped_stage_and_an_outstanding_firing_ends
     assert engine.processor.process_one()
     after = repository.retrieve(wf.id)
     assert after.status == S.CANCELED, show(after, engine)
+
+
+@pytest.mark.parametrize("then_fail", [False, True])
+@pytest.mark.parametrize("other", ["runs", "waits-for-a-slot"])
+def test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends(
+    repository: Any, queue: Any, other: str, then_fail: bool
+) -> None:
+    engine = Engine(repository, queue, {})
+    context = {**STOPS, "completeOtherBranchesThenFail": then_fail}
+    c = stage("c", "mark", context={} if other == "runs" else {WAITING: 1})
+    wf = Workflow.create(
+        application="repro", name="repro", stages=[stage("a", "mark", context=context), c, stage("d", "mark", {"c"})]
+    )
+    wf.status = S.RUNNING
+    by_ref(wf, "a").status, by_ref(wf, "d").status = S.STOPPED, S.CANCELED
+    if other == "runs":
+        c.status = c.tasks[0].status = S.RUNNING
+    repository.store(wf)
+    repository.cancel(wf.id, "a user", "no longer needed")
+    queue.push(CompleteWorkflow(**_ids(wf.id)))
+    assert engine.processor.process_one()
+    after = repository.retrieve(wf.id)
+    assert after.status == (S.TERMINAL if then_fail else S.CANCELED), show(after, engine)

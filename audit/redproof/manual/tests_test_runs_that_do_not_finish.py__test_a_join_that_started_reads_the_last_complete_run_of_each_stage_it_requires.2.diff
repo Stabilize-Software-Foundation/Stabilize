@@ -1,0 +1,15 @@
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[sqlite-expression-NOT_STARTED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[sqlite-expression-CANCELED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[postgres-expression-NOT_STARTED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[postgres-expression-CANCELED]
+--- a/src/stabilize/handlers/start_stage/conditions.py
++++ b/src/stabilize/handlers/start_stage/conditions.py
+@@ -61,7 +61,7 @@
+                     eval_context = self._hydrated_context(stage)
+                     try:
+                         for s in stage.execution.stages:
+-                            outputs = outputs_read(s, stage)
++                            outputs = s.outputs
+                             if s.ref_id != stage.ref_id and outputs:
+                                 eval_context[s.ref_id] = outputs
+                         result = evaluate_expression(expression, eval_context)

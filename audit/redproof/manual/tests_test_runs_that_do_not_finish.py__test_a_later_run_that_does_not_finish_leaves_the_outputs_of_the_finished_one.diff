@@ -1,0 +1,23 @@
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-firing-CANCELED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-firing-STOPPED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-firing-SKIPPED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-CANCELED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-STOPPED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-SKIPPED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[postgres-firing-CANCELED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[postgres-firing-STOPPED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[postgres-firing-SKIPPED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[postgres-restart-CANCELED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[postgres-restart-STOPPED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[postgres-restart-SKIPPED]
+--- a/src/stabilize/handlers/base.py
++++ b/src/stabilize/handlers/base.py
+@@ -373,7 +373,7 @@
+             entity_id=stage.id,
+         )
+         stage.status = new_status
+-        if new_status in RUN_COMPLETE_STATUSES:
++        if new_status.is_complete:
+             stage.context.pop(LAST_OUTPUTS, None)
+         if new_status.is_complete:
+             drop_context_signals(stage, new_status)

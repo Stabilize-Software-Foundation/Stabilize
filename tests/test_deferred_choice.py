@@ -261,12 +261,11 @@ def test_on_complete_two_terminal_members_end_the_workflow_once(db: str) -> None
         processor.process_all(timeout=30)
         done = store.retrieve(wf.id)
         assert done.status == WorkflowStatus.TERMINAL, done.status
-        by_ref = {s.ref_id: s for s in done.stages}
-        first = by_ref["f1"]
-        second = by_ref["f2"]
+        members = [s for s in done.stages if s.deferred_choice_group]
+        first, second = sorted(members, key=lambda s: s.status != WorkflowStatus.SKIPPED)
         assert first.status == WorkflowStatus.SKIPPED, first.status
         assert first.context.get("_pruned") is True and first.context.get("_deferred_choice_failed") is True
-        assert "f1 failed" in str(first.context), "the pruned member lost its failure reason"
+        assert f"{first.ref_id} failed" in str(first.context), "the pruned member lost its failure reason"
         assert second.status == WorkflowStatus.TERMINAL, second.status
         assert _Record.runs.count("after") == 0
     finally:

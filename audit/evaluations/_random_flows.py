@@ -261,8 +261,8 @@ def _known(nodes: dict[str, Node], node: Node, fates: dict[str, Fate]) -> bool:
 
 
 def carries(nodes: dict[str, Node], fates: dict[str, Fate], upstream: str, ref: str) -> bool:
-    """Whether *ref* waits for *upstream*. The split of a stage that is skipped or halts is not evaluated."""
-    undecided = fates[upstream].status == {"SKIPPED"} or fates[upstream].status & HALTS
+    """Whether *ref* waits for *upstream*. The split of a stage that is skipped, halts or fails is not evaluated."""
+    undecided = fates[upstream].status == {"SKIPPED"} or fates[upstream].status & (HALTS | {"TERMINAL"})
     return not fates[upstream].pruned and bool(undecided or nodes[upstream].split.get(ref, True))
 
 
@@ -295,6 +295,8 @@ def _fate(nodes: dict[str, Node], node: Node, fates: dict[str, Fate], seen: dict
         return Fate({"SKIPPED"}, 0, 0, sees=sees)
     if node.milestone:
         ref, status = node.milestone
+        if behind_a_failure(nodes, fates, node):
+            return Fate({"SKIPPED" if seen.get(node.ref) == "SKIPPED" else "NOT_STARTED"}, 0, 0, sees=sees)
         reachable = "SUCCEEDED" in fates[ref].status if status == "SUCCEEDED" else fates[ref].high > 0
         if not reachable or (status == "RUNNING" and seen.get(node.ref) == "SKIPPED"):
             return Fate({"SKIPPED"}, 0, 0, sees=sees)
@@ -307,6 +309,15 @@ def _fate(nodes: dict[str, Node], node: Node, fates: dict[str, Fate], seen: dict
     return Fate({status}, runs, runs, sees=sees)
 
 
+def behind_a_failure(nodes: dict[str, Node], fates: dict[str, Fate], node: Node) -> bool:
+    """Whether only a stage that ends TERMINAL keeps *node* from its milestone."""
+    if not node.milestone:
+        return False
+    ref, status = node.milestone
+    failed = fates[ref].status == {"TERMINAL"} and (status == "SUCCEEDED" or not fates[ref].high)
+    return failed or (bool(fates[ref].high) and ref in halted(nodes, fates))
+
+
 def _added(parent: Fate) -> Fate:
     """An added instance runs beside its parent. It may miss its start when the parent halts first."""
     if not parent.high:
@@ -316,11 +327,12 @@ def _added(parent: Fate) -> Fate:
     return Fate({"SUCCEEDED"}, 1, 1, sees=parent.sees)
 
 
-def halted(nodes: dict[str, Node], fates: dict[str, Fate]) -> set[str]:
+def halted(nodes: dict[str, Node], fates: dict[str, Fate], won_before: bool = False) -> set[str]:
     """The stages that must not run because a stage they wait for ends TERMINAL.
 
     A member of a choice claimed on completion is pruned when it fails and another member can still win.
-    Only a stage that waits for each of the members is behind the failure of the choice.
+    Only a stage that waits for each of the members is behind the failure of the choice, and it can have run
+    when the choice was won before an operator restarted the winner.
     """
     ends = {r for r, f in fates.items() if "TERMINAL" in f.status}
     choice = {n.ref for n in nodes.values() if n.group and n.claim == "on_complete" and not n.disabled}
@@ -329,8 +341,10 @@ def halted(nodes: dict[str, Node], fates: dict[str, Fate]) -> set[str]:
     while grew:
         grew = False
         for node in nodes.values():
+            if node.ref not in fates:
+                continue
             live = [u for u in node.needs if carries(nodes, fates, u, node.ref)]
-            passed = set() if choice <= set(node.needs) else choice
+            passed = set() if choice <= set(node.needs) and not won_before else choice
             blocked = [u for u in live if (u in ends or u in stuck) and u not in passed]
             if node.ref not in stuck and blocked and (node.join in ("AND", "OR") or len(blocked) == len(live)):
                 stuck.add(node.ref)

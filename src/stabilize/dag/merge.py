@@ -20,10 +20,13 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from stabilize.models.stage.engine_keys import LOOP_KEYS
+from stabilize.models.status import RUN_COMPLETE_STATUSES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from collections.abc import Set as AbstractSet
+
+    from stabilize.models.stage import StageExecution
 
 logger = logging.getLogger(__name__)
 
@@ -199,16 +202,23 @@ def merge_ancestor_outputs(
 
 
 def _read_by(lineage: AbstractSet[str], outputs: dict[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
-    """What a stage reads of an ancestor that has not completed: its last complete run, or its outputs.
+    """What a stage reads of an ancestor whose latest run has not come to its own end.
 
-    *lineage* is the stage and its ancestors. The last run counts when it names one of them as a reader, or
-    when it names no reader.
+    It is the last complete run, or else the outputs. *lineage* is the stage and its ancestors. The last run
+    counts when it names one of them as a reader, or when it names no reader.
     """
     last = context.get(LAST_OUTPUTS)
     if not last:
         return outputs
     readers = last["readers"]
     return dict(last["outputs"]) if readers is None or not lineage.isdisjoint(readers) else outputs
+
+
+def outputs_read(stage: StageExecution, reader: StageExecution) -> dict[str, Any]:
+    """The outputs that *reader* gets of *stage*, which it requires."""
+    if stage.status in RUN_COMPLETE_STATUSES:
+        return stage.outputs
+    return _read_by({reader.ref_id, *reader.requisite_stage_ref_ids}, stage.outputs, stage.context)
 
 
 def merged_ancestors(
@@ -219,7 +229,7 @@ def merged_ancestors(
 ) -> dict[str, Any]:
     """The merged outputs of the stages given, which are a stage's ancestors; the stage itself is left out.
 
-    *unfinished* holds the context of each ancestor that has not completed.
+    *unfinished* holds the context of each ancestor whose latest run has not come to its own end.
     """
     lineage = {stage_ref_id, *requisites_of}
     ancestors = lineage - {stage_ref_id}

@@ -16,7 +16,9 @@ from stabilize import (
     TaskResult,
     Workflow,
 )
+from stabilize.models.status import WorkflowStatus as S
 from stabilize.persistence.pool_options import PoolOptions
+from stabilize.queue.messages import CompleteWorkflow
 from tests.mg_support import scratch_database, stabilize
 from tests.wire import Wire
 
@@ -279,3 +281,100 @@ def test_with_the_switch_off_one_more_stage_costs_what_it_did_in_0_39_0(
     monkeypatch.setenv(SWITCH, "0")
     per_stage = _per_stage(single)
     assert per_stage >= ONE_BY_ONE_PER_STAGE, f"with the switch off, one more stage cost {per_stage:.1f} round trips"
+
+
+def _flat(traced: Traced, workflow_status: S, statuses: list[S]) -> Workflow:
+    workflow = Workflow.create(
+        application="round-trips",
+        name="flat",
+        stages=[
+            StageExecution(
+                ref_id=f"s{index}",
+                type="noop",
+                name=f"s{index}",
+                status=status,
+                tasks=[TaskExecution.create("t", "noop", stage_start=True, stage_end=True)],
+            )
+            for index, status in enumerate(statuses)
+        ],
+    )
+    workflow.status = workflow_status
+    workflow.start_time = None if workflow_status == S.NOT_STARTED else 1
+    traced.store.store(workflow)
+    return workflow
+
+
+def _start(traced: Traced, stages: int) -> tuple[Workflow, S]:
+    workflow = _flat(traced, S.NOT_STARTED, [S.NOT_STARTED] * stages)
+    Orchestrator(traced.queue, store=traced.store).start(workflow)
+    traced.processor.process_one()
+    return workflow, S.RUNNING
+
+
+def _complete(traced: Traced, workflow: Workflow) -> None:
+    traced.queue.push(CompleteWorkflow(execution_type=workflow.type.value, execution_id=workflow.id))
+    traced.processor.process_one()
+
+
+def _fail(traced: Traced, stages: int) -> tuple[Workflow, S]:
+    workflow = _flat(traced, S.RUNNING, [S.TERMINAL] + [S.RUNNING] * stages)
+    _complete(traced, workflow)
+    return workflow, S.TERMINAL
+
+
+def _cancel(traced: Traced, stages: int) -> tuple[Workflow, S]:
+    workflow = _flat(traced, S.RUNNING, [S.CANCELED] + [S.NOT_STARTED] * stages)
+    traced.store.cancel(workflow.id, "ada", "test")
+    _complete(traced, workflow)
+    return workflow, S.CANCELED
+
+
+def _unpause(traced: Traced, stages: int) -> tuple[Workflow, S]:
+    workflow = _flat(traced, S.RUNNING, [S.PAUSED] * stages)
+    traced.store.pause(workflow.id, "ada")
+    Orchestrator(traced.queue, store=traced.store).unpause(workflow)
+    return workflow, S.RUNNING
+
+
+CHANGES = {"start": _start, "fail": _fail, "cancel": _cancel, "unpause": _unpause}
+
+
+def _held_for(traced: Traced, change: str, stages: int, monkeypatch: pytest.MonkeyPatch) -> int:
+    import psycopg
+
+    from stabilize.persistence.postgres.transaction import PostgresTransaction
+
+    update, commit = PostgresTransaction.update_workflow_status, psycopg.Connection.commit
+    holds: list[int] = []
+    held = [False]
+
+    def updated(txn: Any, *args: Any, **kwargs: Any) -> None:
+        update(txn, *args, **kwargs)
+        traced.wire.cut()
+        held[0] = True
+
+    def committed(conn: Any) -> None:
+        commit(conn)
+        if held[0]:
+            holds.append(len(traced.wire.cut()))
+            held[0] = False
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PostgresTransaction, "update_workflow_status", updated)
+        patch.setattr(psycopg.Connection, "commit", committed)
+        workflow, expected = CHANGES[change](traced, stages)
+    while (left_over := traced.queue.poll_one()) is not None:
+        traced.queue.ack(left_over)
+    assert traced.store.retrieve(workflow.id).status == expected
+    assert len(holds) == 1, f"{len(holds)} transactions updated the workflow row"
+    return holds[0]
+
+
+@pytest.mark.parametrize("change", list(CHANGES))
+def test_the_workflow_row_is_held_no_longer_for_more_stages(
+    single: Traced, change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    few = _held_for(single, change, 2, monkeypatch)
+    many = _held_for(single, change, 8, monkeypatch)
+    assert few >= 1, "the wire trace recorded nothing, so it cannot count"
+    assert many <= few + 1, f"{change} held the workflow row for {many} round trips with 8 stages and {few} with 2"

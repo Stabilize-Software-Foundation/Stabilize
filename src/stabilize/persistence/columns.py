@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from stabilize.models.status import WorkflowStatus
+from stabilize.models.status import RUN_COMPLETE_STATUSES
 
 TENANT_COLUMN = "stabilize_tenant"
 
@@ -228,6 +228,6 @@ def select_list(table: str, backend: str, alias: str | None = None) -> str:
 
 
 def context_if_unfinished() -> str:
-    """The context column of a stage row, NULL for a stage that has completed."""
-    ended = ", ".join(f"'{status.name}'" for status in WorkflowStatus if status.is_complete)
+    """The context column of a stage row, NULL for a stage whose latest run came to its own end."""
+    ended = ", ".join(sorted(f"'{status.name}'" for status in RUN_COMPLETE_STATUSES))
     return f"CASE WHEN status IN ({ended}) THEN NULL ELSE context END AS unfinished"

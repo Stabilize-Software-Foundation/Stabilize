@@ -1,0 +1,13 @@
+test-id: tests/test_workflow_row_taken_last.py::test_an_end_that_loses_the_row_cancels_each_running_stage_once[sqlite]
+test-id: tests/test_workflow_row_taken_last.py::test_an_end_that_loses_the_row_cancels_each_running_stage_once[postgres]
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -134,7 +134,7 @@
+ 
+                 # Cancel any running stages if not successful
+                 for stage in running_stages:
+-                    txn.push_message(
++                    self.queue.push(
+                         CancelStage(
+                             execution_type=message.execution_type,
+                             execution_id=message.execution_id,

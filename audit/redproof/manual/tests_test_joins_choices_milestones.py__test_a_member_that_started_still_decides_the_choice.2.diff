@@ -11,4 +11,4 @@ test-id: tests/test_joins_choices_milestones.py::test_a_member_that_started_stil
 +from stabilize.dag.deferred_choice import claim_mode
  from stabilize.dag.milestone import Gate, gate_of, is_gated, register_waiter
  from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, multi_merge_candidates
- from stabilize.dag.startable import JUMP_BYPASS, by_ref_id, fires_again
+ from stabilize.dag.startable import JUMP_BYPASS, by_ref_id, fails_at_its_gates, fires_again

@@ -1,0 +1,13 @@
+test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[CANCELED-context9-outputs9-readers9-expected9]
+test-id: tests/test_decision_reads.py::test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers[SKIPPED-context10-outputs10-readers10-expected10]
+--- a/src/stabilize/handlers/jump_to_stage/reset.py
++++ b/src/stabilize/handlers/jump_to_stage/reset.py
+@@ -97,7 +97,7 @@
+     """
+     outputs: dict[str, Any] = stage.outputs
+     last = stage.context.get(LAST_OUTPUTS)
+-    if not stage.status.is_complete or (last and stage.status not in RUN_COMPLETE_STATUSES):
++    if not stage.status.is_complete:
+         last = last or {}
+         outputs = last.get("outputs") or {}
+         readers = readers | (set(last.get("readers") or ()) - scope)

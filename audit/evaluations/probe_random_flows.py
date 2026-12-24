@@ -67,7 +67,18 @@ from _random_engine import (  # noqa: E402
     traced,
     waited,
 )
-from _random_flows import ABSENT, DONE, HALTS, Fate, Node, carries, expected, halted, spec  # noqa: E402
+from _random_flows import (  # noqa: E402
+    ABSENT,
+    DONE,
+    HALTS,
+    Fate,
+    Node,
+    behind_a_failure,
+    carries,
+    expected,
+    halted,
+    spec,
+)
 from _random_operator import LATE_SIGNALS, Operator  # noqa: E402
 
 from stabilize import QueueProcessor, SqliteWorkflowStore, Workflow  # noqa: E402
@@ -118,6 +129,7 @@ def judge(
     exact: bool,
     extra: int = 0,
     restarted: collections.Counter[str] | None = None,
+    won_before: bool = False,
 ) -> list[str]:
     """The differences between what the workflow came to and what the model expects of it."""
     if workflow.status.name == "CANCELED" and workflow.is_canceled:
@@ -142,7 +154,11 @@ def judge(
     open_stages = [s.ref_id for s in workflow.stages if s.status.name in ("RUNNING", "SUSPENDED", "PAUSED", "BUFFERED")]
     if open_stages:
         wrong.append(f"left open: {open_stages}")
-    stuck = halted(nodes, fates) if failed else set()
+    stuck = halted(nodes, fates, won_before) if failed else set()
+    if not any("TERMINAL" in fates[ref].status for ref in restarted or ()):
+        gated = [n.ref for n in nodes.values() if seen[n.ref] == "SKIPPED" and behind_a_failure(nodes, fates, n)]
+        early = [ref for ref in gated if not nodes[ref].disabled and not fates[ref].pruned]
+        wrong += [f"{ref} was skipped, and its milestone waits for a stage that failed" for ref in early]
     for ref, fate in fates.items():
         if failed:
             if ref in stuck and ran[ref]:
@@ -257,7 +273,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
         HAPPENED.update(operator.done)
         exact = mode not in ("crash", "stale")
         ended = store.retrieve(flow)
-        wrong = judge(ended, nodes, exact, extra, operator.restarted)
+        wrong = judge(ended, nodes, exact, extra, operator.restarted, operator.won_before)
         wrong += waited(flow)
         wrong += replayed(events, ended) if events else []
         wrong += [f"{d.message_type}: {' / '.join(d.reasons)}" for d in engine.delivery_defects]
