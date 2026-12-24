@@ -5,10 +5,11 @@ concurrency:
   cancel_in_progress: true
 
 jobs:
-  pg1:
-    name: "PostgreSQL probes that no other job runs, part 1 of 3"
-    needs: []
+  control1:
+    name: "Control: a new failing PostgreSQL probe is picked up and fails the job"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    needs: []
+    resources: { cpu: 1, memory_mb: 2048 }
     services: [postgres]
     timeout_minutes: 60
     steps:
@@ -24,24 +25,24 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Engine tables in a non-default schema for probe_schema_and_exists
         run: .venv/bin/stabilize mg-up --db-url "$DATABASE_URL?schema=orchestration"
-      - name: Run
+      - name: PostgreSQL probe harness without the probes that a job of this file runs by name
         run: |
-          set -u
-          export PATH="$PWD/.venv/bin:$PATH" STABILIZE_PROBE_SCHEMA=orchestration AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL"
-          bad=0
-          for probe in probe_schema_and_exists probe_base_exception_task probe_concurrency_limit probe_dsn_ssl_params probe_event_store_no_ddl_by_default probe_parallel_leaf_not_terminal probe_pool_release_per_tenant probe_queue_id_capacity probe_recovered_runtask_type probe_redirect_without_target probe_retention_does_not_stall probe_signal_storage_degrades probe_start_task_skip probe_transient_retry_bounded; do
-            echo "=================================================================== $probe"
-            timeout 900 .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
-            echo "--- $probe: exit $rc"
-            [ "$rc" -eq 0 ] || bad=$((bad + 1))
-          done
-          echo "$bad probe(s) did not pass"
-          [ "$bad" -eq 0 ]
+          set -eu
+          cat > audit/evaluations/probe_zz_new_fault.py <<'NEW'
+          import os
+          print("a new probe ran with a database:", bool(os.environ["STABILIZE_PROBE_DSN"]))
+          raise SystemExit(1)
+          NEW
+          export PATH="$PWD/.venv/bin:$PATH"
+          (cd audit/evaluations && ls probe_*.py) | grep -vxE 'probe_pool_options.py|probe_zz_new_fault.py' | sed 's/$/|left out of this control/' > named.probes
+          test -s named.probes
+          STABILIZE_PROBE_SCHEMA=orchestration PROBE_SET=postgres PROBE_REQUIRE_PG=1 PROBE_EXCLUDE_FILE=named.probes AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" PYTHON=.venv/bin/python bash audit/evaluations/run_all.sh
 
-  pg2:
-    name: "PostgreSQL probes that no other job runs, part 2 of 3"
-    needs: []
+  control2:
+    name: "Control: a PostgreSQL probe that cannot reach a database fails the job"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    needs: []
+    resources: { cpu: 1, memory_mb: 2048 }
     services: [postgres]
     timeout_minutes: 60
     steps:
@@ -57,50 +58,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Engine tables in a non-default schema for probe_schema_and_exists
         run: .venv/bin/stabilize mg-up --db-url "$DATABASE_URL?schema=orchestration"
-      - name: Run
-        run: |
-          set -u
-          export PATH="$PWD/.venv/bin:$PATH" STABILIZE_PROBE_SCHEMA=orchestration AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL"
-          bad=0
-          for probe in probe_cancel_runs_task_hooks probe_continue_on_failure_all_paths probe_event_commit_watermark probe_multitenant_rls probe_pg_queue_session_timezone probe_purge_cancels_buffered probe_raising_task_hooks probe_recovery_cross_table probe_requeue_marks_source probe_runtime_role_needs_no_create probe_skip_decided_once probe_synthetic_stage_paths probe_two_queue_tables; do
-            echo "=================================================================== $probe"
-            timeout 900 .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
-            echo "--- $probe: exit $rc"
-            [ "$rc" -eq 0 ] || bad=$((bad + 1))
-          done
-          echo "$bad probe(s) did not pass"
-          [ "$bad" -eq 0 ]
-
-  pg3:
-    name: "PostgreSQL probes that no other job runs, part 3 of 3"
-    needs: []
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+      - name: PostgreSQL probe harness without the probes that a job of this file runs by name
         run: |
           set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Engine tables in a non-default schema for probe_schema_and_exists
-        run: .venv/bin/stabilize mg-up --db-url "$DATABASE_URL?schema=orchestration"
-      - name: Run
-        run: |
-          set -u
-          export PATH="$PWD/.venv/bin:$PATH" STABILIZE_PROBE_SCHEMA=orchestration AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL"
-          bad=0
-          for probe in probe_cleanup_once_on_conflict probe_delete_removes_owned_rows probe_event_order_under_fanout probe_orchestrator_start_store_failure probe_pool_options probe_purge_scales probe_raw_exception_error_code probe_recovery_examines_all probe_result_persist_failure probe_schema_namespace_resolution probe_split_namespace probe_task_after_failure; do
-            echo "=================================================================== $probe"
-            timeout 900 .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
-            echo "--- $probe: exit $rc"
-            [ "$rc" -eq 0 ] || bad=$((bad + 1))
-          done
-          echo "$bad probe(s) did not pass"
-          [ "$bad" -eq 0 ]
-
+          export PATH="$PWD/.venv/bin:$PATH"
+          (cd audit/evaluations && ls probe_*.py) | grep -vxE 'probe_pool_options.py' | sed 's/$/|left out of this control/' > named.probes
+          test -s named.probes
+          STABILIZE_PROBE_SCHEMA=orchestration PROBE_SET=postgres PROBE_REQUIRE_PG=1 PROBE_EXCLUDE_FILE=named.probes AUDIT_ALLOW_DESTRUCTIVE=1 PYTHON=.venv/bin/python bash audit/evaluations/run_all.sh
