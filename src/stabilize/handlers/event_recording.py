@@ -83,9 +83,7 @@ class EventRecordingMixin:
 
         Call it inside the transaction that writes the status.
         """
-        self.record_status_transition(
-            "stage", stage.id, stage.execution.id, old_status, stage.status, stage.version
-        )
+        self.record_status_transition("stage", stage.id, stage.execution.id, old_status, stage.status, stage.version)
         if stage.status != old_status and stage.status.is_complete:
             self.record_stage_end(stage)
 

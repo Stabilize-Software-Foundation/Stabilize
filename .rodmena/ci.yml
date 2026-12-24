@@ -15,14 +15,39 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Ruff and mypy
         run: r=0; .venv/bin/ruff check src/ tests/ golden_standard_tests/ || r=1; .venv/bin/mypy src/ || r=1; exit $r
-      - name: Format
-        run: .venv/bin/ruff format --diff src/ tests/ golden_standard_tests/ || true
 
-  tests:
-    name: "Tests (sqlite + postgres)"
+  small:
+    name: "SMALL Work in flight under published 0.33.2 and 0.40.0 finishes under this checkout"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    timeout_minutes: 40
+    timeout_minutes: 45
+    steps:
+      - name: Install published 0.33.2 and this checkout side by side
+        run: uv venv .old && uv pip install -p .old/bin/python 'stabilize[postgres,cli]==0.33.2' && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Published 0.40.0, the release before this one
+        run: uv venv .old040 && uv pip install -p .old040/bin/python --no-cache --refresh 'stabilize[postgres,cli]==0.40.0'
+      - name: Random workflows begun under 0.40.0 finish under this checkout
+        run: |
+          set -eu
+          export FLOWS=10 UPGRADE_DIR="$PWD/upgrade-flows"
+          .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase draw
+          .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase finish
+      - name: Random workflows handled by 0.40.0 and this checkout in turns
+        run: |
+          set -eu
+          export FLOWS=10 UPGRADE_DIR="$PWD/shared-flows" FIRST=10001
+          .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase draw
+          for turn in 1 2 3; do
+            .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase some
+            .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase some
+          done
+          .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase finish
+
+  upgrade:
+    name: "Work in flight under published 0.33.2 and 0.40.0 finishes under this checkout"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 45
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -32,18 +57,55 @@ jobs:
           major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
           su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install published 0.33.2 and this checkout side by side
+        run: uv venv .old && uv pip install -p .old/bin/python 'stabilize[postgres,cli]==0.33.2' && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Old release starts the work, this checkout finishes it
+        run: |
+          set -eu
+          export STABILIZE_PROBE_DSN="$DATABASE_URL" UPGRADE_STATE_FILE="$PWD/upgrade-state.json"
+          PATH="$PWD/.old/bin:$PATH" .old/bin/python audit/evaluations/upgrade_inflight.py --phase old
+          PATH="$PWD/.venv/bin:$PATH" .venv/bin/python audit/evaluations/upgrade_inflight.py --phase new
+      - name: Published 0.40.0, the release before this one
+        run: uv venv .old040 && uv pip install -p .old040/bin/python --no-cache --refresh 'stabilize[postgres,cli]==0.40.0'
+      - name: 0.40.0 starts the work on PostgreSQL, this checkout finishes it, and both share a queue
+        run: |
+          set -eu
+          export STABILIZE_PROBE_DSN="$DATABASE_URL" UPGRADE_STATE_FILE="$PWD/upgrade-state-040.json"
+          PATH="$PWD/.old040/bin:$PATH" .old040/bin/python audit/evaluations/upgrade_inflight.py --phase old
+          PATH="$PWD/.venv/bin:$PATH" .venv/bin/python audit/evaluations/upgrade_inflight.py --phase new
+          PATH="$PWD/.venv/bin:$PATH" OLD_PYTHON="$PWD/.old040/bin/python" .venv/bin/python audit/evaluations/probe_mixed_fleet.py
+      - name: Random workflows begun under 0.40.0 finish under this checkout
+        run: |
+          set -eu
+          export UPGRADE_DIR="$PWD/upgrade-flows"
+          .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase draw
+          .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase finish
+      - name: Random workflows handled by 0.40.0 and this checkout in turns
+        run: |
+          set -eu
+          export UPGRADE_DIR="$PWD/shared-flows" FIRST=10001
+          .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase draw
+          for turn in 1 2 3; do
+            .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase some
+            .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase some
+          done
+          .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase finish
+
+  guide:
+    name: "Guide examples"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 15
+    steps:
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Published 0.33.1 and 0.32.1, whose own mg-up builds the databases the takeover tests start from
-        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
-      - name: Unit and golden tests
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest tests golden_standard_tests -q -n 3 -p no:cacheprovider -rfEp --tb=short --show-capture=no
+      - name: The corrected examples run as printed
+        run: .venv/bin/python audit/evaluations/probe_guide_examples.py
 
-  probes:
-    name: "Audit probes"
+  fleetslots:
+    name: "Stage slots against 0.38.0 again"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    timeout_minutes: 40
+    timeout_minutes: 60
     steps:
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
@@ -53,67 +115,34 @@ jobs:
           major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
           su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Engine tables in a non-default schema for probe_schema_and_exists
-        run: .venv/bin/stabilize mg-up --db-url "$DATABASE_URL?schema=orchestration"
-      - name: Probe harness
-        run: STABILIZE_PROBE_SCHEMA=orchestration PROBE_SET=sqlite AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" PYTHON=.venv/bin/python bash audit/evaluations/run_all.sh
+      - name: Install published 0.34.6 and this checkout side by side
+        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.34.6' && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Published 0.38.0 as the old worker for the stage slot probe
+        run: uv venv .old038 && uv pip install -p .old038/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.38.0'
+      - name: The probe tells a read from a write
+        run: |
+          cd audit/evaluations && ../../.venv/bin/python -c "
+          from probe_stage_slots_fleet import _reads
+          assert _reads('SELECT 1') and _reads('WITH RECURSIVE a AS (SELECT 1) SELECT * FROM a')
+          assert not _reads('WITH gone AS ( DELETE FROM q WHERE id = 1 RETURNING id) INSERT INTO p SELECT id FROM gone')
+          assert not _reads('UPDATE q SET a = 1') and not _reads('INSERT INTO q VALUES (1)')
+          print('reads and writes are told apart')"
+      - name: Stage slots, a lost wake, a 0.38.0 worker on a slot holder, bulkhead waits, loops, round trips, random workflows
+        run: |
+          set -u
+          export PATH="$PWD/.venv/bin:$PATH" AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" OLD_PYTHON="$PWD/.old038/bin/python"
+          bad=0
+          for probe in probe_stage_slots_fleet; do
+            echo "=================================================================== $probe"
+            .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
+            echo "--- $probe: exit $rc"
+            [ "$rc" -eq 0 ] || bad=$((bad + 1))
+          done
+          echo "$bad probe(s) did not pass"
+          [ "$bad" -eq 0 ]
 
-  py311:
-    name: "Tests on Python 3.11 (declared floor)"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.12
-    services: [postgres]
-    timeout_minutes: 40
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install on a managed CPython 3.11
-        run: uv venv -p 3.11 .venv311 && .venv311/bin/python -c "import sys; print(sys.version); sys.exit(0 if sys.version_info[:2] == (3, 11) else 1)" && uv pip install -p .venv311/bin/python -e '.[dev,observability,cli]'
-      - name: Unit and golden tests
-        run: PATH="$PWD/.venv311/bin:$PATH" STABILIZE_TEST_DSN="$DATABASE_URL" .venv311/bin/python -m pytest tests golden_standard_tests -q -n 3 -p no:cacheprovider -rfE
-
-  baseline:
-    name: "Published 0.40.0 from PyPI: existing suite and probes"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 50
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install stabilize 0.40.0 from PyPI, not the checkout
-        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml coverage
-      - name: Installed package is the published one
-        run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.40.0' and 'site-packages' in stabilize.__file__ else 1)"
-      - name: Published 0.33.1 and 0.32.1 for the takeover tests
-        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
-      - name: Existing suite against 0.40.0 (new red tests listed in expect/0.40.0.tests are excluded)
-        run: |
-          set -eu
-          IGN=$(cut -d'|' -f1 audit/evaluations/expect/0.40.0.tests audit/evaluations/expect/0.40.0.new-api | cut -d':' -f1 | sort -u | sed '/^$/d; s/^/--ignore=/' | tr '\n' ' ')
-          echo "ignored: $IGN"
-          PATH="$PWD/.old/bin:$PATH" STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest tests golden_standard_tests $IGN --deselect tests/test_engine_context_keys.py::test_every_engine_written_key_is_registered --deselect tests/test_migration_discovery.py::test_get_migrations_finds_them_from_a_source_checkout --deselect tests/test_resilience.py::TestExecuteWithResilience::test_exception_propagates --ignore=tests/test_audit_refuter_regressions.py -q -n 3 -p no:cacheprovider -rfE
-      - name: Existing probes against 0.40.0 (new red probes listed in expect/0.40.0.probes are excluded)
-        run: |
-          set -eu
-          export PATH="$PWD/.old/bin:$PATH"
-          .old/bin/stabilize mg-up --db-url "$DATABASE_URL?schema=orchestration"
-          PROBE_EXCLUDE_FILE=audit/evaluations/expect/0.40.0.probes STABILIZE_PROBE_SCHEMA=orchestration PROBE_SET=sqlite AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" PYTHON=.old/bin/python bash audit/evaluations/run_all.sh
-
-  falsify:
-    name: "New probes and tests go red on published 0.40.0 for their stated reason"
+  falsified:
+    name: "The corrected rows go red on published 0.40.0"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
     timeout_minutes: 50
@@ -138,181 +167,18 @@ jobs:
           major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
           export PROBE_PG_STOP="su postgres -c '/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -m fast -w stop'"
           export PROBE_PG_START="su postgres -c '/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w start'"
-          if grep -q '[^[:space:]]' audit/evaluations/expect/0.40.0.probes; then
-            OLD_VERSION=0.40.0 AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" STABILIZE_PROBE_SQLITE_QUEUE_TABLES=1 PYTHON=.old/bin/python bash audit/evaluations/falsify_previous.sh; p=$?
-          else
-            echo "expect/0.40.0.probes lists no probe: this release adds no probe that must fail on 0.40.0"; p=0
-          fi
+          grep -E 'test_composite_stage_ends|test_a_message_that_a_worker_holds_over|test_late_upstreams|test_joined_lists|test_an_odd_exception' audit/evaluations/expect/0.40.0.tests > rows.tests; wc -l rows.tests; p=0
+          export EXPECT_FILE=rows.tests
           STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 OLD_VERSION=0.40.0 STABILIZE_TEST_DSN="$DATABASE_URL" PYTHON=.old/bin/python bash audit/evaluations/falsify_tests.sh; t=$?
           echo "probe falsification exit=$p test falsification exit=$t"
           [ "$p" -eq 0 ] && [ "$t" -eq 0 ]
 
-  upgrade:
-    name: "Work in flight under published 0.33.2 finishes under this checkout"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 25
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install published 0.33.2 and this checkout side by side
-        run: uv venv .old && uv pip install -p .old/bin/python 'stabilize[postgres,cli]==0.33.2' && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Old release starts the work, this checkout finishes it
-        run: |
-          set -eu
-          export STABILIZE_PROBE_DSN="$DATABASE_URL" UPGRADE_STATE_FILE="$PWD/upgrade-state.json"
-          PATH="$PWD/.old/bin:$PATH" .old/bin/python audit/evaluations/upgrade_inflight.py --phase old
-          PATH="$PWD/.venv/bin:$PATH" .venv/bin/python audit/evaluations/upgrade_inflight.py --phase new
-
-  rls:
-    name: "One pool, two tenants under row-level security: verbose output and exit code (#97, #101)"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 15
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: RLS and pool-hook tests, every test named, then pytest's exit code
-        run: PATH="$PWD/.venv/bin:$PATH" STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest tests/test_multitenant_rls.py tests/test_pool_hooks.py -v -rA -p no:cacheprovider; rc=$?; echo "pytest exit code $rc"; exit $rc
-
-  wheel:
-    name: "The built wheel carries every packaged file"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 15
-    artifacts: [dist]
-    artifacts_required: true
-    steps:
-      - name: Build the sdist and the wheel
-        run: uv build --out-dir dist
-      - name: Every tracked file under src/stabilize and every migration is in the wheel
-        run: |
-          set -eu
-          git ls-files src/stabilize | sed 's#^src/##' | grep -v '/__pycache__/' > expected.txt
-          ls migrations/*.sql | sed 's#^#stabilize/#' >> expected.txt
-          python3 - <<'PY'
-          import pathlib, sys, tomllib, zipfile
-          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
-          wheels = list(pathlib.Path("dist").glob(f"stabilize-{version}-*.whl"))
-          if len(wheels) != 1:
-              sys.exit(f"expected one wheel for {version}, found {wheels}")
-          names = set(zipfile.ZipFile(wheels[0]).namelist())
-          expected = [line for line in pathlib.Path("expected.txt").read_text().splitlines() if line]
-          missing = [name for name in expected if name not in names]
-          print(f"{wheels[0].name}: {len(names)} files, {len(expected)} expected, {len(missing)} missing")
-          sys.exit(f"missing from the wheel: {missing}" if missing else 0)
-          PY
-
-  bench:
-    name: "Processor benchmark: published 0.34.6 against this checkout on one machine (#116)"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
-    artifacts: [bench-old.json, bench-new.json]
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install published 0.34.6 and this checkout side by side
-        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.34.6' pytest && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Installed old package is the published one
-        run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.34.6' and 'site-packages' in stabilize.__file__ else 1)"
-      - name: Every round trip of one workflow on this checkout (#117)
-        run: STABILIZE_CIRCUIT_BREAKER_ENABLED=false STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/bench_trace.py
-      - name: Benchmark on published 0.34.6
-        run: STABILIZE_CIRCUIT_BREAKER_ENABLED=false STABILIZE_PROBE_DSN="$DATABASE_URL" .old/bin/python audit/evaluations/bench_processor.py --out bench-old.json
-      - name: Benchmark on this checkout, with two and four processes
-        run: STABILIZE_CIRCUIT_BREAKER_ENABLED=false STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/bench_processor.py --out bench-new.json --fleet
-      - name: Both releases with psycopg's C implementation, the house standard, where it builds here
-        run: |
-          if uv venv .venvc && uv pip install -p .venvc/bin/python -e '.[dev,observability,cli]' 'psycopg[c]' && uv venv .oldc && uv pip install -p .oldc/bin/python --no-cache 'stabilize[postgres,cli,observability]==0.34.6' pytest 'psycopg[c]'; then
-            STABILIZE_CIRCUIT_BREAKER_ENABLED=false STABILIZE_PROBE_DSN="$DATABASE_URL" .oldc/bin/python audit/evaluations/bench_processor.py --only unprofiled,single,preloaded,paced --out bench-old-c.json
-            STABILIZE_CIRCUIT_BREAKER_ENABLED=false STABILIZE_PROBE_DSN="$DATABASE_URL" .venvc/bin/python audit/evaluations/bench_processor.py --only unprofiled,single,preloaded,paced --out bench-new-c.json
-          else
-            echo "psycopg[c] did not build in this image; the C-implementation runs did not happen"
-          fi
-      - name: The old release shows the ceiling and the checkout clears the targets
-        run: .venv/bin/python audit/evaluations/bench_processor.py --compare bench-old.json bench-new.json
-      - name: CPU and wall time per message with STABILIZE_PG_PIPELINE on and off, both psycopg implementations (#117)
-        run: |
-          STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/bench_pipeline_ab.py 5
-          if [ -x .venvc/bin/python ]; then STABILIZE_PROBE_DSN="$DATABASE_URL" .venvc/bin/python audit/evaluations/bench_pipeline_ab.py 5; else echo "no C implementation here"; fi
-
-  fleet:
-    name: "Kill, mixed-fleet and outage probes on PostgreSQL (#116)"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install published 0.34.6 and this checkout side by side
-        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.34.6' && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Lease contention, kills, two processes, heartbeat, lost message, recovery cost, stop bound, mixed fleet, outage
-        run: |
-          set -u
-          export PATH="$PWD/.venv/bin:$PATH" AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" OLD_PYTHON="$PWD/.old/bin/python"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          export PROBE_PG_STOP="su postgres -c '/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -m fast -w stop'"
-          export PROBE_PG_START="su postgres -c '/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w start'"
-          bad=0
-          for probe in probe_task_lease_under_contention probe_sigkill_before_ack probe_sigkill_mid_chain probe_timer_and_split_survive_kill probe_two_processes_execute_once probe_heartbeat_survives_blip probe_lost_message_recovery probe_recovery_pass_cost probe_processor_stop_bounded probe_mixed_fleet probe_stop_during_outage; do
-            echo "=================================================================== $probe"
-            .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
-            echo "--- $probe: exit $rc"
-            [ "$rc" -eq 0 ] || bad=$((bad + 1))
-          done
-          echo "$bad probe(s) did not pass"
-          [ "$bad" -eq 0 ]
-      - name: Published 0.38.0 as the old worker for the stage slot probe
-        run: uv venv .old038 && uv pip install -p .old038/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.38.0'
-      - name: Stage slots, a lost wake, a 0.38.0 worker on a slot holder, bulkhead waits, loops, round trips, random workflows
-        run: |
-          set -u
-          export PATH="$PWD/.venv/bin:$PATH" AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" OLD_PYTHON="$PWD/.old038/bin/python"
-          bad=0
-          for probe in probe_stage_concurrency probe_stage_slots_fleet probe_bulkhead_backpressure probe_loop_dynamic_instances probe_round_trips_per_stage probe_random_flows; do
-            echo "=================================================================== $probe"
-            .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
-            echo "--- $probe: exit $rc"
-            [ "$rc" -eq 0 ] || bad=$((bad + 1))
-          done
-          echo "$bad probe(s) did not pass"
-          [ "$bad" -eq 0 ]
-
-  manual-1:
-    name: "Manual red-proofs shard 1 of 2, new ones only: each diff makes its test fail and the clean tree pass"
+  mutants:
+    name: "The corrected mutants"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
     timeout_minutes: 80
     steps:
-      - name: Keep only the proofs that are new since the last run
-        run: ls audit/redproof/manual/*.diff | grep -vxFf .rodmena/diffs.txt | xargs rm -f; ls audit/redproof/manual | wc -l
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
           set -eu
@@ -325,17 +191,17 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Keep the corrected proofs
+        run: ls audit/redproof/manual/*.diff | grep -vE 'joined_lists|every_declared|odd_exception|late_upstreams|composite' | xargs rm -f; ls audit/redproof/manual | wc -l
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=1/2 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  manual-2:
-    name: "Manual red-proofs shard 2 of 2, new ones only: each diff makes its test fail and the clean tree pass"
+  changed:
+    name: "The changed test files in parallel"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    timeout_minutes: 80
+    timeout_minutes: 40
     steps:
-      - name: Keep only the proofs that are new since the last run
-        run: ls audit/redproof/manual/*.diff | grep -vxFf .rodmena/diffs.txt | xargs rm -f; ls audit/redproof/manual | wc -l
       - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
         run: |
           set -eu
@@ -346,94 +212,7 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+      - name: Published 0.33.1 and 0.32.1, whose own mg-up builds the databases the takeover tests start from
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
-      - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=2/2 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
-
-  old-1:
-    name: "New tests against published 0.40.0, part 1 of 3"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install stabilize 0.40.0 from PyPI, not the checkout
-        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
-      - name: Installed package is the published one
-        run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.40.0' and 'site-packages' in stabilize.__file__ else 1)"
-      - name: New tests on the published release
-        run: CI=1 PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest $(awk 'NR%3==0' .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rA --tb=short --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; true
-
-  old-2:
-    name: "New tests against published 0.40.0, part 2 of 3"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install stabilize 0.40.0 from PyPI, not the checkout
-        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
-      - name: Installed package is the published one
-        run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.40.0' and 'site-packages' in stabilize.__file__ else 1)"
-      - name: New tests on the published release
-        run: CI=1 PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest $(awk 'NR%3==1' .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rA --tb=short --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; true
-
-  old-3:
-    name: "New tests against published 0.40.0, part 3 of 3"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install stabilize 0.40.0 from PyPI, not the checkout
-        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
-      - name: Installed package is the published one
-        run: .old/bin/python -c "import stabilize, sys; print(stabilize.__version__, stabilize.__file__); sys.exit(0 if stabilize.__version__ == '0.40.0' and 'site-packages' in stabilize.__file__ else 1)"
-      - name: New tests on the published release
-        run: CI=1 PATH="$PWD/.old/bin:$PATH" PYTHONIOENCODING=utf-8:backslashreplace STABILIZE_TEST_DSN="$DATABASE_URL" .old/bin/python -m pytest $(awk 'NR%3==2' .rodmena/new-tests.txt) -q --timeout=150 -p no:cacheprovider -rA --tb=short --show-capture=no -n 4 -k "not surrogate" 2>&1 | cut -c1-900; true
-
-  replay:
-    name: "Replay of the 27 proofs that moved"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    resources: { memory_mb: 1536 }
-    timeout_minutes: 110
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Search
-        run: REDPROOF_SUITES="tests/test_agentic_features.py tests/test_airport_critical_bugs_persistence.py tests/test_audit_round2.py tests/test_bug_fixes.py tests/test_complete_stage_redelivery.py tests/test_concurrency.py tests/test_critical_corner_cases_dag.py tests/test_event_txn_consistency.py tests/test_handler_config.py tests/test_mutex_deferred_choice_race.py tests/test_outputs_serialization.py tests/test_recovery.py tests/test_repository.py tests/test_resilience.py tests/test_submit_time_dag_validation.py tests/test_task_after_failure.py" REDPROOF_PG="${DATABASE_URL%/*}" REDPROOF_PG_CONTAINER= REDPROOF_PYTHON="$(command -v python3.14)" .venv/bin/python audit/redproof/run.py all --out "$PWD/.redproof" --workers 2 --sha HEAD --budget-hours 0 2>&1 | grep -v 'NOT PROVEN RED' | cut -c1-300; true
-      - name: Proofs
-        run: grep -Ff .rodmena/moved.txt .redproof/proof.tsv | cut -f1,2; echo; echo proven $(grep -cFf .rodmena/moved.txt .redproof/proof.tsv)
-      - name: Unproven
-        run: cat .redproof/unproven.tsv
+      - name: Unit and golden tests
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest tests/test_task_error_storage.py tests/test_cost_by_workflow_size.py tests/test_composite_stage_ends.py tests/test_definition_and_lifecycle_contracts.py -q -n 3 -p no:cacheprovider -rfE

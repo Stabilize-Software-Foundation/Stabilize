@@ -23,7 +23,7 @@ tests/test_cli_schema_selection.py::test_a_maintenance_command_reaches_the_engin
 tests/test_cli_schema_selection.py::test_the_cli_reads_a_query_as_libpq_does[password=a+b]|AssertionError: assert {'host': 'h1'
 tests/test_cli_schema_selection.py::test_the_host_of_a_url_is_the_one_before_its_path[postgres://h1/db?application_name=a@h2/x-expected0]|AssertionError: assert {'host': 'h2'
 tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[sqlite-True-after]|child=TERMINAL p=RUNNING
-tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[sqlite-True-builder]|RUNNING bad=RUNNING
+tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[sqlite-True-builder]|RUNNING a=SUCCEEDED bad=RUNNING
 tests/test_composite_stage_ends.py::test_a_repeated_completion_leaves_a_parent_with_a_suspended_child_open[sqlite-hold]|p=CANCELED setup=CANCELED
 tests/test_composite_stage_ends.py::test_a_soft_failed_child_does_not_strand_the_child_behind_it[sqlite-False-after]|first=FAILED_CONTINUE next=NOT_STARTED p=RUNNING second=NOT_STARTED
 tests/test_composite_stage_ends.py::test_a_suspended_after_stage_keeps_its_parent_open[sqlite-softfail]|p=SUCCEEDED quick=FAILED_CONTINUE waits=SUSPENDED
@@ -33,7 +33,7 @@ tests/test_composite_stage_ends.py::test_recovery_leaves_an_after_stage_to_its_p
 tests/test_cost_by_workflow_size.py::test_a_join_reads_its_upstream_stages_once[sqlite]|AssertionError: [{'join': 1, 'a': 2, 'b': 2}
 tests/test_cost_by_workflow_size.py::test_a_workflow_is_loaded_from_sqlite_with_three_statements[30]|AssertionError: ["SELECT id, type, application
 tests/test_cost_by_workflow_size.py::test_checking_whether_two_ancestors_are_ordered_does_not_visit_the_stages_behind_them|lookups with 5 layers of ancestors and
-tests/test_cost_by_workflow_size.py::test_joined_lists_keep_order_and_equal_items_once|AssertionError: assert ([{'id': 1
+tests/test_cost_by_workflow_size.py::test_joined_lists_keep_order_and_equal_items_once[hashable]|AssertionError: assert ([{'id': 1
 tests/test_cost_by_workflow_size.py::test_joining_two_long_lists_compares_each_item_a_few_times|comparisons for two lists of 400 items
 tests/test_cost_by_workflow_size.py::test_reading_ancestor_outputs_does_not_grow_with_siblings[sqlite]|bytes read with 1 sibling and
 tests/test_cost_by_workflow_size.py::test_stage_rows_read_per_stage_do_not_grow_with_the_workflow[sqlite-join]|rows a stage at 20 stages
@@ -75,7 +75,7 @@ tests/test_failure_text.py::test_a_failed_task_keeps_its_error[sqlite-Raises]|as
 tests/test_failure_text.py::test_a_retried_task_names_its_last_error[sqlite]|'last_error': None
 tests/test_failure_text.py::test_a_text_under_the_exception_key_does_not_stop_the_stage[sqlite]|assert [] == ['disk is full']
 tests/test_held_deliveries.py::test_a_claimed_stage_is_planned_with_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-jump]|from_outside
-tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-cancel-jump]|atus.CANCELED) == (WorkflowStat
+tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-cancel-jump]|the running task of the new run was canceled
 tests/test_held_deliveries.py::test_a_message_whose_stage_is_reset_while_it_is_handled_has_no_effect[sqlite-start_task-jump]|RUNNING
 tests/test_held_deliveries.py::test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not_finished[sqlite]|'from_slow': 1
 tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-restart]|'from_x': 2
@@ -116,9 +116,9 @@ tests/test_jumps_through_joins.py::test_a_jump_target_that_waits_for_a_slot_stil
 tests/test_jumps_through_joins.py::test_a_merge_runs_in_each_pass_of_a_loop[sqlite-chosen]|TERMINAL check=NOT_STARTED mm=TERMINAL outside=SUCCEEDED x=SUCCEEDED
 tests/test_jumps_through_joins.py::test_the_jump_history_does_not_grow_without_a_bound[sqlite]|entries are rewritten with the stage on every jump
 tests/test_jumps_through_joins.py::test_the_log_names_the_limit_that_applies[sqlite-loop]|Jumping from stage L_loopback to L_condition (jump #1/7)
-tests/test_late_upstreams.py::test_a_multi_merge_runs_for_an_upstream_that_completes_after_it[sqlite]|TERMINAL end=NOT_STARTED join=CANCELED late=TERMINAL quick=SUCCEEDED
-tests/test_late_upstreams.py::test_a_parent_goes_on_when_a_branch_ends_after_the_join_of_its_children[sqlite-before-MULTI_MERGE]|p-join=CANCELED p-late=TERMINAL
-tests/test_late_upstreams.py::test_a_parent_waits_for_the_outstanding_firing_of_a_child[sqlite-before]|join=SUCCEEDED ran=['p', 'end']
+tests/test_late_upstreams.py::test_a_multi_merge_runs_for_an_upstream_that_completes_after_it[sqlite]|quick=SUCCEEDED ran=['quick', 'join', 'end']
+tests/test_late_upstreams.py::test_a_parent_goes_on_when_a_branch_ends_after_the_join_of_its_children[sqlite-before-MULTI_MERGE]|RUNNING p=RUNNING p-join=SUCCEEDED p-late=SUCCEEDED
+tests/test_late_upstreams.py::test_a_parent_waits_for_the_outstanding_firing_of_a_child[sqlite-before]|quick=SUCCEEDED ran=['p', 'end']
 tests/test_late_upstreams.py::test_a_split_may_leave_out_its_own_edge_into_a_join[sqlite-DISCRIMINATOR]|RUNNING first=RUNNING join=NOT_STARTED other=NOT_STARTED
 tests/test_late_upstreams.py::test_a_workflow_does_not_complete_before_an_outstanding_firing[sqlite-False]|SUCCEEDED join=SUCCEEDED late=SUCCEEDED quick=SUCCEEDED ran=[]
 tests/test_late_upstreams.py::test_stages_appended_to_a_graph_follow_one_another|Cannot connect stages with different parents

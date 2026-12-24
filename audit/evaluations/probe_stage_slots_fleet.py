@@ -44,6 +44,7 @@ KEY = "_concurrency_key"
 LIMIT = "_concurrency_limit"
 WAITING = "_concurrency_waiting_since"
 LEASE = timedelta(seconds=2)
+WRITES = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE)\b")
 
 
 def _open(kind: str, url: str, create: bool) -> tuple[Any, Any]:
@@ -211,6 +212,12 @@ def _counted(kind: str, url: str, directory: str, name: str, python: str, keyed:
     return dict(json.loads(Path(out).read_text())) if os.path.exists(out) else {}
 
 
+def _reads(text: str) -> bool:
+    """Whether a statement is a SELECT, also one behind a WITH clause that changes no row."""
+    upper = text.upper()
+    return upper.startswith("SELECT ") or (upper.startswith("WITH ") and not WRITES.search(upper))
+
+
 def same_statements(kind: str, url: str, directory: str, old_python: str) -> tuple[bool, str]:
     old = _counted(kind, url, directory, "old", old_python, keyed=False)
     new = _counted(kind, url, directory, "new", sys.executable, keyed=False)
@@ -223,7 +230,7 @@ def same_statements(kind: str, url: str, directory: str, old_python: str) -> tup
     differing = sorted(
         f"{old['statements'].get(text, 0)} -> {new['statements'].get(text, 0)}: {text[:160]}"
         for text in set(old["statements"]) | set(new["statements"])
-        if not text.upper().startswith("SELECT ")
+        if not _reads(text)
         and old["statements"].get(text, 0) != new["statements"].get(text, 0)
     )
     ok = not differing and totals[1] <= totals[0] and totals[2] > totals[1]

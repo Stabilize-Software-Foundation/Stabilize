@@ -102,7 +102,7 @@ def _parent(context: dict[str, Any] | None = None) -> StageExecution:
 
 
 def _names(wf: Any) -> str:
-    return " ".join(f"{s.name}={s.status.name}" for s in wf.stages)
+    return " ".join(sorted(f"{s.name}={s.status.name}" for s in wf.stages))
 
 
 @pytest.mark.parametrize("quick", ["named", "softfail"])

@@ -164,10 +164,11 @@ def test_joining_two_long_lists_compares_each_item_a_few_times() -> None:
     assert compared[0] <= 6 * n, f"{compared[0]} comparisons for two lists of {n} items"
 
 
-def test_joined_lists_keep_order_and_equal_items_once() -> None:
+@pytest.mark.parametrize("sets", [[], [{1, 2}, {2, 1}]], ids=["hashable", "with_sets"])
+def test_joined_lists_keep_order_and_equal_items_once(sets: list[Any]) -> None:
     first = [{"id": 1, "tags": ["x"]}, 2, None, [1, [2]]]
-    second = [{"tags": ["x"], "id": 1.0}, 2.0, "2", [1, [2]], {"id": 1}, "2", {1, 2}, {2, 1}]
+    second = [{"tags": ["x"], "id": 1.0}, 2.0, "2", [1, [2]], {"id": 1}, "2", *sets]
     outputs = {"a": {"rows": list(first)}, "b": {"rows": list(second)}}
     merged = merge_ancestor_outputs(["a", "b"], outputs, {"a": set(), "b": {"a"}})
-    assert merged["rows"] == [*first, "2", {"id": 1}, {1, 2}]
+    assert merged["rows"] == [*first, "2", {"id": 1}, *sets[:1]]
     assert outputs["a"]["rows"] == first and outputs["b"]["rows"] == second

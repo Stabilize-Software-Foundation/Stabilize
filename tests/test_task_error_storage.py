@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -15,6 +17,15 @@ from tests.flow_engine import Engine, show, stage
 MESSAGES = {"plain": "plain text", "nul": "nul \x00 inside", "surrogate": "lone \ud800 surrogate"}
 
 
+@pytest.fixture
+def unlogged() -> Iterator[None]:
+    """No captured log in the report of the test, which pytest-xdist cannot send with a lone surrogate in it."""
+    logging.disable(logging.CRITICAL)
+    yield
+    logging.disable(logging.NOTSET)
+
+
+@pytest.mark.usefixtures("unlogged")
 @pytest.mark.parametrize("message", sorted(MESSAGES))
 def test_an_odd_exception_message_still_ends_the_task(repository: Any, queue: Any, message: str) -> None:
     runs: list[int] = []

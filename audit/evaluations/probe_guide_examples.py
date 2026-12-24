@@ -108,7 +108,7 @@ def snapshot(folder: str, change: Callable[[str], str] = str) -> str:
         exec(code, names)
     finally:
         reset_event_recorder()
-    status = names["state"].status
+    status = names["state"]["status"]
     return "" if status == workflow.status.name == "SUCCEEDED" else f"state {status!r}, workflow {workflow.status}"
 
 
