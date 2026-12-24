@@ -29,7 +29,7 @@ jobs:
           set -u
           export PATH="$PWD/.venv/bin:$PATH" STABILIZE_PROBE_SCHEMA=orchestration AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL"
           bad=0
-          for probe in probe_base_exception_task probe_concurrency_limit probe_dsn_ssl_params probe_event_store_no_ddl_by_default probe_parallel_leaf_not_terminal probe_pool_release_per_tenant probe_queue_id_capacity probe_recovered_runtask_type probe_redirect_without_target probe_retention_does_not_stall probe_signal_storage_degrades probe_start_task_skip probe_transient_retry_bounded; do
+          for probe in probe_schema_and_exists probe_base_exception_task probe_concurrency_limit probe_dsn_ssl_params probe_event_store_no_ddl_by_default probe_parallel_leaf_not_terminal probe_pool_release_per_tenant probe_queue_id_capacity probe_recovered_runtask_type probe_redirect_without_target probe_retention_does_not_stall probe_signal_storage_degrades probe_start_task_skip probe_transient_retry_bounded; do
             echo "=================================================================== $probe"
             timeout 900 .venv/bin/python "audit/evaluations/$probe.py"; rc=$?
             echo "--- $probe: exit $rc"
