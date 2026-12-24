@@ -1,7 +1,7 @@
 # #153: Cost per stage grows with the size of the workflow
 
 - Ticket: issuedb #153
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -52,6 +52,8 @@
 ## VERIFICATION
 
 CI pipeline 10589 at commit `fa78009`, tests on the fixes and on `stabilize==0.40.0` from PyPI.
+
+The gate of pull request 20 at fc9f7bc, pipeline 10603, ran the same tests again: 4,645 passed on Python 3.14 (job 51977) and 4,634 on 3.11 (51979), 201 of 201 red on 0.40.0 (51981), 729 of 729 manual proofs (51992 to 51999).
 
 - [x] REQ-01: `tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage` 12 passed; `tests/test_cost_by_workflow_size.py::test_reading_ancestor_outputs_does_not_grow_with_siblings` 2 passed (2 of 2 failed on 0.40.0)
 - [x] REQ-02: `tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do` 12 passed; `tests/test_cost_by_workflow_size.py::test_stage_rows_read_per_stage_do_not_grow_with_the_workflow` 4 passed (4 of 4 failed on 0.40.0)

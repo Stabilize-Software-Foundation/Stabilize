@@ -1,7 +1,7 @@
 # #154: Statements in the guide that the engine does not keep
 
 - Ticket: issuedb #154
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -33,6 +33,8 @@ Solution domain: documentation that follows the tested behaviour; concept: each 
 ## VERIFICATION
 
 CI pipeline 10589 at commit `fa78009`, tests on the fixes and on `stabilize==0.40.0` from PyPI.
+
+The gate of pull request 20 at fc9f7bc, pipeline 10603, ran the same tests again: 4,645 passed on Python 3.14 (job 51977) and 4,634 on 3.11 (51979), 201 of 201 red on 0.40.0 (51981), 729 of 729 manual proofs (51992 to 51999).
 
 - [x] REQ-01: `docs/guide/flow_control.rst`, OR-join section, read against `dag/readiness.py`; `tests/test_workflow_control_flow_patterns_combined.py::test_or_split_with_or_join_end_to_end` and `tests/test_branch_pruning.py` pass in the suite
 - [x] REQ-02: `docs/guide/flow_control.rst`, loop section; `probe_random_flows.py` loop mode runs loops of more passes than `_max_jumps`, and `tests/test_jumps_through_joins.py::test_the_log_names_the_limit_that_applies` asserts the log line

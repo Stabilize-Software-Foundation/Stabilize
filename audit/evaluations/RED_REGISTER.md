@@ -512,3 +512,9 @@ because it measured the lock from the start of the handler. Under load that test
 51973), and the version that measures from the claim passed 204 of 204 (#156). A second diff for it makes 729.
 The four red-proof shards failed or timed out as before (#115): 1,579, 1,515 and 1,588 proven in shards 2 to
 4, none of the 32 new test files among the unproven.
+
+Pull request 20 at fc9f7bc, pipeline 10603, the gate of 0.41.0: 4,645 tests passed on Python 3.14 (job 51977)
+and 4,634 on 3.11 (51979), 201 of 201 tests and 2 of 2 probes went red on published 0.40.0 (51981), 729 of 729
+manual proofs succeeded (51992 to 51999), and 0 of 437 and 2 of 395 random workflows differed in the upgrade
+job, the two also under 0.40.0 alone (51982). The other deciding jobs succeeded. The merge of the pull request
+(50972b3, the same tree) cancelled the four red-proof shards after 77 minutes.
