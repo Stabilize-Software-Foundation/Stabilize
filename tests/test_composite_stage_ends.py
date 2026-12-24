@@ -210,6 +210,29 @@ def test_a_planning_failure_ends_the_stage(repository: Any, queue: Any, fault: s
     assert ("bad" in eng.mark.ran) == (fault == "none")
 
 
+def test_recovery_ends_a_stage_whose_planning_failed(repository: Any, queue: Any) -> None:
+    class Unplanned(StageDefinitionBuilder):
+        @property
+        def type(self) -> str:
+            return "unplanned"
+
+        def before_stages(self, stage: StageExecution, graph: Any) -> None:
+            raise RuntimeError("cannot plan")
+
+    register_builder(Unplanned())
+    eng = Engine(repository, queue, {})
+    handler = eng.processor._handlers[CompleteStage]
+    original = handler.handle
+    handler.handle = lambda message: None
+    left = eng.run([stage("bad", "mark", type="unplanned")])
+    assert by_ref(left, "bad").status == S.RUNNING, show(left, eng)
+    handler.handle = original
+    recover_on_startup(repository, queue)
+    ended = eng.drive(left.id)
+    assert eng.mark.ran == [], f"recovery ran the tasks of a stage without a plan: {show(ended, eng)}"
+    assert ended.status == S.TERMINAL, show(ended, eng)
+
+
 @pytest.mark.parametrize("phase", ["before", "after"])
 @pytest.mark.parametrize("fault", [False, True])
 def test_a_child_whose_completion_raises_ends_its_parent(repository: Any, queue: Any, phase: str, fault: bool) -> None:

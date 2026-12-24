@@ -29,6 +29,7 @@ tests/test_composite_stage_ends.py::test_a_soft_failed_child_does_not_strand_the
 tests/test_composite_stage_ends.py::test_a_suspended_after_stage_keeps_its_parent_open[sqlite-softfail]|p=SUCCEEDED quick=FAILED_CONTINUE waits=SUSPENDED
 tests/test_composite_stage_ends.py::test_no_child_is_left_live_when_its_parent_halts[sqlite]|p=TERMINAL setup=TERMINAL waits=SUSPENDED
 tests/test_composite_stage_ends.py::test_recovery_does_not_run_tasks_after_a_failed_before_stage[sqlite]|p=TERMINAL setup=TERMINAL
+tests/test_composite_stage_ends.py::test_recovery_ends_a_stage_whose_planning_failed[sqlite]|recovery ran the tasks of a stage without a plan
 tests/test_composite_stage_ends.py::test_recovery_leaves_an_after_stage_to_its_parent[sqlite-RUNNING]|parent task RUNNING: [
 tests/test_cost_by_workflow_size.py::test_a_join_reads_its_upstream_stages_once[sqlite]|AssertionError: [{'join': 1, 'a': 2, 'b': 2}
 tests/test_cost_by_workflow_size.py::test_a_workflow_is_loaded_from_sqlite_with_three_statements[30]|AssertionError: ["SELECT id, type, application

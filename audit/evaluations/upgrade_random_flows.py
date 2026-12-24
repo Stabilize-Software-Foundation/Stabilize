@@ -1,7 +1,8 @@
 """Random workflows in flight under one release finish under another, and under two that take turns (#149).
 
-The workflows are those of probe_random_flows.py, without milestone gates and cancel regions. Each has a
-SQLite file of its own in UPGRADE_DIR. A phase runs under the interpreter that starts it:
+The workflows are those of probe_random_flows.py, without milestone gates and cancel regions and with one
+before-stage and one after-stage at most. Each has a SQLite file of its own in UPGRADE_DIR. A phase runs under
+the interpreter that starts it:
 
   --phase draw    (the older release) keep the workflows that this release alone ends as the model expects in
                   three delivery orders, start each again and handle a part of its messages. That part can be all
@@ -75,10 +76,15 @@ State = dict[str, Any]
 
 
 def drawn(mode: str, seed: int) -> dict[str, Node]:
-    """The workflow of a seed, without the milestones and regions that need an operator or changed their rule."""
+    """The workflow of a seed, without the milestones and regions that need an operator or changed their rule.
+
+    Of two before-stages or after-stages one is kept, because 0.40.0 cannot plan a second one that is appended.
+    upgrade_inflight.py covers a stage that was left without a plan.
+    """
     nodes = spec(seed, loops=mode == "loop", stops=mode == "stop", grows=mode == "grow")
     for node in nodes.values():
         node.milestone = node.region = None
+        node.before, node.after = min(node.before, 1), min(node.after, 1)
     return nodes
 
 

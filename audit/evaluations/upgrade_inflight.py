@@ -13,6 +13,8 @@ different interpreter:
   B  each polling task resumes from its persisted poll count: total polls per
      task == POLLS_TOTAL (at least 2 before), none restarted from zero
   C  CONTROL a workflow started under the new release in the same database SUCCEEDS
+  D  a stage that the old release left RUNNING because it could not plan it (it appends two before-stages)
+     stays RUNNING until a recovery pass, and then ends as TERMINAL with none of its tasks run
 
 The task module is this file, so both interpreters register the same tasks.
 """
@@ -36,7 +38,8 @@ STATE_FILE = Path(os.environ.get("UPGRADE_STATE_FILE", "/tmp/stabilize-upgrade-s
 
 
 def _registry() -> Any:
-    from stabilize import StageExecution, TaskRegistry, TaskResult
+    from stabilize import StageExecution, TaskExecution, TaskRegistry, TaskResult
+    from stabilize.stages.builder import StageDefinitionBuilder, register_builder
     from stabilize.tasks.interface import RetryableTask, Task
 
     class Poll(RetryableTask):
@@ -57,6 +60,18 @@ def _registry() -> Any:
         def execute(self, stage: StageExecution) -> TaskResult:
             return TaskResult.success(outputs={"ok": True})
 
+    class TwoAppended(StageDefinitionBuilder):
+        @property
+        def type(self) -> str:
+            return "two_appended"
+
+        def before_stages(self, stage: StageExecution, graph: Any) -> None:
+            for name in ("first", "second"):
+                child = StageExecution(ref_id=f"{stage.ref_id}-{name}", type="upgrade", name=name)
+                child.tasks = [TaskExecution.create("ok", "ok", stage_start=True, stage_end=True)]
+                graph.append(child)
+
+    register_builder(TwoAppended())
     r = TaskRegistry()
     r.register("poll", Poll)
     r.register("ok", Ok)
@@ -87,6 +102,29 @@ def _workflows() -> list[Any]:
     return out
 
 
+def _without_plan(store: Any, queue: Any, proc: Any) -> str:
+    """Start a workflow whose only stage this release may be unable to plan, and handle all its messages."""
+    from stabilize import Orchestrator, StageExecution, TaskExecution, Workflow
+
+    tasks = [TaskExecution.create("poll", "poll", stage_start=True, stage_end=True)]
+    stage = StageExecution(ref_id="p", type="two_appended", name="p", tasks=tasks)
+    workflow = Workflow.create(application="upgrade", name="without-plan", stages=[stage])
+    store.store(workflow)
+    Orchestrator(queue, store=store).start(workflow)
+    _drive(proc, lambda: queue.size() == 0, 20)
+    return str(workflow.id)
+
+
+def _drive(proc: Any, done: Any, seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not done():
+        try:
+            if not proc.process_one():
+                time.sleep(0.02)
+        except Exception:
+            pass
+
+
 def _open(dsn: str) -> tuple[Any, Any, Any]:
     from stabilize import PostgresQueue, PostgresWorkflowStore, QueueProcessor
 
@@ -110,20 +148,15 @@ def phase_old(dsn: str) -> int:
     mg_up(dsn)
     store, queue, proc = _open(dsn)
     queue.clear()
+    without_plan = _without_plan(store, queue, proc)
     ids = []
     for wf in _workflows():
         store.store(wf)
         Orchestrator(queue, store=store).start(wf)
         ids.append(wf.id)
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline and not all(_polls(store, i) >= 2 for i in ids):
-        try:
-            if not proc.process_one():
-                time.sleep(0.02)
-        except Exception:
-            pass
+    _drive(proc, lambda: all(_polls(store, i) >= 2 for i in ids), 60)
     before = {i: _polls(store, i) for i in ids}
-    STATE_FILE.write_text(json.dumps({"ids": ids, "before": before}))
+    STATE_FILE.write_text(json.dumps({"ids": ids, "before": before, "without_plan": without_plan}))
     print(f"[INFO] old phase: {len(ids)} workflows, polls before upgrade={sorted(before.values())}, queued={queue.size()}")
     return 0 if all(2 <= v < POLLS_TOTAL for v in before.values()) else 1
 
@@ -132,6 +165,7 @@ def phase_new(dsn: str) -> int:
     import stabilize
     from stabilize import Orchestrator
     from stabilize.cli.commands import mg_up
+    from stabilize.recovery import recover_on_startup
 
     print(f"[INFO] new phase: stabilize {stabilize.__version__} from {stabilize.__file__}")
     mg_up(dsn)
@@ -141,14 +175,7 @@ def phase_new(dsn: str) -> int:
     store.store(control)
     Orchestrator(queue, store=store).start(control)
     ids = state["ids"]
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline and not all(store.retrieve(i).status.is_complete for i in [*ids, control.id]):
-        try:
-            if not proc.process_one():
-                time.sleep(0.02)
-        except Exception:
-            pass
-    failures = 0
+    _drive(proc, lambda: all(store.retrieve(i).status.is_complete for i in [*ids, control.id]), 90)
     statuses = {i: store.retrieve(i).status.name for i in ids}
     ok_a = all(s == "SUCCEEDED" for s in statuses.values())
     print(f"[{'PASS' if ok_a else 'FAIL'}] A old-release workflows finish: {sorted(statuses.values())}")
@@ -161,7 +188,16 @@ def phase_new(dsn: str) -> int:
     c = store.retrieve(control.id).status.name
     ok_c = c == "SUCCEEDED"
     print(f"[{'PASS' if ok_c else 'FAIL'}] C CONTROL new-release workflow: {c}")
-    failures = sum(not x for x in (ok_a, ok_b, ok_c))
+    without_plan = state["without_plan"]
+    left = store.retrieve(without_plan).status.name
+    recover_on_startup(store, queue, application="upgrade")
+    _drive(proc, lambda: store.retrieve(without_plan).status.is_complete, 30)
+    ended = store.retrieve(without_plan).status.name
+    polls = CALLS.get(without_plan, 0)
+    ok_d = (left, ended, polls) == ("RUNNING", "TERMINAL", 0)
+    verdict = "PASS" if ok_d else "FAIL"
+    print(f"[{verdict}] D a stage without a plan: {left} after the upgrade, {ended} after recovery, polls {polls}")
+    failures = sum(not x for x in (ok_a, ok_b, ok_c, ok_d))
     print("VERDICT: PASS — in-flight work survives the upgrade" if failures == 0 else "VERDICT: FAIL")
     return 1 if failures else 0
 

@@ -274,7 +274,9 @@ def test_an_instance_running_when_the_loop_jumps_back_is_skipped_and_does_not_ru
     loop.release("mi", *later)
     status = loop.complete(timeout=6.0)
     ended = loop.stages()[first[0]]
-    assert ended.status == WorkflowStatus.SKIPPED, f"an instance that was running at the jump ended {ended.status.name}"
+    assert ended.status == WorkflowStatus.SKIPPED, (
+        f"an instance that was running at the jump ended {ended.status.name}"
+    )
     assert [task.status.name for task in ended.tasks] == ["SKIPPED"]
     assert ended.requisite_stage_ref_ids == set()
     assert ended.context.get("_mi_detached") is True
@@ -347,7 +349,9 @@ def test_an_instance_waiting_for_a_slot_when_the_loop_jumps_back_is_skipped_and_
     assert CALLS[first[0]] == calls[first[0]] and first[1] not in CALLS
 
 
-def test_an_instance_detached_by_hand_before_the_jump_is_left_as_it_is(repository: WorkflowStore, queue: Queue) -> None:
+def test_an_instance_detached_by_hand_before_the_jump_is_left_as_it_is(
+    repository: WorkflowStore, queue: Queue
+) -> None:
     loop = Loop(repository, queue, gated=True)
     LEFT["jumps"] = 1
     assert loop.holding("mi")

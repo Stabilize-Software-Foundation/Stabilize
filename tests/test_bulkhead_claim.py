@@ -98,12 +98,9 @@ def test_the_sqlite_claim_reads_the_task_type_only_while_a_type_is_skipped() -> 
     assert empty == plain
     assert len(skipping) == 1, skipping
     assert "task_type" in skipping[0]
-    assert (
-        skipping[0].replace(
-            " AND NOT (message_type = 'RunTask' AND json_extract(payload, '$.task_type') IN ('alpha'))", ""
-        )
-        == plain[0]
-    )
+    assert skipping[0].replace(
+        " AND NOT (message_type = 'RunTask' AND json_extract(payload, '$.task_type') IN ('alpha'))", ""
+    ) == plain[0]
 
 
 def test_the_postgres_claim_is_the_0_38_0_statement_while_nothing_is_skipped() -> None:

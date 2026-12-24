@@ -108,7 +108,9 @@ def capped(
 
 def occupying(repository: WorkflowStore, workflow_id: str, key: str) -> list[str]:
     return sorted(
-        s.ref_id for s in repository.retrieve(workflow_id).stages if s.context.get(KEY) == key and s.status in OCCUPYING
+        s.ref_id
+        for s in repository.retrieve(workflow_id).stages
+        if s.context.get(KEY) == key and s.status in OCCUPYING
     )
 
 
