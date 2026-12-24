@@ -56,7 +56,7 @@ ANSWER_LENGTH = struct.Struct("!Q")
 READ_BYTES = 1 << 20
 
 
-class _AnswerTimeout(Exception):
+class _AnswerTimeoutError(Exception):
     pass
 
 
@@ -101,7 +101,7 @@ def _receive(reader: Connection, worker_ended: int, deadline: float) -> ProcessR
     """The worker's whole answer, or None when the worker ended or closed the pipe before it had sent one.
 
     Raises:
-        _AnswerTimeout: The deadline passed before the whole answer had arrived.
+        _AnswerTimeoutError: The deadline passed before the whole answer had arrived.
     """
     received = bytearray()
     while True:
@@ -119,7 +119,7 @@ def _receive(reader: Connection, worker_ended: int, deadline: float) -> ProcessR
         elif ready:
             return None
         else:
-            raise _AnswerTimeout
+            raise _AnswerTimeoutError
 
 
 def _stop(process: SpawnProcess) -> None:
@@ -233,7 +233,7 @@ class ProcessIsolatedTaskExecutor:
             answer = _receive(reader, process.sentinel, time.monotonic() + effective_timeout)
             process.join(timeout=10)
             return self._outcome(answer) if answer else self._ended_without_an_answer(process.exitcode)
-        except _AnswerTimeout:
+        except _AnswerTimeoutError:
             _stop(process)
             hooked = self._on_timeout(task, stage, effective_timeout)
             if hooked is not None:

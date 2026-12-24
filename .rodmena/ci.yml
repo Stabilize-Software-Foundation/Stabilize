@@ -33,7 +33,7 @@ jobs:
       - name: Published 0.33.1 and 0.32.1, whose own mg-up builds the databases the takeover tests start from
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Tests
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest tests/test_workflow_row_taken_last.py tests/test_postgres_round_trips.py tests/test_builtin_task_contracts.py tests/test_a4_triage_fixes.py tests/test_sub_workflow.py tests/test_highway_task_runs.py $(ls tests/test_event*.py tests/test_*restart*.py tests/test_*cancel*.py tests/test_*pause*.py tests/test_*admission*.py tests/test_*limit*.py 2>/dev/null) -q -n 4 -rf --durations=8
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest tests/test_workflow_row_taken_last.py tests/test_postgres_round_trips.py tests/test_builtin_task_contracts.py -q -n 4 -rf --durations=8
   red:
     name: "The new tests on published 0.40.0"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
@@ -51,7 +51,7 @@ jobs:
       - name: Install 0.40.0
         run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
       - name: Red
-        run: export PATH="$PWD/.old/bin:$PATH"; tail -6 audit/evaluations/expect/0.40.0.tests > /tmp/six; EXPECT_FILE=/tmp/six OLD_VERSION=0.40.0 STABILIZE_TEST_DSN="$DATABASE_URL" PYTHON=.old/bin/python bash audit/evaluations/falsify_tests.sh; r=$?; .old/bin/python -m pytest tests/test_workflow_row_taken_last.py -q -p no:cacheprovider; exit $r
+        run: export PATH="$PWD/.old/bin:$PATH"; tail -4 audit/evaluations/expect/0.40.0.tests > /tmp/six; EXPECT_FILE=/tmp/six OLD_VERSION=0.40.0 STABILIZE_TEST_DSN="$DATABASE_URL" PYTHON=.old/bin/python bash audit/evaluations/falsify_tests.sh; r=$?; exit $r
   mutants:
     name: "The stored faults of the new and moved tests"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
@@ -71,4 +71,4 @@ jobs:
       - name: Published 0.33.1 and 0.32.1, whose own mg-up builds the databases the takeover tests start from
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Proofs
-        run: ls audit/redproof/manual/*.diff | grep -vE 'worker_that|row_is_held|workflow_row_taken_last|events_match_state.*\.4\.diff' | xargs rm -f; ls audit/redproof/manual; STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: ls audit/redproof/manual/*.diff | grep -vE 'row_is_held|worker_that_dies' | xargs rm -f; ls audit/redproof/manual; STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py

@@ -363,6 +363,8 @@ def _held_for(traced: Traced, change: str, stages: int, monkeypatch: pytest.Monk
         patch.setattr(PostgresTransaction, "update_workflow_status", updated)
         patch.setattr(psycopg.Connection, "commit", committed)
         workflow, expected = CHANGES[change](traced, stages)
+    while (left_over := traced.queue.poll_one()) is not None:
+        traced.queue.ack(left_over)
     assert traced.store.retrieve(workflow.id).status == expected
     assert len(holds) == 1, f"{len(holds)} transactions updated the workflow row"
     return holds[0]

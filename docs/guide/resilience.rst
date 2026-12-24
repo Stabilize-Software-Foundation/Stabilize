@@ -623,7 +623,8 @@ mode, which can terminate the worker process:
 The task, the stage's context and the result have to be picklable. An exception that cannot be sent
 back is raised in the engine as a ``TransientError`` when it was transient and as a ``RuntimeError``
 otherwise, with its type and text. A worker process that dies ends the task at once with its exit
-code.
+code. The timeout covers the task and the transfer of its result. A worker process that is still there
+5 seconds after SIGTERM is killed.
 
 Distributed Task Lease (opt-in)
 -------------------------------

@@ -6,7 +6,7 @@ test-id: tests/test_builtin_task_contracts.py::test_a_worker_that_dies_while_it_
              part = os.read(reader.fileno(), READ_BYTES)
              if not part:
 -                return None
-+                raise _AnswerTimeout
++                raise _AnswerTimeoutError
              received += part
          elif ready:
              return None
