@@ -1,5 +1,373 @@
 # Changelog
 
+## [0.41.0] - 2026-12-24
+
+An audit of the flow control, jump, loop, task, event and command line code found faults that the test
+suite did not cover. They were reproduced on the published 0.40.0 unless the entry says otherwise, and
+are fixed here (#147, #149 to #157). No schema change is needed and no message type is added. The upgrade
+notes below list the behaviours that change.
+
+### Fixed: circuit breakers (#155)
+
+- **One workflow's failures stopped other workflows.** The guide promises one circuit breaker for each
+  workflow and task type. The library that keeps the breakers ignored the workflow id, and all workflows
+  of a process shared one breaker for each task type. With `MG_DATABASE_URL` set, all workers and all
+  tenants shared it. Ten calls of a type with five failures in one workflow stopped that type everywhere
+  for 30 s, and each refused delivery spent an attempt of a healthy task. The workflow id is now part of
+  the key.
+
+- **Breaker state ends with its workflow.** The engine writes a breaker to PostgreSQL from its first
+  failure on and deletes it when the workflow completes. The first task of a type in a workflow opens one
+  connection for its breaker when it succeeds, where 0.40.0 opened three.
+
+### Fixed: starts, joins and recovery (#149)
+
+- **A stage that lost a race at its start is started again.** When another transaction changed the
+  stage row while `StartStage` claimed or planned it, 0.40.0 acknowledged the message. The stage then
+  never started, or stayed RUNNING without a plan. The engine now reads the row again and repeats the
+  start.
+
+- **Milestones.** A stage gated by `milestone_ref_id` started at once in 0.40.0. It now stays
+  NOT_STARTED until the milestone stage reaches `milestone_status`, and it is evaluated whenever that
+  stage starts or completes. When the status can no longer be reached, the gated stage is skipped.
+  `Workflow.create` refuses a milestone that can only start after the stage it gates.
+
+- **Joins.** A multi-merge stage fired one time too many when a split had left out one of its
+  upstreams. An N-of-M join that could no longer reach its threshold waited for
+  `max_stage_wait_retries` attempts, one hour by default, and now ends as TERMINAL. A workflow was
+  completed as CANCELED while a sibling branch still had a stage to start.
+
+- **Late upstreams.** An upstream that completed after a multi-merge stage had completed started no run
+  of it, and the workflow could complete without that run. The merge stage now runs once for each
+  upstream that completes, and each run includes its before-stages and after-stages. A discriminator,
+  N-of-M or multi-merge join among the children of a stage left the parent RUNNING for good when a
+  slower branch ended after the join. A workflow canceled before the last run of a merge stage ended as
+  SUCCEEDED and now ends as CANCELED.
+
+- **A split that leaves out its own edge into a join.** When an OR-split did not choose its direct edge
+  into a discriminator or N-of-M join, its completion conflicted with itself on every retry, and the
+  workflow stayed RUNNING.
+
+- **Halted branches.** A join can wait for a stage that sits behind a canceled one, or behind one that
+  failed with `failPipeline: False`. When the last branch to complete led into that join, the workflow
+  stayed RUNNING until a recovery sweep. The same happened after a restart in a workflow with another
+  failed stage. Such a workflow now ends as soon as no other stage can run. A stage that failed with
+  `failPipeline: False` ended the workflow as SUCCEEDED while another branch waited for a signal, and
+  turned the result of a canceled workflow into SUCCEEDED. The workflow now waits for the signal, and a
+  canceled one ends as CANCELED.
+
+- **Added instances.** An instance that was added to a multi-instance stage while that stage was suspended
+  or paused started only after the stage had completed. A stage that waited for the instance then waited
+  for good. The instance now starts at once.
+
+- **Stages that wait for a slot.** A stage in line for a `concurrency_key` slot, or for a slot of its
+  `max_concurrency` group, may no longer be able to start because a stage it requires was canceled or was
+  restarted. It kept its place, and each free slot was offered to it. The stages behind it then started only
+  at their own check, up to 300 s later, and the workflow could stay RUNNING for good. The slot now goes to
+  the next stage in line, and the workflow ends when no waiting stage can start. Recovery also ends
+  workflows that 0.40.0 left in this state.
+
+- **Deferred choice.** If the member that won the choice was skipped or never started, the choice is
+  open again for the other members. In 0.40.0 none of them could start. When a workflow was canceled
+  before an `on_complete` group had a winner, the cancellation could count as the last failure of the
+  group, and the workflow ended as TERMINAL. It now ends as CANCELED.
+
+- **A deferred choice that nobody won.** When a member of an `on_complete` group had failed and the last
+  other member was then skipped, canceled, passed by a jump or unable to start, the failure was lost. The
+  workflow could end as SUCCEEDED. A stage that waited for the group and for another branch ran, although
+  nobody had won the choice. The member that failed last now ends as TERMINAL and the workflow fails, in
+  whatever order the members end. If you gate a stage on such a group, for example a deployment on one of
+  two approvals, check the workflows that ran with a disabled member.
+
+- **Before, after and on-failure stages.** The parent ended while one of its after-stages was
+  SUSPENDED, PAUSED or BUFFERED. The children of a failed parent kept running. A chain of children
+  stopped behind one that ended as FAILED_CONTINUE. A child whose planning or completion raised an
+  error left the parent RUNNING. A child that had not started when its parent or the workflow was canceled
+  stayed NOT_STARTED, and is now CANCELED.
+
+- **Recovery.** After a failed before-stage, or after the before-stages of a stage could not be planned,
+  recovery ran the tasks of that stage. It now completes the stage instead. Recovery also applies the same readiness rule as a normal start, and continues with
+  after-stages that had not started when the process died.
+
+- **Conditions.** `stageEnabled` is evaluated on the context the tasks of the stage would receive,
+  which includes the outputs of the ancestors. `and` and `or` stop at the first operand that decides
+  the result, as in Python.
+
+- **Slots with event sourcing.** With the events in the same SQLite database as the workflows, a stage with
+  a `concurrency_key` never started and its workflow stayed RUNNING. On PostgreSQL a stage that waited for a
+  slot was logged as RUNNING at each check.
+
+- **A start message delivered twice.** A stage that waits for a `concurrency_key` slot checks again when its
+  start message comes back. When a worker stalled past the lock of that message, a copy that was already
+  processed could stay in the queue. The engine counted on that copy and sent no other message, so the stage
+  waited until another slot was freed or recovery ran. The engine now ignores processed copies.
+
+### Fixed: jumps and loops (#150)
+
+- **A join on the path of a jump.** A backward jump did not reset a join between the target and the
+  jumping stage, and the workflow did not end. A forward jump did not start the stages outside its path
+  whose upstreams it had completed.
+
+- **Nested loops.** An inner loop used up the iteration count of its outer loop, and in other
+  arrangements it kept its own count from the previous pass. Each outer pass now gives the inner loop
+  its full `max_iterations`, and `loop_iteration` in a condition is the count of that loop. Workflows
+  that 0.40.0 stored inside a loop continue from the stored count.
+
+- **Messages that a worker held during a jump or a restart.** Both delete the queued messages of the stages
+  they reset, but 0.40.0 still accepted one that a second worker had already taken. A `SkipStage` from the pass
+  before skipped the stage in the next pass. A `StartTask` started a task before its stage had started, and
+  the stage then stayed RUNNING for good. Such a message now changes nothing. Because `StartTask` also names
+  the generation of its task, an old one is dropped however late it arrives. A stage that 0.40.0 left with a
+  task already run now runs all its tasks when it starts.
+
+- **Jumps and multi-merge stages.** A jump back to a multi-merge stage ran it once for each of its
+  upstreams, although they had not run again. It now runs once. A jump back to a stage before it runs it
+  for the upstreams that complete again, and once if none does.
+
+- **A mutex between two runs of a merge stage.** A multi-merge stage with a `mutex_key` kept the mutex while it
+  waited for its next run. If one of its upstreams with the same key was restarted at that moment, the two
+  waited for each other for good. The mutex is now released after each run.
+
+- **Outputs of a stage that runs again.** While a stage ran again after a jump or a restart, a stage further
+  behind it could start and found none of its outputs. It now gets those of the last complete run. The same
+  applies to a stage that a worker had claimed before the jump and that starts after the worker has died.
+
+- **A deferred choice that nobody won.** In an `on_complete` group whose members had all failed, a member that
+  was restarted, or run again by a jump, was skipped whatever its new result was. The stages behind the group
+  were skipped too, and the workflow ended as SUCCEEDED. The choice is now decided from the new result: the
+  member wins if it completes, and the group fails again if it does not.
+
+- **Values of an earlier pass.** A stage that ran again kept the values it had copied from its ancestors in
+  the pass before, also when a split had now left the branch out that supplied them. These values are now
+  removed, and a value that the stage itself declares for the same key applies again.
+
+- **Before-stages of a stage that runs again.** A jump, a loop or a restart planned the before-stages of
+  a stage once more for each pass. With a fixed `ref_id` the insert failed and the workflow stayed
+  RUNNING. Without one, the second pass ran the setup twice and the third pass three times. Each pass
+  now runs the stages planned in the first pass once, at every depth of nesting. On-failure stages of
+  an earlier pass are removed, where 0.40.0 ran them again after the parent had succeeded.
+
+- **Restarts.** A restarted multi-merge stage also ran for branches that a split had left out. When a
+  workflow had ended while another stage was about to start, a restart did not start that stage and the
+  workflow stayed RUNNING. The same happened after the restart of a stage whose upstream had not run and
+  could not run any more. The workflow now ends again, and the log names the stage. A restart directly
+  after a failure could meet the cancellation that the failed stage had sent to itself, and was canceled
+  by it.
+
+- **`max_iterations`.** A `repeat_until` loop whose condition never held ran its body
+  `max_iterations + 1` times. It now runs it `max_iterations` times.
+
+- **Loop bodies with their own graph.** `LoopBuilder` replaced the requisites that the stages of a body
+  declared with a chain. It now keeps them, and chains only the stages that declare none.
+
+- **Long chains and long histories.** A jump across more stages than Python's recursion limit failed.
+  `_jump_history` grew by one entry per jump and now keeps the latest 100.
+
+### Fixed: tasks (#151)
+
+- **`ShellTask` placeholders inside quotes.** A value placed between single quotes in the command could
+  end the quotes and run as shell code. The value is now quoted for the place in which it stands. The
+  task fails when the shell has no way to quote it there, for example when a line of the value would end
+  the here-document around it. Text that came from a value is no longer searched for placeholders.
+  Bash evaluates a word as arithmetic in places such as `[[ {n} -gt 5 ]]`, `$(({n}))` and `${a[{n}]}`, and
+  a value like `a[$(cmd)]` ran `cmd` there whatever its quotes were. These places now take a number only.
+
+- **A task whose error could not be stored ran again and again.** This happened when the message held a
+  NUL character or half of a surrogate pair, when `str()` of the exception failed, when its
+  `error_code` was not an `ErrorCode`, or when its `context_update` could not be written as JSON. The
+  failure is now stored and the task ends.
+
+- **One signal passed two waits.** The second waiting task of a stage read the signal that the first had
+  consumed. The signal's name and data are now removed when the next task starts.
+
+- **Sub-workflows.** `sub_workflow_outputs` was empty unless the child kept an `outputs` map in its
+  context. It now holds the outputs of the child's stages. The nesting depth counted the runs of the
+  stage, so a loop around a sub-workflow failed after ten passes while real nesting had no limit.
+
+- **`HighwayTask`.** A stage that ran again after a jump or in a loop received the result of its first
+  run, and the second of two Highway stages in a row received the result of the first. Each run now
+  submits its own Highway run, and a repeated delivery still sends the same idempotency key. Status
+  408, 429 and 5xx and a dropped connection are asked again at the next poll. The task also works under
+  `ProcessIsolatedTaskExecutor`, where it always failed.
+
+- **Output that is not UTF-8.** `PythonTask`, `DockerTask` and `SSHTask` failed on it, and a NUL
+  character in the output of any of them or of `ShellTask` ended the task on PostgreSQL. All four now
+  replace such bytes by U+FFFD. `PythonTask` returns `RESULT` when it cuts long output. `HTTPTask` reads
+  the charset in any letter case and falls back to UTF-8 for an unknown one.
+
+- **`ProcessIsolatedTaskExecutor`.** A worker that died without a result was noticed only at the task
+  timeout, and one that died while it sent its result kept the task waiting without a limit. Both are
+  now reported within 2 seconds. A worker that froze while it sent its result also kept the task waiting
+  without a limit. The task timeout now covers this case, and the worker process is killed (#157). A
+  worker that did not exit after it had sent its result and ignored SIGTERM kept running. It is now
+  killed after 15 seconds. A result or an exception that cannot be sent between processes is reported
+  with its type and text.
+
+- **Conflicts on a stage row.** `TransactionHelper` wrote the same stale object again for 3 to 31
+  seconds. It now raises `ConcurrencyError` at once, and the caller reads the row again. The critical
+  policy uses the `STABILIZE_ERROR_*` settings, which nothing read before.
+
+- **Model calls.** `LLMTask` ended the workflow on the first 429, 503 or dropped connection. The engine
+  now runs the task again, after the `Retry-After` seconds if the answer names them. `AgentLoopTask` does
+  the same until it has called a tool. A 400 counted as transient for a task of your own that uses
+  `LLMClient`, and is now permanent. Tools announce `list[str]`, `dict[str, Any]` and `int | None` by
+  their JSON type instead of as strings.
+
+- **`PythonTask` processes.** A timeout killed the script and left the processes it had started. The whole
+  process group is now killed. A script may begin with `from __future__` imports.
+
+- **`StageGraphBuilder.append`** raised `ValueError` on the second call for a graph. It now connects each
+  stage to the one appended before it.
+
+- **Smaller ones.** A `max` or `min` reducer returns null when every branch is null. A task registered
+  under a built-in alias such as `shell` replaces the built-in one. A `retry_after` that is negative,
+  infinite or not a number is ignored, and a longer one than a year is cut to a year. Merging list
+  outputs no longer changes the lists of the upstream stages.
+
+### Fixed: events, lifecycle, launcher and command line (#152)
+
+- **The error of a failed task is kept.** `task.failed` always said "Task failed", `stage.failed` could
+  say "Unknown error", and `task.retried` carried no error. The error is now on the task row and in the
+  three events, and the monitor shows it.
+
+- **Durable subscriptions.** A subscription stopped for good after ten failures. It now retries with a
+  delay that grows to 60 seconds, delivers no event twice because a later one failed, and reads a
+  backlog without a pause between the batches. Passing `max_errors` keeps the limit.
+
+- **Replay and time travel.** A state rebuilt from a snapshot lost its start and end times. On SQLite
+  a time with another UTC offset than the stored one selected the wrong events. A query was cut at
+  100,000 events. Replaying changed the snapshot object it started from.
+
+- **Replay shows what the store holds.** A stage that a jump, a restart or the next firing of a multi-merge
+  had reset kept the status of its last run in a replay, because no event named the change. A join that no
+  upstream could meet, a stage whose jump was refused and a canceled stage that had never run ended without
+  `stage.failed` or `stage.canceled`, and a subscriber to these events did not hear of them. The engine now
+  records `status.changed` for each change of a stage and the matching stage event for each end, and a
+  replay applies both. The text of a refused jump is in `stage.failed`.
+
+- **Actor and correlation id.** Both stayed on the worker's thread after a message. After a signal that named
+  a user, later events on that thread could name this user as the actor and carry the id of the user's
+  workflow, also for another workflow. Each message now starts with the actor `system` and its own workflow.
+
+- **Events after a lock error.** When a transaction ran again because the database was locked or reported a
+  deadlock, its `context.updated`, `outputs.updated` and `status.changed` events were lost.
+
+- **Event bus.** Progress events of a tenant's task did not reach the streams of that tenant. The queue
+  of a removed subscriber was kept for the life of the process. After a subscriber was replaced, events
+  published to the old one went to the new one.
+
+- **`LifecycleManager`.** `request_shutdown()` set a flag and ran nothing. It now runs the shutdown,
+  `wait_for_shutdown()` returns after the callbacks have finished, and an interpreter that exits
+  meanwhile waits for them.
+
+- **Launcher.** Join, split, mutex, choice, milestone, concurrency, cancel region and reducer settings
+  in a workflow file were stored in the context and had no effect. They are now set on the stage. An
+  unknown join or split type raises `ValueError`.
+
+- **Validation.** `Workflow.create_orchestration` applies the checks of `Workflow.create`, and an
+  unknown `milestone_status` is refused. `SchemaValidator` accepts a list of types, refuses a boolean as
+  a number, searches a `pattern` in the value as JSON Schema defines it, compares `multipleOf` in
+  decimal arithmetic and handles `uniqueItems` for maps and lists. `enum`, `const` and `uniqueItems`
+  treat `1` and `true` as different values, and null is refused when an `enum` or `const` does not hold it.
+
+- **Command line.** `prune-signals`, `prune-processed`, `purge-workflows` and `purge-events` refused a URL
+  with `?schema=`, and now work on that schema or on `MG_SCHEMA`. An `@` behind the path of a URL no longer
+  changes the host, and a `+` in the query part stays a plus sign.
+
+- **Monitor.** The prompt for a cancellation reason closed after 0.1 seconds, so `c` always answered
+  "Cancellation aborted". It now waits for the reason, names the workflow and cancels it through the
+  orchestrator, which also ends a workflow that waits for a signal. `--tenant` and `--all-tenants` did
+  not work on a database in tenancy mode and now do. With `TERM` set to `xterm`, `screen`, `tmux` or
+  `linux` the monitor ended at the start, because it asked for more colours than these terminals have.
+
+- **`--all-tenants`.** On SQLite the maintenance commands ended with `TenantError` at the second tenant of
+  a file, and now cover all tenants. On both databases `purge-events` missed a tenant whose workflows had
+  been purged, reported "No tenant has rows" and kept the events. A SQLite file that lacks a column now
+  names `create_tables=True` as the upgrade, where 0.40.0 named the PostgreSQL command `mg-up`.
+
+- **Names.** A schema, table or tenant name that ends with a line break is refused. `SSHTask` refuses a
+  host or a user that starts with `-`, which `ssh` would read as an option.
+
+- **SQLite times.** Some statements asked SQLite 3.40 and older for a time that is off by the host's
+  distance from UTC. This concerned default values and the update times of subscriptions.
+
+### Faster (#153)
+
+- **Reads per stage.** The number of stage rows the engine loads for one stage no longer grows with the
+  workflow. The table gives the rows loaded per stage in a workflow of 100 stages, counted by
+  `audit/evaluations/bench_workflow_size.py`. SQLite and PostgreSQL give the same counts.
+
+  | Shape | 0.40.0 | 0.41.0 |
+  |---|---|---|
+  | 99 stages behind one stage | 113.9 | 14.9 |
+  | 98 parallel stages between a first stage and a join | 119.7 | 22.7 |
+  | a chain | 15.9 | 14.9 |
+
+- **Joining outputs.** 0.40.0 compared each item of a list with all items before it when it joined the lists
+  of two upstreams, and searched the graph once for each pair of ancestors. Both costs now grow in line with
+  the number of items and stages.
+
+- **The workflow row is locked for less time on PostgreSQL (#147).** When a workflow started, failed, was
+  canceled or was unpaused, the engine updated its row first and then queued one message or wrote one
+  stage at a time while it held the lock. The lock lasted longer with each stage, and on a database far
+  from the workers other sessions waited for it. The row is now updated last. How long it stays locked no
+  longer depends on the number of stages. A restart that opens an ended workflow again follows the same
+  order.
+
+### Upgrade notes
+
+- **Workflows that waited may now end.** An N-of-M join that cannot be met ends its workflow as TERMINAL,
+  and a stage behind a milestone that cannot be reached is SKIPPED. In 0.40.0 the first waited up to an
+  hour and the second ran.
+
+- **`max_iterations` on `repeat_until`.** The body runs once less than in 0.40.0 when the condition never
+  holds. A loop with `max_iterations=1` runs its body once.
+
+- **`failPipeline: False`.** A workflow with such a failed stage stays RUNNING while another branch is
+  suspended or paused, and it ends as CANCELED when another of its stages was canceled. 0.40.0 reported
+  SUCCEEDED in both cases.
+
+- **A multi-merge stage may run more often.** Upstreams that end late now start a run of their own. A
+  merge stage whose work must happen once needs an AND, OR or discriminator join. After a jump back to
+  it, it runs less often than in 0.40.0, as described above.
+
+- **A loop that read values of an earlier pass** from a branch the current pass does not run finds them
+  absent. Pass such values on in `jump_context` or in the outputs of a stage that runs in each pass.
+
+- **`before_stages()` is called once for a stage.** A builder that returned other stages in a later pass
+  of a loop no longer gets that call. Read the values of the pass inside the before-stage.
+
+- **`ShellTask` commands.** A command that relied on a value between quotes being read as shell code gets
+  it as text now. Pass such code as the `command` itself.
+
+- **Subscriptions without `max_errors`** are no longer disabled after ten errors.
+
+- **Subscribers to stage events** receive `stage.failed`, `stage.skipped`, `stage.canceled` and
+  `stage.completed` for stages that ended without an event in 0.40.0, and `status.changed` for stages that
+  are reset. A stage that ends as CANCELED now sends `stage.canceled`, where 0.40.0 could send
+  `stage.completed` with the status CANCELED.
+
+- **A store of your own.** `retrieve_to_complete`, `retrieve_to_start` and `retrieve_sharing` have
+  defaults that load everything, as 0.40.0 does. Override them if your store can decide from the statuses.
+
+- **Tests of your own that patch `retrieve` or `get_upstream_stages`** may no longer see the calls of
+  `CompleteWorkflow` and `StartStage`, which now use the methods above.
+
+- **Breaker rows of 0.40.0** in `rc_circuit_breakers` have a task type alone as their key. They are no
+  longer read and can be deleted once no 0.40.0 worker runs.
+
+- **Mixed fleets.** 0.40.0 can be upgraded directly, and processors of 0.40.0 and 0.41.0 can share a queue. In
+  CI one processor of each worked through 200 one-stage workflows on SQLite and 200 on PostgreSQL, and no task
+  was lost or ran twice. While a 0.40.0 processor still handles messages, the faults listed above can still occur in the
+  workflows it touches. CI also handed random workflows from one version to the other in the middle of a run.
+  The few that ended wrongly also end that way when 0.40.0 runs them alone.
+
+- **Workflows already in trouble under 0.40.0.** An N-of-M join that waits under 0.40.0 for a threshold it
+  cannot reach keeps the rest of its wait after the upgrade, up to an hour by default, and then ends as
+  TERMINAL. If 0.40.0 left a stage RUNNING although its tasks had ended or it could not be planned, run a
+  recovery pass to complete it. A builder that calls `graph.append` twice with children it did not create through
+  `create_synthetic` leaves its stage in this state under 0.40.0.
+
 ## [0.40.0] - 2026-12-11
 
 FaultLine reported two faults on PostgreSQL. A handler that held a pooled connection took a second one
