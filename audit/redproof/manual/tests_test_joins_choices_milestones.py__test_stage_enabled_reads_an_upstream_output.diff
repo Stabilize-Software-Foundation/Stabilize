@@ -2,7 +2,7 @@ test-id: tests/test_joins_choices_milestones.py::test_stage_enabled_reads_an_ups
 test-id: tests/test_joins_choices_milestones.py::test_stage_enabled_reads_an_upstream_output[postgres]
 --- a/src/stabilize/handlers/start_stage/conditions.py
 +++ b/src/stabilize/handlers/start_stage/conditions.py
-@@ -57,7 +57,7 @@
+@@ -58,7 +58,7 @@
              if expr_type == "expression":
                  expression = stage_enabled.get("expression", "true")
                  if isinstance(expression, str):
@@ -10,4 +10,4 @@ test-id: tests/test_joins_choices_milestones.py::test_stage_enabled_reads_an_ups
 +                    eval_context = dict(stage.context)
                      try:
                          for s in stage.execution.stages:
-                             if s.ref_id != stage.ref_id and s.outputs:
+                             outputs = outputs_read(s, stage)

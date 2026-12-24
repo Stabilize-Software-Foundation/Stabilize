@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from stabilize.dag.merge import outputs_read
 from stabilize.expressions import ExpressionError, evaluate_expression
 from stabilize.models.status import WorkflowStatus
 
@@ -60,8 +61,9 @@ class StartStageConditionsMixin:
                     eval_context = self._hydrated_context(stage)
                     try:
                         for s in stage.execution.stages:
-                            if s.ref_id != stage.ref_id and s.outputs:
-                                eval_context[s.ref_id] = s.outputs
+                            outputs = outputs_read(s, stage)
+                            if s.ref_id != stage.ref_id and outputs:
+                                eval_context[s.ref_id] = outputs
                         result = evaluate_expression(expression, eval_context)
                         return not bool(result)
                     except ExpressionError:

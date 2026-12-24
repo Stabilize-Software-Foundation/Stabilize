@@ -2,12 +2,12 @@ test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_is_skipped_w
 test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_is_skipped_when_its_milestone_cannot_start_any_more[postgres-True]
 --- a/src/stabilize/dag/milestone.py
 +++ b/src/stabilize/dag/milestone.py
-@@ -47,8 +47,6 @@
+@@ -50,8 +50,6 @@
      milestone = next((s for s in stages if s.ref_id == stage.milestone_ref_id), None)
      if milestone is None:
          return Gate.MISSING, None
 -    if milestone.status == required:
 -        return Gate.OPEN, milestone
+     if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
+         return Gate.WAIT, milestone
      if milestone.status.is_complete or required == WorkflowStatus.NOT_STARTED:
-         return Gate.PASSED, milestone
-     if milestone.ref_id in held_by({stage.ref_id}, stages) or (required.is_complete and _is_child(stage, milestone)):

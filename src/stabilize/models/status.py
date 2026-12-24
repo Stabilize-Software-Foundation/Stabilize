@@ -145,6 +145,14 @@ CONTINUABLE_STATUSES: frozenset[WorkflowStatus] = frozenset(
     }
 )
 
+# Statuses of a run that came to its own end; the outputs of any other run are not what a later stage reads
+RUN_COMPLETE_STATUSES: frozenset[WorkflowStatus] = frozenset(
+    {
+        WorkflowStatus.SUCCEEDED,
+        WorkflowStatus.FAILED_CONTINUE,
+    }
+)
+
 # Statuses that indicate a halt condition - downstream execution should be blocked
 HALT_STATUSES: frozenset[WorkflowStatus] = frozenset(
     {

@@ -1,0 +1,15 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_waits_for_the_restart_of_the_stage_that_failed_before_its_milestone[sqlite-ticket]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_waits_for_the_restart_of_the_stage_that_failed_before_its_milestone[sqlite-breaks]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_waits_for_the_restart_of_the_stage_that_failed_before_its_milestone[postgres-ticket]
+test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_waits_for_the_restart_of_the_stage_that_failed_before_its_milestone[postgres-breaks]
+--- a/src/stabilize/dag/milestone.py
++++ b/src/stabilize/dag/milestone.py
+@@ -52,7 +52,7 @@
+         return Gate.MISSING, None
+     if milestone.status == required:
+         return Gate.OPEN, milestone
+-    if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
++    if any(s.status is None for s in stages):
+         return Gate.WAIT, milestone
+     if milestone.status.is_complete or required == WorkflowStatus.NOT_STARTED:
+         return Gate.PASSED, milestone

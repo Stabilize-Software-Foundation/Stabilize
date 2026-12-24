@@ -67,7 +67,18 @@ from _random_engine import (  # noqa: E402
     traced,
     waited,
 )
-from _random_flows import ABSENT, DONE, HALTS, Fate, Node, carries, expected, halted, spec  # noqa: E402
+from _random_flows import (  # noqa: E402
+    ABSENT,
+    DONE,
+    HALTS,
+    Fate,
+    Node,
+    behind_a_failure,
+    carries,
+    expected,
+    halted,
+    spec,
+)
 from _random_operator import LATE_SIGNALS, Operator  # noqa: E402
 
 from stabilize import QueueProcessor, SqliteWorkflowStore, Workflow  # noqa: E402
@@ -143,6 +154,10 @@ def judge(
     if open_stages:
         wrong.append(f"left open: {open_stages}")
     stuck = halted(nodes, fates) if failed else set()
+    if not any("TERMINAL" in fates[ref].status for ref in restarted or ()):
+        gated = [n.ref for n in nodes.values() if seen[n.ref] == "SKIPPED" and behind_a_failure(nodes, fates, n)]
+        early = [ref for ref in gated if not nodes[ref].disabled and not fates[ref].pruned]
+        wrong += [f"{ref} was skipped, and its milestone waits for a stage that failed" for ref in early]
     for ref, fate in fates.items():
         if failed:
             if ref in stuck and ran[ref]:

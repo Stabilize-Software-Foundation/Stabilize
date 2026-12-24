@@ -4,12 +4,12 @@ test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_mi
 test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_milestone_that_joins_a_halted_branch[postgres-MULTI_MERGE-True]
 --- a/src/stabilize/dag/milestone.py
 +++ b/src/stabilize/dag/milestone.py
-@@ -47,7 +47,7 @@
+@@ -50,7 +50,7 @@
      milestone = next((s for s in stages if s.ref_id == stage.milestone_ref_id), None)
      if milestone is None:
          return Gate.MISSING, None
 -    if milestone.status == required:
 +    if milestone.status is None:
          return Gate.OPEN, milestone
-     if milestone.status.is_complete or required == WorkflowStatus.NOT_STARTED:
-         return Gate.PASSED, milestone
+     if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
+         return Gate.WAIT, milestone

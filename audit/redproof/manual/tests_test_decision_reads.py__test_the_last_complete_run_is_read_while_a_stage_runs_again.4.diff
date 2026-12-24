@@ -1,0 +1,13 @@
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[sqlite-CANCELED-None-expected5]
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[sqlite-SKIPPED-readers6-expected6]
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[postgres-CANCELED-None-expected5]
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[postgres-SKIPPED-readers6-expected6]
+--- a/src/stabilize/persistence/columns.py
++++ b/src/stabilize/persistence/columns.py
+@@ -229,5 +229,5 @@
+ 
+ def context_if_unfinished() -> str:
+     """The context column of a stage row, NULL for a stage whose latest run came to its own end."""
+-    ended = ", ".join(sorted(f"'{status.name}'" for status in RUN_COMPLETE_STATUSES))
++    ended = ", ".join(sorted(f"'{status.name}'" for status in type(next(iter(RUN_COMPLETE_STATUSES))) if status.is_complete))
+     return f"CASE WHEN status IN ({ended}) THEN NULL ELSE context END AS unfinished"

@@ -42,13 +42,18 @@ def required_status(stage: StageExecution) -> WorkflowStatus:
 
 
 def gate_of(stage: StageExecution, stages: Sequence[StageExecution]) -> tuple[Gate, StageExecution | None]:
-    """The state of the milestone gate in front of *stage*, and the milestone stage it reads."""
+    """The state of the milestone gate in front of *stage*, and the milestone stage it reads.
+
+    A stage without a parent that is TERMINAL ends the workflow, and until then no gate counts as passed.
+    """
     required = required_status(stage)
     milestone = next((s for s in stages if s.ref_id == stage.milestone_ref_id), None)
     if milestone is None:
         return Gate.MISSING, None
     if milestone.status == required:
         return Gate.OPEN, milestone
+    if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
+        return Gate.WAIT, milestone
     if milestone.status.is_complete or required == WorkflowStatus.NOT_STARTED:
         return Gate.PASSED, milestone
     if milestone.ref_id in held_by({stage.ref_id}, stages) or (required.is_complete and _is_child(stage, milestone)):

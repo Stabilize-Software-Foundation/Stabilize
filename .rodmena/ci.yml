@@ -1,23 +1,143 @@
 version: 1
+
 concurrency:
   group: ci-${{ ref }}
   cancel_in_progress: true
+
 jobs:
-  now:
-    name: Three random workflows again and again on the release tree
+  checks:
+    name: "Lint, types and the tests of stages that run again and of gates"
+    needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 15
+    services: [postgres]
+    timeout_minutes: 40
     steps:
-    - name: Install
-      run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-    - name: Replay
-      run: "mkdir -p out\nfor c in \"restart 1400991\" \"stop 1400025\" \"grow 1400856\"; do set -- $c\n  for i in 1 2 3; do timeout 480 .venv/bin/python audit/evaluations/probe_random_flows.py $1 $2 4000 > out/$1.$i 2>&1 & done\ndone; wait\nfor f in out/*; do echo \"=== $f: $(grep '^run ' $f | tail -1 | cut -c1-300)\"; done\nfor m in restart stop grow; do f=$(grep -lE '^run [0-9]+ of [0-9]+: \\[' out/$m.* | head -1); echo \"##### $m $f\"; [ -n \"$f\" ] && cat $f || head -12 out/$m.1; done\n"
-  before:
-    name: The same three on the tree before the fixes of today
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Lint and types
+        run: |
+          rc=0
+          .venv/bin/ruff check . || rc=1
+          .venv/bin/ruff format --check . || rc=1
+          .venv/bin/mypy src || rc=1
+          exit $rc
+      - name: Tests
+        run: |
+          STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -n 4 --timeout=120 -p no:cacheprovider tests/test_runs_that_do_not_finish.py tests/test_joins_choices_milestones.py tests/test_decision_reads.py tests/test_held_deliveries.py tests/test_jumps_through_joins.py tests/test_multi_merge.py tests/test_stage_reentry.py tests/test_events_match_state.py tests/test_stopped_branches.py tests/test_lost_choices.py tests/test_failed_choices.py tests/test_late_upstreams.py tests/test_deferred_choice.py tests/test_loop_dynamic_instances.py tests/test_nested_loops.py tests/test_postgres_round_trips.py tests/test_query_budget.py tests/test_cost_by_workflow_size.py tests/test_engine_columns.py tests/test_jump_correctness.py tests/test_workflow_control.py $(ls tests/test_workflow_control_flow_patterns*.py) 2>&1 | tail -60
+
+  old:
+    name: "The new tests on the published 0.40.0"
+    needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 15
+    services: [postgres]
+    timeout_minutes: 40
     steps:
-    - name: Install
-      run: cp -r .rodmena/before/src/. src/ && git diff --stat && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-    - name: Replay
-      run: "mkdir -p out\nfor c in \"restart 1400991\" \"stop 1400025\" \"grow 1400856\"; do set -- $c\n  for i in 1 2 3; do timeout 480 .venv/bin/python audit/evaluations/probe_random_flows.py $1 $2 4000 > out/$1.$i 2>&1 & done\ndone; wait\nfor f in out/*; do echo \"=== $f: $(grep '^run ' $f | tail -1 | cut -c1-300)\"; done\nfor m in restart stop grow; do f=$(grep -lE '^run [0-9]+ of [0-9]+: \\[' out/$m.* | head -1); echo \"##### $m $f\"; [ -n \"$f\" ] && cat $f || head -12 out/$m.1; done\n"
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install the published 0.40.0
+        run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
+      - name: Run
+        run: |
+          mkdir -p /tmp/old && cp -r tests /tmp/old/ && cp pyproject.toml /tmp/old/ && cd /tmp/old
+          STABILIZE_TEST_DSN="$DATABASE_URL" COLUMNS=400 "$OLDPWD"/.old/bin/python -m pytest -q -n 4 --timeout=60 -p no:cacheprovider --tb=line -rfE tests/test_runs_that_do_not_finish.py "tests/test_joins_choices_milestones.py" -k "does_not_finish or that_started_reads or waits_for_the_restart" 2>&1 | tail -60 || true
+
+  faults:
+    name: "The stored faults of these tests"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 40
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          rc=0
+          for t in test_runs_that_do_not_finish test_a_jump_that_ends_a_stage_early test_a_reset_keeps_the_outputs test_the_last_complete_run_is_read test_a_gated_stage test_a_milestone_reference test_stage_enabled_reads test_held_deliveries; do echo "## $t"; STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py --repeat 1 --only $t || rc=1; done
+          exit $rc
+
+  replay:
+    name: "The three workflows again and again"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 40
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          mkdir -p out
+          for c in "restart 1400991" "stop 1400025" "grow 1400856"; do set -- $c; .venv/bin/python audit/evaluations/probe_random_flows.py $1 $2 400 > out/$1 2>&1 & done; wait
+          rc=0; for f in out/*; do grep "^run " $f | tail -1 | cut -c1-300; if grep -qE "^run [0-9]+ of [0-9]+: \[." $f; then cat $f | cut -c1-300; rc=1; fi; tail -3 $f | cut -c1-300; done
+          exit $rc
+
+  flows1:
+    name: "Random workflows from seed 1400001: restart"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 40
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          MODES="restart" FLOWS=2500 FIRST=1400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  flows2:
+    name: "Random workflows from seed 1400001: stop grow"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 40
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          MODES="stop grow" FLOWS=2000 FIRST=1400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  flows3:
+    name: "Random workflows from seed 1500001: restart"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 40
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          MODES="restart" FLOWS=2500 FIRST=1500001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+
+  flows4:
+    name: "Random workflows from seed 1500001: stop grow"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 40
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          MODES="stop grow" FLOWS=2000 FIRST=1500001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+

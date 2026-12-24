@@ -1,8 +1,10 @@
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[sqlite-STOPPED-readers7-expected7]
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[postgres-STOPPED-readers7-expected7]
 test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[sqlite-RUNNING-readers2-expected2]
 test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[postgres-RUNNING-readers2-expected2]
 --- a/src/stabilize/dag/merge.py
 +++ b/src/stabilize/dag/merge.py
-@@ -208,7 +208,7 @@
+@@ -211,7 +211,7 @@
      if not last:
          return outputs
      readers = last["readers"]
@@ -10,4 +12,4 @@ test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_
 +    return dict(last["outputs"])
  
  
- def merged_ancestors(
+ def outputs_read(stage: StageExecution, reader: StageExecution) -> dict[str, Any]:
