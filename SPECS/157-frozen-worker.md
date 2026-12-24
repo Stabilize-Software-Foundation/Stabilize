@@ -1,7 +1,7 @@
 # #157: A frozen worker process hangs its task
 
 - Ticket: issuedb #157
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -37,5 +37,5 @@ The numbers are CI jobs. The tests ran in the gate of 0.41.0 on Python 3.14 (job
 - [x] REQ-03: `test_a_worker_that_does_not_exit_after_its_answer_is_ended` passed; published 0.40.0 "left a worker process behind" (job 52667), and it fails on its stored fault
 - [x] REQ-04: `test_a_worker_that_dies_while_it_sends_is_reported_with_its_exit_code` and `test_an_isolated_task_that_exits_is_reported_with_its_exit_code` passed; the first ran into the 60 s limit on published 0.40.0 (job 52667), and both fail on their stored faults
 - [x] REQ-05: `.rodmena/ci.yml` at f1f6769 has no `redproof` job; pipelines 10709 and 10714 list 20 jobs, none of them named so
-- [ ] REQ-06: not verified yet
+- [x] REQ-06: pipeline 10717 on tag `rc-0.41.0-ci`, an empty commit on top of f1f6769: the eight `manualproofs` jobs (52750 to 52757) were queued, where pull request and `main` pipelines skip them. The pipeline was then to be cancelled by ci-conductor, so the eight jobs did not run there. The same proofs ran in pipeline 10711
 - [x] REQ-07: the eight jobs are `skipped` in pipeline 10709 (pull request 22) and in 10714 (push to `main`)
