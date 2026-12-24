@@ -22,7 +22,7 @@ ABNORMAL_TAIL = 30
 def tail(rc: int, out: str) -> str:
     lines = out.strip().splitlines()
     if rc in (0, 1):
-        return str(lines[-1:])
+        return str([line for line in lines if line.startswith(("FAILED ", "ERROR "))] or lines[-1:])
     return f"last {ABNORMAL_TAIL} lines of output:\n" + "\n".join(lines[-ABNORMAL_TAIL:])
 
 

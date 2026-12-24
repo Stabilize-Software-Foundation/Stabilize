@@ -1,4 +1,1 @@
-tests/test_dynamic_multi_instance_edges.py
-tests/test_signal_transactions.py
-tests/test_start_stage_concurrency.py
-tests/test_workflow_status_guard.py
+tests/test_lock_heartbeat_margin.py

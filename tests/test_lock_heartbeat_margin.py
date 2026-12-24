@@ -104,11 +104,24 @@ def test_a_lock_whose_renewals_never_land_ends_and_the_message_is_delivered_agai
         release.wait(timeout=30)
         return False
 
+    asked: list[float] = []
+    given: list[float] = []
+    claim = queue.poll_many
+
+    def claiming(*args: Any, **kwargs: Any) -> list[Any]:
+        before = time.monotonic()
+        found = list(claim(*args, **kwargs))
+        asked.extend(before for _ in found)
+        given.extend(time.monotonic() for _ in found)
+        return found
+
     queue.extend_lock = never
+    queue.poll_many = claiming
     renewals: list[float] = []
     try:
         starts = _run(queue, handler_seconds=2.2, renewals=renewals)
     finally:
         release.set()
     assert len(starts) >= 2, "a message whose lock was never renewed was not delivered again after the lock ended"
-    assert starts[1] - starts[0] >= 0.9, "the message was delivered again while its lock was in force"
+    held = given[1] - asked[0]
+    assert held >= 0.95, f"the message was claimed again {held:.2f} s after its first claim, inside its 1 s lock"
