@@ -250,7 +250,7 @@ def test_a_child_whose_completion_raises_ends_its_parent(repository: Any, queue:
     register_builder(Parent())
     eng = Engine(repository, queue, {}, max_stage_wait_retries=100000)
     wf = eng.run([StageExecution(ref_id="p", name="p", type="parent_of_broken")], timeout=8)
-    names = " ".join(f"{s.name}={s.status.name}" for s in wf.stages)
+    names = _names(wf)
     assert wf.status == (S.TERMINAL if fault else S.SUCCEEDED), names
     assert by_ref(wf, "p").status == wf.status, names
 

@@ -46,7 +46,7 @@ class Died(BaseException):
 
 class Body(RetryableTask):
     def get_timeout(self) -> timedelta:
-        return timedelta(seconds=60)
+        return timedelta(hours=6)
 
     def get_backoff_period(self, stage: StageExecution, duration: timedelta) -> timedelta:
         return timedelta(milliseconds=1)

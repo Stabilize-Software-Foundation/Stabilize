@@ -23,11 +23,13 @@ FLOWS is the number of seeds of each mode (default 150), FIRST the first one, JO
 from __future__ import annotations
 
 import collections
+import contextlib
 import json
 import logging
 import multiprocessing
 import os
 import random
+import sqlite3
 import sys
 import tempfile
 import time
@@ -101,10 +103,25 @@ def handle(folder: Path, name: str, state: State, rng: random.Random, at_most: i
         ended = store.retrieve(flow)
         wrong = judge(ended, nodes, exact=True)
         state["refuted"] = bool(judge(ended, nodes, exact=True, extra=1))
-        if queue.size():
-            wrong.append(f"{queue.size()} messages left in the queue")
+        wrong += [f"left in the queue: {message}" for message in queued(folder)]
+        if wrong:
+            failed = [s for s in ended.stages if "exception" in s.context]
+            state["trace"] += [f"{s.ref_id} failed: {s.context['exception']}" for s in failed]
     put_away(engine, queue, store)
     return wrong
+
+
+def queued(folder: Path) -> list[str]:
+    """The messages in the queue of a workflow, each with the seconds until it is due and until its lock ends."""
+    with contextlib.closing(sqlite3.connect(f"file:{folder}/flow.db?mode=ro", uri=True)) as database:
+        rows = database.execute(
+            "SELECT message_type, attempts, ROUND((julianday(deliver_at) - julianday('now')) * 86400),"
+            " ROUND((julianday(locked_until) - julianday('now')) * 86400), payload FROM queue_messages"
+        ).fetchall()
+    return [
+        f"{kind} attempts={attempts} due={due} locked={lock} {payload[:300]}"
+        for kind, attempts, due, lock, payload in rows
+    ]
 
 
 def draw(name: str) -> tuple[str, bool]:
