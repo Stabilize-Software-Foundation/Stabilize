@@ -1,0 +1,13 @@
+test-id: tests/test_workflow_row_taken_last.py::test_a_start_that_loses_the_row_queues_each_first_stage_once[sqlite]
+test-id: tests/test_workflow_row_taken_last.py::test_a_start_that_loses_the_row_queues_each_first_stage_once[postgres]
+--- a/src/stabilize/handlers/admission.py
++++ b/src/stabilize/handlers/admission.py
+@@ -53,7 +53,7 @@
+     execution.start_time = handler.current_time_millis()
+     execution.queue_table = execution.queue_table or queue_table_name(handler.queue)
+     for stage in initial_stages:
+-        txn.push_message(
++        handler.queue.push(
+             StartStage(
+                 execution_type=execution.type.value,
+                 execution_id=execution.id,

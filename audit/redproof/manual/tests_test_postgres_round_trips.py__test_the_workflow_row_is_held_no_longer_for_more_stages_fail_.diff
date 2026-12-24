@@ -1,0 +1,22 @@
+test-id: tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[fail]
+test-id: tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[cancel]
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -122,6 +122,8 @@
+ 
+             # Atomic: update execution status + cancel stages + start waiting workflows
+             with self.repository.transaction(self.queue) as txn:
++                execution.end_time = end_time
++                self.claim_workflow_status(txn, execution, status)
+                 for stage in never_started:
+                     self.set_stage_status(stage, WorkflowStatus.CANCELED)
+                     stage.end_time = end_time
+@@ -151,8 +153,6 @@
+                         )
+                     )
+ 
+-                execution.end_time = end_time
+-                self.claim_workflow_status(txn, execution, status)
+                 if message.message_id:
+                     txn.mark_message_processed(
+                         message_id=message.message_id,

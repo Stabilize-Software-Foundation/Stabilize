@@ -199,3 +199,9 @@ tests/test_task_error_storage.py::test_a_vendor_error_code_still_ends_the_task[s
 tests/test_task_error_storage.py::test_an_odd_exception_message_still_ends_the_task[postgres-nul]|unsupported Unicode escape sequence
 tests/test_task_error_storage.py::test_an_odd_retry_after_does_not_run_the_task_in_a_circle[sqlite-inf]|cannot convert float infinity to integer
 tests/test_task_error_storage.py::test_the_error_handling_settings_take_effect[sqlite]|11 attempts with STABILIZE_ERROR_MAX_RETRIES=1
+tests/test_builtin_task_contracts.py::test_a_worker_that_freezes_while_it_sends_is_ended_at_the_timeout|Timeout (>60.0s) from pytest-timeout
+tests/test_builtin_task_contracts.py::test_a_worker_that_does_not_exit_after_its_answer_is_ended|left a worker process behind
+tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[start]|start held the workflow row for
+tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[fail]|fail held the workflow row for
+tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[cancel]|cancel held the workflow row for
+tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[unpause]|unpause held the workflow row for

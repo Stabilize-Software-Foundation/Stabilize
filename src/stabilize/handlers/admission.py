@@ -52,8 +52,6 @@ def start_running(
 ) -> None:
     execution.start_time = handler.current_time_millis()
     execution.queue_table = execution.queue_table or queue_table_name(handler.queue)
-    handler.claim_workflow_status(txn, execution, WorkflowStatus.RUNNING)
-    metrics.increment("workflow_count", application=execution.application)
     for stage in initial_stages:
         txn.push_message(
             StartStage(
@@ -62,6 +60,8 @@ def start_running(
                 stage_id=stage.id,
             )
         )
+    handler.claim_workflow_status(txn, execution, WorkflowStatus.RUNNING)
+    metrics.increment("workflow_count", application=execution.application)
 
 
 NO_INITIAL_STAGES = "Workflow has no initial stages"

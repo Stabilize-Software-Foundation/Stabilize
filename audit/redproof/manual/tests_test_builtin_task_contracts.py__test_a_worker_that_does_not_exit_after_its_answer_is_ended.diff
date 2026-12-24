@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_worker_that_does_not_exit_after_its_answer_is_ended
+--- a/src/stabilize/resilience/process_executor.py
++++ b/src/stabilize/resilience/process_executor.py
+@@ -242,7 +242,7 @@
+         finally:
+             if process.is_alive():
+                 with contextlib.suppress(Exception):
+-                    _stop(process)
++                    process.terminate()
+             reader.close()
+ 
+     @staticmethod

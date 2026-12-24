@@ -132,3 +132,31 @@ Candidates, now concrete:
 - Update the workflow's status last in the start transaction [candidate: shortest hold; changes the lock order].
 - Both wait for the director's decision on #147; neither is in 0.40.0.
 
+
+## 2026-12-24: fixed in 0.41.0
+
+The director asked for a release without known faults, so the hold that pipeline 9123 confirmed is fixed now.
+
+Decision: update the workflow row last, after the stage writes and the messages of the same transaction.
+
+- [CHOSEN] The row last. Queue inserts take no lock that another transaction waits for. `RestartStage` already
+  wrote its stages before the workflow row and `CompleteWorkflow` did it the other way round. Both now lock
+  stages first and the workflow row second.
+- [REJECTED] One multi-row INSERT for the messages: the stage writes of a canceled workflow would still run one
+  by one while the row is held.
+
+Requirements that replace E2:
+
+- E4. When a workflow starts, fails, is canceled or is unpaused, the engine shall hold its `pipeline_executions`
+  row for a number of round trips that does not depend on the number of stages.
+- E5. If a start or an end loses the row to another transaction, then the engine shall queue each message once.
+- E6. When `RestartStage` opens an ended workflow again, the engine shall update the workflow row after the stage
+  writes and the messages.
+
+Transactions that update the row, each read for this change: `start_running` (start and promotion of waiting
+workflows), `CompleteWorkflow`, `RestartStage`, `ResumeStage` (one message), `Orchestrator.unpause`,
+`_resume_workflow` (one message), `BUFFERED`, and the start of a canceled or expired workflow (no message). The
+promotion of waiting workflows updates one row for each workflow in one transaction, so its hold grows with the
+number of workflows it promotes and no longer with their first stages.
+
+Not shown: that this is the wait FaultLine saw on f01. Its holder's statements were never captured.

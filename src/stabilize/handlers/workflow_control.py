@@ -236,9 +236,6 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
                     txn.release_claims(execution.id, stage_id)
                 for reset in (stage, *children):
                     txn.discard_signals(execution.id, reset.ref_id)
-                if reopen:
-                    execution.end_time = None
-                    self.claim_workflow_status(txn, execution, WorkflowStatus.RUNNING, validate=False)
                 if message.message_id:
                     txn.mark_message_processed(
                         message_id=message.message_id,
@@ -257,6 +254,9 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
                     txn.push_message(
                         CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id)
                     )
+                if reopen:
+                    execution.end_time = None
+                    self.claim_workflow_status(txn, execution, WorkflowStatus.RUNNING, validate=False)
 
             logger.info("Restarted stage %s (%s)", stage.name, stage.id)
             if not (startable or can_start):

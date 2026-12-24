@@ -4,7 +4,7 @@
 
 An audit of the flow control, jump, loop, task, event and command line code found faults that the test
 suite did not cover. They were reproduced on the published 0.40.0 unless the entry says otherwise, and
-are fixed here (#149 to #155). No schema change is needed and no message type is added. The upgrade
+are fixed here (#147, #149 to #157). No schema change is needed and no message type is added. The upgrade
 notes below list the behaviours that change.
 
 ### Fixed: circuit breakers (#155)
@@ -197,8 +197,11 @@ notes below list the behaviours that change.
 
 - **`ProcessIsolatedTaskExecutor`.** A worker that died without a result was noticed only at the task
   timeout, and one that died while it sent its result kept the task waiting without a limit. Both are
-  now reported within 2 seconds. A result or an exception that cannot be sent between processes is
-  reported with its type and text.
+  now reported within 2 seconds. A worker that froze while it sent its result also kept the task waiting
+  without a limit. The task timeout now covers this case, and the worker process is killed (#157). A
+  worker that did not exit after it had sent its result and ignored SIGTERM kept running. It is now
+  killed after 15 seconds. A result or an exception that cannot be sent between processes is reported
+  with its type and text.
 
 - **Conflicts on a stage row.** `TransactionHelper` wrote the same stale object again for 3 to 31
   seconds. It now raises `ConcurrencyError` at once, and the caller reads the row again. The critical
@@ -303,6 +306,13 @@ notes below list the behaviours that change.
 - **Joining outputs.** 0.40.0 compared each item of a list with all items before it when it joined the lists
   of two upstreams, and searched the graph once for each pair of ancestors. Both costs now grow in line with
   the number of items and stages.
+
+- **The workflow row is locked for less time on PostgreSQL (#147).** When a workflow started, failed, was
+  canceled or was unpaused, the engine updated its row first and then queued one message or wrote one
+  stage at a time while it held the lock. The lock lasted longer with each stage, and on a database far
+  from the workers other sessions waited for it. The row is now updated last. How long it stays locked no
+  longer depends on the number of stages. A restart that opens an ended workflow again follows the same
+  order.
 
 ### Upgrade notes
 

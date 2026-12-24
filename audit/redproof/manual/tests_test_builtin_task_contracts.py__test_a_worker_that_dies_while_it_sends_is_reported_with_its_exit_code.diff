@@ -1,12 +1,12 @@
 test-id: tests/test_builtin_task_contracts.py::test_a_worker_that_dies_while_it_sends_is_reported_with_its_exit_code
 --- a/src/stabilize/resilience/process_executor.py
 +++ b/src/stabilize/resilience/process_executor.py
-@@ -204,7 +204,7 @@
+@@ -114,7 +114,7 @@
+         if reader in ready or reader.poll(0):
+             part = os.read(reader.fileno(), READ_BYTES)
+             if not part:
+-                return None
++                raise _AnswerTimeoutError
+             received += part
+         elif ready:
              return None
-         try:
-             received: ProcessResult = reader.recv()
--        except (EOFError, OSError):
-+        except EOFError:
-             return None
-         return received
- 

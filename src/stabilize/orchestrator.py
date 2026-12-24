@@ -261,14 +261,14 @@ class Orchestrator:
             if status == WorkflowStatus.PAUSED.name:
                 self._resume_workflow(txn, execution)
             return
-        if status == WorkflowStatus.PAUSED.name:
-            execution.resume()
-            txn.update_workflow_status(execution, expected_status=WorkflowStatus.PAUSED.name)
-            self._record_resumed(execution)
         for stage_id in paused:
             txn.push_message(
                 ResumeStage(execution_type=execution.type.value, execution_id=execution.id, stage_id=stage_id)
             )
+        if status == WorkflowStatus.PAUSED.name:
+            execution.resume()
+            txn.update_workflow_status(execution, expected_status=WorkflowStatus.PAUSED.name)
+            self._record_resumed(execution)
 
     def unpause(self, execution: Workflow) -> None:
         """Resume a paused execution atomically.

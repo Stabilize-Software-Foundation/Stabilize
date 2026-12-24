@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import gc
+import multiprocessing
 import os
+import signal
 import struct
 import threading
 import time
+from collections.abc import Iterator
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
@@ -164,12 +167,67 @@ class Busy(Task):
         raise TwoArgumentsError("db", 5432)
 
 
+def _send_a_part() -> None:
+    for held in gc.get_objects():
+        if isinstance(held, Connection) and not held.closed and held.writable and not held.readable:
+            os.write(held.fileno(), struct.pack("!i", 1000) + b"part")
+
+
 class DiesWhileSending(Task):
     def execute(self, s: StageExecution) -> TaskResult:
-        for held in gc.get_objects():
-            if isinstance(held, Connection) and not held.closed and held.writable and not held.readable:
-                os.write(held.fileno(), struct.pack("!i", 1000) + b"part")
+        _send_a_part()
         os._exit(9)
+
+
+class FreezesWhileSending(Task):
+    def execute(self, s: StageExecution) -> TaskResult:
+        _send_a_part()
+        Path(s.context["sent"]).touch()
+        os.kill(os.getpid(), signal.SIGSTOP)
+        return TaskResult.success()
+
+
+class StaysAfterItsAnswer(Task):
+    def execute(self, s: StageExecution) -> TaskResult:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        threading.Thread(target=time.sleep, args=(120,)).start()
+        return TaskResult.success(outputs={"answer": 42})
+
+
+@pytest.fixture()
+def left_behind() -> Iterator[Any]:
+    before = {process.pid for process in multiprocessing.active_children()}
+
+    def found() -> list[Any]:
+        return [process for process in multiprocessing.active_children() if process.pid not in before]
+
+    yield found
+    for process in found():
+        process.kill()
+        process.join(timeout=5)
+
+
+@pytest.mark.timeout(60)
+def test_a_worker_that_freezes_while_it_sends_is_ended_at_the_timeout(tmp_path: Path, left_behind: Any) -> None:
+    sent = tmp_path / "sent"
+    begin = time.monotonic()
+    result = ProcessIsolatedTaskExecutor(timeout_seconds=15).execute(
+        FreezesWhileSending(), stage("s", "x", context={"sent": str(sent)})
+    )
+    took = time.monotonic() - begin
+    assert sent.exists(), f"the worker had not begun to send: {result.context}"
+    assert result.status == S.TERMINAL
+    assert "timed out after 15s" in str(result.context), result.context
+    assert took < 40, f"ended after {took:.1f}s"
+    assert left_behind() == [], "left a worker process behind"
+
+
+@pytest.mark.timeout(60)
+def test_a_worker_that_does_not_exit_after_its_answer_is_ended(left_behind: Any) -> None:
+    result = ProcessIsolatedTaskExecutor(timeout_seconds=50).execute(StaysAfterItsAnswer(), stage("s", "x"))
+    assert result.status == S.SUCCEEDED
+    assert result.outputs == {"answer": 42}
+    assert left_behind() == [], "left a worker process behind"
 
 
 @pytest.mark.timeout(60)
