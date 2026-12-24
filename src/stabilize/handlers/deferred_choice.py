@@ -93,9 +93,25 @@ def failure_left_by(
     return failed
 
 
+def has_won(txn: StoreTransaction, execution_id: str, stage: StageExecution) -> bool:
+    """Whether *stage* holds the win of its deferred choice, in either claim mode."""
+    group = stage.deferred_choice_group
+    return bool(group) and txn.claim_owner(execution_id, settle_key(group or "")) == stage.id
+
+
+def release_for_restart(txn: StoreTransaction, execution_id: str, stage: StageExecution) -> None:
+    """Release the claims of *stage*, which is restarted, except the win of its deferred choice."""
+    won = has_won(txn, execution_id, stage)
+    txn.release_claims(execution_id, stage.id)
+    if won:
+        txn.acquire_claim(execution_id, settle_key(stage.deferred_choice_group or ""), stage.id)
+
+
 def record_settle_row(txn: StoreTransaction, execution_id: str, stage: StageExecution) -> None:
-    """Record that *stage* has settled (completed, skipped or cancelled) its deferred choice."""
+    """Record that *stage* was skipped or canceled; a win that it kept over a restart ends."""
     if stage.deferred_choice_group:
+        if has_won(txn, execution_id, stage):
+            txn.release_claims(execution_id, stage.id)
         txn.acquire_claim(execution_id, settle_row_key(stage.deferred_choice_group, stage.id), stage.id)
 
 
@@ -112,16 +128,20 @@ def settle(
     status: WorkflowStatus,
     execution: Workflow,
 ) -> Settlement:
-    """Decide this member's fate under the group's lock; the lock must be the transaction's first statement."""
+    """Decide this member's fate under the group's lock; the lock must be the transaction's first statement.
+
+    A winner that was restarted wins again when it completes. When it fails, the choice has no winner.
+    """
     group = stage.deferred_choice_group or ""
     key = settle_key(group)
     txn.lock_admission(settle_lock(execution.id, group))
     others = other_members(repository, execution.id, stage)
-    txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
     owner = txn.claim_owner(execution.id, key)
-    if owner == FAILED_OWNER:
-        txn.release_claims(execution.id, FAILED_OWNER)
+    failed_again = owner == stage.id and status not in CONTINUABLE_STATUSES
+    if owner is not None and (owner == FAILED_OWNER or failed_again):
+        txn.release_claims(execution.id, owner)
         owner = None
+    txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
     if owner == stage.id:
         return Settlement("winner", [m for m in others if not m.status.is_complete])
     if owner is not None:

@@ -332,7 +332,8 @@ others.
 
 When a member of a group that nobody won is restarted, or run again by a jump, its new result decides the
 choice. It wins if it completes, and the group fails again if it does not. After a member has won, a
-restarted loser is pruned again.
+restarted loser is pruned again. The winner keeps its win while a restart runs it again, and a sibling that
+is still running cannot take it. If the winner fails, is skipped or is canceled in that run, nobody has won.
 
 .. code-block:: python
 

@@ -4,8 +4,8 @@ test-id: tests/test_failed_choices.py::test_the_restarted_loser_of_a_choice_does
 test-id: tests/test_failed_choices.py::test_the_restarted_loser_of_a_choice_does_not_win_it[postgres-two]
 --- a/src/stabilize/handlers/deferred_choice.py
 +++ b/src/stabilize/handlers/deferred_choice.py
-@@ -124,7 +124,7 @@
-         owner = None
+@@ -144,7 +144,7 @@
+     txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
      if owner == stage.id:
          return Settlement("winner", [m for m in others if not m.status.is_complete])
 -    if owner is not None:

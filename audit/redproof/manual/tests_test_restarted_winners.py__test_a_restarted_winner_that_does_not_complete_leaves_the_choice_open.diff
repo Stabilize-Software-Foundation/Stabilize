@@ -1,0 +1,13 @@
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_complete-fails]
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[postgres-on_complete-fails]
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -137,7 +137,7 @@
+     txn.lock_admission(settle_lock(execution.id, group))
+     others = other_members(repository, execution.id, stage)
+     owner = txn.claim_owner(execution.id, key)
+-    failed_again = owner == stage.id and status not in CONTINUABLE_STATUSES
++    failed_again = owner is None
+     if owner is not None and (owner == FAILED_OWNER or failed_again):
+         txn.release_claims(execution.id, owner)
+         owner = None

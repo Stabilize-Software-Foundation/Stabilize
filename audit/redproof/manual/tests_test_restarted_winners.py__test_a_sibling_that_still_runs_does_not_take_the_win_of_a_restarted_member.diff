@@ -1,0 +1,15 @@
+test-id: tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[sqlite-on_start]
+test-id: tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[sqlite-on_complete]
+test-id: tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[postgres-on_start]
+test-id: tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[postgres-on_complete]
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -103,7 +103,7 @@
+     """Release the claims of *stage*, which is restarted, except the win of its deferred choice."""
+     won = has_won(txn, execution_id, stage)
+     txn.release_claims(execution_id, stage.id)
+-    if won:
++    if won is None:
+         txn.acquire_claim(execution_id, settle_key(stage.deferred_choice_group or ""), stage.id)
+ 
+ 
