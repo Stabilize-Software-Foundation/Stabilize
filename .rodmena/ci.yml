@@ -362,7 +362,7 @@ jobs:
 
   manualproofs-1:
     name: "Manual red-proofs shard 1 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -385,7 +385,7 @@ jobs:
 
   manualproofs-2:
     name: "Manual red-proofs shard 2 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -408,7 +408,7 @@ jobs:
 
   manualproofs-3:
     name: "Manual red-proofs shard 3 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -431,7 +431,7 @@ jobs:
 
   manualproofs-4:
     name: "Manual red-proofs shard 4 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -454,7 +454,7 @@ jobs:
 
   manualproofs-5:
     name: "Manual red-proofs shard 5 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -477,7 +477,7 @@ jobs:
 
   manualproofs-6:
     name: "Manual red-proofs shard 6 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -500,7 +500,7 @@ jobs:
 
   manualproofs-7:
     name: "Manual red-proofs shard 7 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -523,7 +523,7 @@ jobs:
 
   manualproofs-8:
     name: "Manual red-proofs shard 8 of 8: each diff makes its test fail and the clean tree pass"
-    when: {refs: [refs/tags/v*]}
+    when: {refs: [refs/tags/rc-*]}
     needs: [lint, tests]
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]

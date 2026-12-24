@@ -4,7 +4,7 @@
 
 An audit of the flow control, jump, loop, task, event and command line code found faults that the test
 suite did not cover. They were reproduced on the published 0.40.0 unless the entry says otherwise, and
-are fixed here (#147, #149 to #157). No schema change is needed and no message type is added. The upgrade
+are fixed here (#147, #149 to #158). No schema change is needed and no message type is added. The upgrade
 notes below list the behaviours that change.
 
 ### Fixed: circuit breakers (#155)
@@ -29,7 +29,9 @@ notes below list the behaviours that change.
 
 - **Milestones.** A stage gated by `milestone_ref_id` started at once in 0.40.0. It now stays
   NOT_STARTED until the milestone stage reaches `milestone_status`, and it is evaluated whenever that
-  stage starts or completes. When the status can no longer be reached, the gated stage is skipped.
+  stage starts or completes. When the status can no longer be reached, the gated stage is skipped. In a
+  workflow that is about to fail it is left as it is, and it can still start after the failed stage has been
+  restarted (#158).
   `Workflow.create` refuses a milestone that can only start after the stage it gates.
 
 - **Joins.** A multi-merge stage fired one time too many when a split had left out one of its
@@ -71,6 +73,11 @@ notes below list the behaviours that change.
   open again for the other members. In 0.40.0 none of them could start. When a workflow was canceled
   before an `on_complete` group had a winner, the cancellation could count as the last failure of the
   group, and the workflow ended as TERMINAL. It now ends as CANCELED.
+
+- **A restarted winner keeps its win.** When the member that had won a deferred choice was restarted, 0.40.0
+  took its win away. A sibling that was still running, or that started in that moment, could then win as
+  well, and the stages behind both members ran. The win now stays with the restarted member. If it fails, is
+  skipped or is canceled in that run, the choice is open again (#158).
 
 - **A deferred choice that nobody won.** When a member of an `on_complete` group had failed and the last
   other member was then skipped, canceled, passed by a jump or unable to start, the failure was lost. The
@@ -131,6 +138,8 @@ notes below list the behaviours that change.
 - **Outputs of a stage that runs again.** While a stage ran again after a jump or a restart, a stage further
   behind it could start and found none of its outputs. It now gets those of the last complete run. The same
   applies to a stage that a worker had claimed before the jump and that starts after the worker has died.
+  When the later run of a restarted stage or of a multi-merge stage was canceled, stopped or skipped, the outputs
+  of the finished run were lost for good. They now stay available (#158).
 
 - **A deferred choice that nobody won.** In an `on_complete` group whose members had all failed, a member that
   was restarted, or run again by a jump, was skipped whatever its new result was. The stages behind the group

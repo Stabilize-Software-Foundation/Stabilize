@@ -83,6 +83,6 @@ Open: the hit rate of a narrow pick (31 of 478 on pipeline 7723) and the 1644 te
 The four `redproof` jobs never passed on CI and cost 5 to 8 slot-hours a pipeline. ci-conductor reported on
 AgentBus (thread 01MAKRZG9YMB8JWF6598WEACCY) that the director called the 12 mutation jobs excessive. In this
 project the director then said to do what the release needs. The four jobs are removed from `.rodmena/ci.yml` (#157
-REQ-05). The eight `manualproofs` jobs run on tags `v*` only. The three EARS lines above are WITHDRAWN with the
+REQ-05). The eight `manualproofs` jobs run on tags `rc-*` only. The three EARS lines above are WITHDRAWN with the
 jobs. `audit/redproof/run.py` stays in the repository for use by hand. A new test still has to fail on the
 previous release or on a stored engine fault before it counts.

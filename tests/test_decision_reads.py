@@ -8,7 +8,12 @@ import pytest
 from stabilize import StageExecution, Workflow
 from stabilize.dag.readiness import PredicatePhase, evaluate_readiness
 from stabilize.handlers.complete_workflow import CompleteWorkflowHandler
-from stabilize.handlers.jump_to_stage.reset import last_outputs
+from stabilize.handlers.jump_to_stage.reset import (
+    last_outputs,
+    reset_stage_to_skipped,
+    reset_stage_to_succeeded,
+    reset_stage_to_terminal,
+)
 from stabilize.models.stage import JoinType
 from stabilize.models.stage.stage import CLAIM_MESSAGE
 from stabilize.models.status import ACTIVE_STATUSES
@@ -218,6 +223,9 @@ ANY_READER = {"_last_complete_run": {"outputs": {"n": 1}, "readers": None}}
         (S.RUNNING, ANY_READER, {"n": 2}, {"a"}, ({"n": 1}, ["a"])),
         (S.RUNNING, ANY_READER, {"n": 2}, set(), None),
         (S.RUNNING, {}, {"n": 2}, {"a"}, None),
+        (S.CANCELED, LAST, {"n": 2}, {"a"}, ({"n": 1}, ["a", "kept"])),
+        (S.SKIPPED, LAST, {}, set(), ({"n": 1}, ["kept"])),
+        (S.CANCELED, {}, {"n": 2}, {"a"}, ({"n": 2}, ["a"])),
     ],
 )
 def test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers(
@@ -230,12 +238,27 @@ def test_a_reset_keeps_the_outputs_of_the_last_complete_run_for_their_readers(
 
 
 @pytest.mark.parametrize(
+    ("end", "stays"),
+    [(reset_stage_to_skipped, True), (reset_stage_to_terminal, True), (reset_stage_to_succeeded, False)],
+    ids=["skipped", "terminal", "succeeded"],
+)
+def test_a_jump_that_ends_a_stage_early_keeps_its_last_complete_run(end: Any, stays: bool) -> None:
+    one = _with(S.RUNNING, stage("p", "mark", context=dict(LAST)))
+    end(one, 1)
+    assert ("_last_complete_run" in one.context) is stays
+
+
+@pytest.mark.parametrize(
     ("status", "readers", "expected"),
     [
         (S.NOT_STARTED, None, {"n": 1}),
         (S.RUNNING, ["mid"], {"n": 1}),
         (S.RUNNING, ["other"], {"n": 2}),
         (S.SUCCEEDED, ["mid"], {"n": 2}),
+        (S.FAILED_CONTINUE, ["mid"], {"n": 2}),
+        (S.CANCELED, None, {"n": 1}),
+        (S.SKIPPED, ["mid"], {"n": 1}),
+        (S.STOPPED, ["other"], {"n": 2}),
     ],
 )
 def test_the_last_complete_run_is_read_while_a_stage_runs_again(

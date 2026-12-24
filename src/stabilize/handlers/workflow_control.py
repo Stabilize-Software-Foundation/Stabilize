@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from stabilize.dag.readiness import PRUNED, PRUNED_FROM
 from stabilize.dag.startable import by_ref_id, has_begun, start_would_act
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.deferred_choice import release_for_restart
 from stabilize.handlers.jump_to_stage.reset import last_outputs, reset_stage_for_retry
 from stabilize.handlers.reentry import kept_and_removed, stored
 from stabilize.models.status import WorkflowStatus
@@ -233,7 +234,9 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
                     txn.remove_stage(child.id)
                 for stage_id in (stage.id, *(child.id for child in children)):
                     txn.purge_stage_messages(stage_id, except_message_id=message.message_id)
-                    txn.release_claims(execution.id, stage_id)
+                release_for_restart(txn, execution.id, stage)
+                for child in children:
+                    txn.release_claims(execution.id, child.id)
                 for reset in (stage, *children):
                     txn.discard_signals(execution.id, reset.ref_id)
                 if message.message_id:

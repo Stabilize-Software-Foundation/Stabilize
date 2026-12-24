@@ -9,7 +9,7 @@ from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, PRUNED_FROM
 from stabilize.models.stage.displaced_request import restore_displaced
 from stabilize.models.stage.engine_keys import SIGNAL_KEYS
 from stabilize.models.stage.stage import PLANNING_FAILED
-from stabilize.models.status import ACTIVE_STATUSES, WorkflowStatus
+from stabilize.models.status import ACTIVE_STATUSES, RUN_COMPLETE_STATUSES, WorkflowStatus
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -96,8 +96,9 @@ def last_outputs(
     *readers* are the stages that have read those outputs and do not run again; the stages in *scope* do.
     """
     outputs: dict[str, Any] = stage.outputs
-    if not stage.status.is_complete:
-        last = stage.context.get(LAST_OUTPUTS) or {}
+    last = stage.context.get(LAST_OUTPUTS)
+    if not stage.status.is_complete or (last and stage.status not in RUN_COMPLETE_STATUSES):
+        last = last or {}
         outputs = last.get("outputs") or {}
         readers = readers | (set(last.get("readers") or ()) - scope)
     return {LAST_OUTPUTS: {"outputs": dict(outputs), "readers": sorted(readers)}} if outputs and readers else {}
@@ -140,7 +141,8 @@ def reset_for_jump(
 def _end(stage: StageExecution, tasks: Iterable[TaskExecution], status: WorkflowStatus, end_time: int) -> None:
     stage.status = status
     stage.end_time = end_time
-    stage.context.pop(LAST_OUTPUTS, None)
+    if status in RUN_COMPLETE_STATUSES:
+        stage.context.pop(LAST_OUTPUTS, None)
     for task in tasks:
         task.status = status
         task.end_time = end_time

@@ -119,6 +119,20 @@ def test_max_iterations_bounds_the_body_runs(repository: Any, queue: Any, kind: 
     assert body.runs == 4, f"runs={body.runs} {show(wf, eng)}"
 
 
+@pytest.mark.parametrize("kind", ["while", "repeat_until"])
+def test_zero_max_iterations_sets_no_limit(repository: Any, queue: Any, kind: str) -> None:
+    count = Count()
+    eng = Engine(repository, queue, {"count": count})
+    if kind == "while":
+        stages = LoopBuilder.while_loop("n < 17", [stage("body", "count")], "L", 0, {"n": 0})
+    else:
+        stages = LoopBuilder.repeat_until("n >= 17", [stage("body", "count")], "L", 0, {"n": 0})
+    wf = eng.run(stages, timeout=60)
+    assert len(count.seen) == 17, f"runs={len(count.seen)} {show(wf, eng)}"
+    assert wf.status == S.SUCCEEDED, show(wf, eng)
+    assert not any(s.status == S.FAILED_CONTINUE for s in wf.stages), show(wf, eng)
+
+
 def test_max_iterations_bounds_an_outer_loop_around_an_inner_one(repository: Any, queue: Any) -> None:
     body = Body(publish={"done": True})
     eng = Engine(repository, queue, {"body": body})

@@ -1,0 +1,15 @@
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[sqlite-reducer-SUCCEEDED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[sqlite-expression-SUCCEEDED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[postgres-reducer-SUCCEEDED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[postgres-expression-SUCCEEDED]
+--- a/src/stabilize/dag/merge.py
++++ b/src/stabilize/dag/merge.py
+@@ -216,7 +216,7 @@
+ 
+ def outputs_read(stage: StageExecution, reader: StageExecution) -> dict[str, Any]:
+     """The outputs that *reader* gets of *stage*, which it requires."""
+-    if stage.status in RUN_COMPLETE_STATUSES:
++    if stage.status is None:
+         return stage.outputs
+     return _read_by({reader.ref_id, *reader.requisite_stage_ref_ids}, stage.outputs, stage.context)
+ 

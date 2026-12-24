@@ -1,0 +1,15 @@
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[sqlite-reducer-NOT_STARTED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[sqlite-reducer-CANCELED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[postgres-reducer-NOT_STARTED]
+test-id: tests/test_runs_that_do_not_finish.py::test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requires[postgres-reducer-CANCELED]
+--- a/src/stabilize/handlers/start_stage/planner.py
++++ b/src/stabilize/handlers/start_stage/planner.py
+@@ -48,7 +48,7 @@
+             from stabilize.reducers import apply_output_reducers
+ 
+             upstreams = self.repository.get_upstream_stages(stage.execution.id, stage.ref_id) or []
+-            read = [outputs_read(upstream, stage) for upstream in upstreams]
++            read = [upstream.outputs for upstream in upstreams]
+             branch_outputs = [outputs for outputs in read if outputs]
+             ancestor_outputs.update(apply_output_reducers(reducers, branch_outputs))
+ 

@@ -13,7 +13,7 @@
 - [REQ-04] If a worker process ends before it sent the whole result, then `ProcessIsolatedTaskExecutor` shall report its exit code.
 - [REQ-05] The CI definition shall not contain the four `redproof` jobs.
   - Why: the director called the 12 mutation jobs excessive on 2026-12-24 (ci-conductor, AgentBus thread 01MAKRZG9YMB8JWF6598WEACCY). The four had never passed (#115).
-- [REQ-06] When CI builds a tag `v*`, CI shall run the eight `manualproofs` jobs.
+- [REQ-06] When CI builds a tag `rc-*`, CI shall run the eight `manualproofs` jobs.
 - [REQ-07] When CI builds a pull request or a push to `main`, CI shall skip the eight `manualproofs` jobs.
 
 ## SYNTHESIS
