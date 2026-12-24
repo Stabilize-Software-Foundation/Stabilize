@@ -194,7 +194,7 @@ tests/test_stopped_branches.py::test_a_stopped_branch_does_not_end_a_workflow_th
 tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_ends_once_no_other_stage_is_open[sqlite-PAUSED-False]|SUCCEEDED a=STOPPED b=PAUSED
 tests/test_stopped_branches.py::test_the_other_branches_decide_how_a_workflow_with_a_stopped_stage_ends[sqlite-workflow-False]|SUCCEEDED a=STOPPED c=CANCELED d=CANCELED
 tests/test_task_error_storage.py::test_a_retry_context_that_cannot_be_stored_ends_the_task[sqlite-tuple_key]|keys must be str, int, float, bool or None, not tuple
-tests/test_task_error_storage.py::test_a_stale_stage_is_reported_without_waiting[sqlite-True]|the conflict was reported after 3
+tests/test_task_error_storage.py::test_a_stale_stage_is_reported_without_waiting[sqlite-True]|AssertionError: the conflict was reported after
 tests/test_task_error_storage.py::test_a_vendor_error_code_still_ends_the_task[sqlite-403]|'int' object has no attribute 'value'
 tests/test_task_error_storage.py::test_an_odd_exception_message_still_ends_the_task[postgres-nul]|unsupported Unicode escape sequence
 tests/test_task_error_storage.py::test_an_odd_retry_after_does_not_run_the_task_in_a_circle[sqlite-inf]|cannot convert float infinity to integer
@@ -210,3 +210,5 @@ tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_lea
 tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-SKIPPED]|{'from_quick': 1}
 tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[sqlite-on_start]|SUCCEEDED behind-one=SUCCEEDED behind-two=SUCCEEDED one=SKIPPED slow=SUCCEEDED two=SUCCEEDED
 tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member[sqlite-on_complete]|SUCCEEDED behind-one=SUCCEEDED behind-two=SUCCEEDED one=SKIPPED slow=SUCCEEDED two=SUCCEEDED
+tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_complete-fails]|TERMINAL entry=SUCCEEDED one=TERMINAL two=SKIPPED
+tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_start-is-skipped]|SUCCEEDED entry=SUCCEEDED one=SKIPPED two=SKIPPED

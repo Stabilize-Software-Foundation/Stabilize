@@ -5,8 +5,23 @@ concurrency:
   cancel_in_progress: true
 
 jobs:
+  orders:
+    name: "Every order of the cancellations"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    timeout_minutes: 40
+    steps:
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          .venv/bin/python .rodmena/orders.py 1 > /tmp/o1 2>&1 & .venv/bin/python .rodmena/orders.py 2 > /tmp/o2 2>&1 & .venv/bin/python .rodmena/orders.py 3 > /tmp/o3 2>&1 & wait
+          cut -c1-900 /tmp/o1 /tmp/o2 /tmp/o3
+          ! grep -q -e BAD -e Traceback /tmp/o1 /tmp/o2 /tmp/o3
+          grep -c workflows /tmp/o1
+
   old:
-    name: "The new choice tests on the published 0.40.0"
+    name: "The new tests on the published 0.40.0"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 40
@@ -15,7 +30,58 @@ jobs:
         run: uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh 'stabilize[postgres,cli,observability]==0.40.0' pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
       - name: Run
         run: |
-          grep test_restarted_winners audit/evaluations/expect/0.40.0.tests > /tmp/rows
-          .old/bin/python -m pytest -q --timeout=120 -p no:cacheprovider tests/test_restarted_winners.py -k sqlite 2>&1 | grep -E '^E  |passed'
-          EXPECT_FILE=/tmp/rows OLD_VERSION=0.40.0 PYTHON=.old/bin/python bash audit/evaluations/falsify_tests.sh
+          .old/bin/python -m pytest -q --timeout=120 -p no:cacheprovider tests/test_stopped_branches.py -k 'sqlite and order_of_the' 2>&1 | grep -E '^E  |passed'
+          echo end
+
+  faults1:
+    name: "Stored faults: test_the_order_of_the_cancellations"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 40
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Run
+        run: |
+          rc=0
+          for t in test_the_order_of_the_cancellations; do echo "## $t"; STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py --repeat 1 --only $t || rc=1; done
+          exit $rc
+
+  checks:
+    name: "Lint, types and the tests of ends"
+    needs: []
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 40
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Lint and types
+        run: |
+          rc=0
+          .venv/bin/ruff check src/ tests/ golden_standard_tests/ || rc=1
+          .venv/bin/mypy src/ || rc=1
+          exit $rc
+      - name: Tests
+        run: |
+          STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -n 4 --timeout=120 -p no:cacheprovider tests/test_stopped_branches.py tests/test_failed_choices.py tests/test_lost_choices.py tests/test_stage_reentry.py tests/test_joins_choices_milestones.py tests/test_deferred_choice.py > /tmp/pytest.txt 2>&1; rc=$?
+          tail -30 /tmp/pytest.txt
+          exit $rc
 

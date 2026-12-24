@@ -466,7 +466,8 @@ canceled. The context of the stage can change that:
 
 A workflow with a ``STOPPED`` or ``CANCELED`` stage ends when no other stage can run. A branch that is
 suspended, paused or buffered counts as one that can. A join that waits for a stage behind the halted
-one does not. The result is ``CANCELED`` if a stage was canceled and ``SUCCEEDED`` otherwise.
+one does not. The result is ``CANCELED`` if a stage was canceled and ``SUCCEEDED`` otherwise, unless a
+``STOPPED`` stage has ``completeOtherBranchesThenFail``.
 
 Up to 0.40.0 such a join kept the workflow ``RUNNING`` when the last branch to complete led into it. A
 ``STOPPED`` stage ended the workflow while another branch was suspended.
