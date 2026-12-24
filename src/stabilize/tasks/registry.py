@@ -100,7 +100,8 @@ class TaskRegistry:
 
         By default a duplicate name overwrites the previous registration with
         a warning (kept for backward compatibility). Pass strict=True to make
-        duplicate registration an error.
+        duplicate registration an error. A name that was an alias, of a built-in
+        task for example, stops being one.
 
         Args:
             name: The task type name
@@ -120,6 +121,7 @@ class TaskRegistry:
         self._builtin_names.discard(name)
         self._warn_if_stage_type(name)
 
+        self._aliases.pop(name, None)
         self._tasks[name] = task
 
         # Register aliases

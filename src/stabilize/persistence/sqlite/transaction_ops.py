@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -19,13 +20,22 @@ class SqliteTransactionOps:
     _queue_table: str
 
     def purge_stage_messages(self, stage_id: str, *, except_message_id: str | None = None) -> int:
+        from stabilize.queue.message_ids import delivery_key
+
         keep = _queue_row_id(except_message_id)
-        cursor = self._conn.execute(
+        purged = self._conn.execute(
             f"DELETE FROM {self._queue_table} WHERE json_extract(payload, '$.stage_id') = :stage_id "
-            "AND stabilize_tenant = :tenant AND (:keep IS NULL OR id <> :keep)",
+            "AND stabilize_tenant = :tenant AND (:keep IS NULL OR id <> :keep) "
+            "RETURNING id, attempts, json_extract(payload, '$.execution_id')",
             {"stage_id": stage_id, "tenant": self._tenant, "keep": keep},
+        ).fetchall()
+        now = datetime.now(UTC).isoformat()
+        self._conn.executemany(
+            "INSERT OR IGNORE INTO processed_messages (message_id, processed_at, handler_type, execution_id, "
+            "stabilize_tenant) VALUES (?, ?, 'purged', ?, ?)",
+            [(delivery_key(self._queue_table, row[0]), now, row[2], self._tenant) for row in purged if row[1]],
         )
-        return int(cursor.rowcount or 0)
+        return len(purged)
 
     def release_claims(self, execution_id: str, stage_id: str) -> int:
         cursor = self._conn.execute(
@@ -51,8 +61,8 @@ class SqliteTransactionOps:
         ).fetchone()
         return str(row[0]) if row else None
 
-    def remove_stage(self, stage_id: str) -> None:
-        self.purge_stage_messages(stage_id)
+    def remove_stage(self, stage_id: str, *, except_message_id: str | None = None) -> None:
+        self.purge_stage_messages(stage_id, except_message_id=except_message_id)
         params = {"stage_id": stage_id, "tenant": self._tenant}
         self._conn.execute(
             "DELETE FROM task_executions WHERE stage_id = :stage_id AND stabilize_tenant = :tenant", params

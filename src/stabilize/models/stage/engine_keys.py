@@ -20,10 +20,12 @@ was chosen for and covers every key rather than three.
 
 from __future__ import annotations
 
+HYDRATED_KEYS = "_hydrated_keys"
+
 HYDRATION_KEYS = frozenset(
     {
         "_declared_values",
-        "_hydrated_keys",
+        HYDRATED_KEYS,
         "_planned_digests",
     }
 )
@@ -42,7 +44,9 @@ LOOP_KEYS = frozenset(
         "_loop_exhausted",
         "_loop_exit",
         "_loop_exit_ref_id",
+        "_loop_initial",
         "_loop_iteration",
+        "_loop_iterations",
         "_loop_max_iterations",
         "_loop_scope",
         "_loop_target_ref_id",
@@ -54,6 +58,7 @@ LOOP_KEYS = frozenset(
 CONTROL_FLOW_KEYS = frozenset(
     {
         "_activated_branches",
+        "_before_planned",
         "_blocking_failure",
         "_claim_message",
         "_completed_branches",
@@ -64,6 +69,7 @@ CONTROL_FLOW_KEYS = frozenset(
         "_jump_count",
         "_jump_history",
         "_jump_outputs",
+        "_last_complete_run",
         "_mi_detached",
         "_mi_dynamic",
         "_mi_dynamic_refused",
@@ -73,6 +79,7 @@ CONTROL_FLOW_KEYS = frozenset(
         "_mi_instance_index",
         "_mi_instance_jumps",
         "_mi_parent_ref_id",
+        "_milestone_waiters",
         "_mm_consumed",
         "_mm_firings",
         "_mm_trigger",
@@ -90,6 +97,7 @@ CONTROL_FLOW_KEYS = frozenset(
 SIGNAL_KEYS = frozenset(
     {
         "_buffered_signals",
+        "_consumed_signal",
         "_signal_data",
         "_signal_name",
         "_wake_at",

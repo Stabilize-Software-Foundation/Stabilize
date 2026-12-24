@@ -10,28 +10,83 @@ This module provides a production-ready PythonTask with:
 
 from __future__ import annotations
 
+import ast
 import base64
 import contextlib
 import json
 import logging
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from stabilize.models.stage.consumed_signal import last_signal
 from stabilize.models.stage.engine_keys import HIDDEN_FROM_TASK_INPUT
 from stabilize.tasks.interface import Task
+from stabilize.tasks.output_text import output_text
 from stabilize.tasks.result import TaskResult
 
-_VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.]*$")
+_VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.]*\Z")
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
 
 logger = logging.getLogger(__name__)
+
+
+def _run_in_group(
+    cmd: list[str], timeout: float | None, cwd: str | None, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run a command in a session of its own; a timeout or an error kills all processes of its group."""
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        cwd=cwd,
+        env=env,
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+            raise
+    return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+
+
+def _hoist_future_imports(script: str) -> tuple[str, str]:
+    """The leading ``from __future__`` imports of a script, and the script with ``pass`` in their place.
+
+    Python accepts such an import only at the start of a file. The lines of the script keep their numbers.
+    """
+    if "__future__" not in script:
+        return "", script
+    script = script.replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        body = ast.parse(script).body
+    except SyntaxError:
+        return "", script
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        body = body[1:]
+    leading: list[ast.ImportFrom] = []
+    for node in body:
+        if not isinstance(node, ast.ImportFrom) or node.module != "__future__" or node.level:
+            break
+        leading.append(node)
+    lines = script.split("\n")
+    for node in reversed(leading):
+        first, last = node.lineno - 1, (node.end_lineno or node.lineno) - 1
+        before = lines[first].encode()[: node.col_offset].decode()
+        after = lines[last].encode()[node.end_col_offset :].decode()
+        lines[first : last + 1] = (before + "\n" * (last - first) + "pass" + after).split("\n")
+    return "".join(f"{ast.unparse(node)}\n" for node in leading), "\n".join(lines)
 
 
 class PythonTask(Task):
@@ -57,7 +112,8 @@ class PythonTask(Task):
 
             # Execution:
             python_path (str): Python interpreter path (default: current interpreter)
-            timeout (int): Execution timeout in seconds (default: 60)
+            timeout (int): Execution timeout in seconds (default: 60). The script and the
+                processes it started are killed.
             cwd (str): Working directory (optional)
             env (dict): Environment variables to add (optional)
             continue_on_failure (bool): Return failed_continue on error (default: False)
@@ -194,6 +250,7 @@ print("__PYTHONTASK_RESULT_END__")
 
         # Filter out internal keys from context
         base_inputs = {k: v for k, v in stage.context.items() if k not in internal_keys}
+        base_inputs.update(last_signal(stage.context))
 
         # Merge: ancestor outputs -> stage context -> explicit inputs
         explicit_inputs = stage.context.get("inputs", {})
@@ -229,34 +286,23 @@ print("__PYTHONTASK_RESULT_END__")
             logger.debug("PythonTask executing: %s", " ".join(cmd))
 
             # Execute
-            result = subprocess.run(
-                cmd,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                cwd=cwd,
-                env=env,
-            )
+            result = _run_in_group(cmd, timeout, cwd, env)
 
             max_output_size = stage.context.get("max_output_size", 10 * 1024 * 1024)
-            stdout = result.stdout
-            stderr = result.stderr
+            stdout = output_text(result.stdout)
+            stderr = output_text(result.stderr)
             exit_code = result.returncode
             truncated = False
 
-            if len(stdout) > max_output_size:
-                stdout = stdout[:max_output_size]
+            script_result = self._extract_result(stdout)
+            clean_stdout = self._clean_stdout(stdout)
+
+            if len(clean_stdout) > max_output_size:
+                clean_stdout = clean_stdout[:max_output_size]
                 truncated = True
             if len(stderr) > max_output_size:
                 stderr = stderr[:max_output_size]
                 truncated = True
-
-            # Extract RESULT if present
-            script_result = self._extract_result(stdout)
-
-            # Clean stdout (remove result markers)
-            clean_stdout = self._clean_stdout(stdout)
 
             outputs: dict[str, Any] = {
                 "stdout": clean_stdout,
@@ -328,7 +374,8 @@ print("__PYTHONTASK_RESULT_END__")
 
         if script is None:
             raise ValueError("PythonTask needs one of script, script_file or module")
-        return self.SCRIPT_WRAPPER.format(
+        future_imports, script = _hoist_future_imports(script)
+        return future_imports + self.SCRIPT_WRAPPER.format(
             inputs_json_b64=inputs_json_b64,
             script=script,
         )

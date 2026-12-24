@@ -18,6 +18,7 @@ from stabilize.errors.workflow import WorkflowNotFoundError as _WorkflowNotFound
 from stabilize.persistence.store.criteria import (
     WorkflowNotFoundError as _WorkflowNotFoundErrorStore,
 )
+from stabilize.persistence.store.decision_defaults import DecisionDefaults
 from stabilize.persistence.store.maintenance_defaults import MaintenanceDefaults
 from stabilize.persistence.store.query_defaults import QueryDefaults
 from stabilize.persistence.store.signal_defaults import SignalStoreDefaults
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from .transaction import StoreTransaction
 
 
-class WorkflowStore(SignalStoreDefaults, MaintenanceDefaults, QueryDefaults, ABC):
+class WorkflowStore(SignalStoreDefaults, MaintenanceDefaults, QueryDefaults, DecisionDefaults, ABC):
     """Abstract interface for execution persistence."""
 
     # ========== Execution Operations ==========

@@ -150,7 +150,7 @@ def classify_error(error: Exception) -> ErrorCode:
     """Map any exception to an ErrorCode for routing/alerting.
 
     Uses a combination of:
-    - Explicit error_code attributes on Stabilize exceptions
+    - Explicit error_code attributes that hold an ErrorCode; a vendor's own code is not one
     - Type-based classification for known exception types
     - Name-based heuristics for unknown exceptions
 
@@ -172,14 +172,10 @@ def classify_error(error: Exception) -> ErrorCode:
                 # Fail permanently
                 pass
     """
-    if hasattr(error, "error_code"):
-        code: ErrorCode = error.error_code
-        return code
-
-    for exc in error_chain(error):
-        if hasattr(exc, "error_code"):
-            chained: ErrorCode = exc.error_code
-            return chained
+    for exc in (error, *error_chain(error)):
+        code = getattr(exc, "error_code", None)
+        if isinstance(code, ErrorCode):
+            return code
 
     # Type-based classification for common exception types
     error_type = type(error).__name__.lower()

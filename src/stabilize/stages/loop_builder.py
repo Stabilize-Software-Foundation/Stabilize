@@ -29,6 +29,42 @@ from stabilize.models.stage import StageExecution
 from stabilize.models.task import TaskExecution
 
 
+def _reaches(requisites: dict[str, set[str]], stage_ref: str, upstream_ref: str) -> bool:
+    """Whether *stage_ref* is *upstream_ref* or depends on it."""
+    seen: set[str] = set()
+    pending = [stage_ref]
+    while pending:
+        ref = pending.pop()
+        if ref == upstream_ref:
+            return True
+        if ref not in seen:
+            seen.add(ref)
+            pending.extend(requisites.get(ref, ()))
+    return False
+
+
+def _join_body(body_stages: list[StageExecution], first_ref: str, scope: str) -> set[str]:
+    """Place the body behind *first_ref* and return the ref_ids the stage that closes the loop waits for.
+
+    Requisites inside the body are kept and others are dropped. A stage that declares none inside the body
+    follows the stage before it in the list, or *first_ref* when that stage depends on it.
+    """
+    refs = {body_stage.ref_id for body_stage in body_stages}
+    requisites = {
+        body_stage.ref_id: set(body_stage.requisite_stage_ref_ids) & (refs - {body_stage.ref_id})
+        for body_stage in body_stages
+    }
+    previous = first_ref
+    for body_stage in body_stages:
+        ref = body_stage.ref_id
+        if not requisites[ref]:
+            requisites[ref] = {first_ref if _reaches(requisites, previous, ref) else previous}
+        body_stage.requisite_stage_ref_ids = requisites[ref]
+        body_stage.context["_loop_scope"] = scope
+        previous = ref
+    return {first_ref, *refs} - set().union(*requisites.values())
+
+
 class LoopBuilder:
     """Builder for structured loop patterns using jump_to internally."""
 
@@ -49,10 +85,11 @@ class LoopBuilder:
 
         Args:
             condition: Expression to evaluate (loop continues while True)
-            body_stages: Stages to execute in each iteration
+            body_stages: Stages to execute in each iteration. Requisites among them are kept; a stage
+                without one follows the previous stage of the list
             loop_ref_prefix: Prefix for generated ref_ids
             max_iterations: Safety limit on loop iterations
-            context: Initial context for the loop
+            context: The loop's variables at the start, and again each time an enclosing loop enters it
 
         Returns:
             List of stages forming the loop structure
@@ -67,6 +104,7 @@ class LoopBuilder:
             ref_id=condition_ref,
             context={
                 **(context or {}),
+                "_loop_initial": dict(context or {}),
                 "_loop_condition": condition,
                 "_loop_max_iterations": max_iterations,
                 "_loop_iteration": 0,
@@ -90,13 +128,8 @@ class LoopBuilder:
         ]
         stages.append(condition_stage)
 
-        # Body stages - chain them after condition
-        prev_ref = condition_ref
-        for _i, body_stage in enumerate(body_stages):
-            body_stage.requisite_stage_ref_ids = {prev_ref}
-            body_stage.context["_loop_scope"] = loop_ref_prefix
-            prev_ref = body_stage.ref_id
-            stages.append(body_stage)
+        last_refs = _join_body(body_stages, condition_ref, loop_ref_prefix)
+        stages.extend(body_stages)
 
         # Loop-back stage: jumps back to condition check
         loopback_ref = f"{loop_ref_prefix}_loopback"
@@ -111,7 +144,7 @@ class LoopBuilder:
                 "_max_jumps": max_iterations + 2,
             },
         )
-        loopback_stage.requisite_stage_ref_ids = {prev_ref}
+        loopback_stage.requisite_stage_ref_ids = last_refs
         loopback_stage.tasks = [
             TaskExecution.create(
                 name="Loop Back",
@@ -140,10 +173,11 @@ class LoopBuilder:
 
         Args:
             condition: Expression to evaluate (loop exits when True)
-            body_stages: Stages to execute in each iteration
+            body_stages: Stages to execute in each iteration. Requisites among them are kept; a stage
+                without one follows the previous stage of the list
             loop_ref_prefix: Prefix for generated ref_ids
             max_iterations: Safety limit on loop iterations
-            context: Initial context for the loop
+            context: The loop's variables at the start, and again each time an enclosing loop enters it
 
         Returns:
             List of stages forming the loop structure
@@ -158,6 +192,7 @@ class LoopBuilder:
             ref_id=entry_ref,
             context={
                 **(context or {}),
+                "_loop_initial": dict(context or {}),
                 "_loop_iteration": 0,
                 "_loop_type": "repeat_until",
                 "_loop_scope": loop_ref_prefix,
@@ -174,13 +209,8 @@ class LoopBuilder:
         ]
         stages.append(entry_stage)
 
-        # Body stages
-        prev_ref = entry_ref
-        for body_stage in body_stages:
-            body_stage.requisite_stage_ref_ids = {prev_ref}
-            body_stage.context["_loop_scope"] = loop_ref_prefix
-            prev_ref = body_stage.ref_id
-            stages.append(body_stage)
+        last_refs = _join_body(body_stages, entry_ref, loop_ref_prefix)
+        stages.extend(body_stages)
 
         # Condition check / loop-back stage
         condition_ref = f"{loop_ref_prefix}_condition"
@@ -197,7 +227,7 @@ class LoopBuilder:
                 "_max_jumps": max_iterations + 2,
             },
         )
-        condition_stage.requisite_stage_ref_ids = {prev_ref}
+        condition_stage.requisite_stage_ref_ids = last_refs
         condition_stage.tasks = [
             TaskExecution.create(
                 name="Loop Condition Check",

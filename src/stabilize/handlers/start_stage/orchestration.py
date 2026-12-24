@@ -118,11 +118,14 @@ class StartStageOrchestrationMixin:
         The caller pushes them in the transaction that marks the claiming StartStage processed.
         """
         messages: list[Message] = []
-        all_stages = self.repository.retrieve(stage.execution.id).stages
-        for s in all_stages:
-            if s.id == stage.id:
-                continue
-            if s.deferred_choice_group == stage.deferred_choice_group and s.status == WorkflowStatus.NOT_STARTED:
+        members = self.repository.retrieve_sharing(
+            stage.execution.id,
+            "deferred_choice_group",
+            stage.deferred_choice_group or "",
+            (WorkflowStatus.NOT_STARTED,),
+        )
+        for s in members:
+            if s.id != stage.id:
                 logger.info(
                     "Deferred choice: pruning sibling %s (group=%s) because %s was claimed",
                     s.name,

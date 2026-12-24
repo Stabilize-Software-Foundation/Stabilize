@@ -34,9 +34,34 @@ Example:
 
 from __future__ import annotations
 
+import re
+from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
 
 from stabilize.validation.errors import ValidationError
+
+
+def _is_multiple(value: float, step: float) -> bool:
+    """Whether *value* is a multiple of *step* in decimal notation, so that 19.99 is one of 0.01."""
+    try:
+        return Decimal(str(value)) % Decimal(str(step)) == 0
+    except InvalidOperation:
+        return False
+
+
+def _as_json(value: Any) -> Any:
+    """A hashable value that equals another one when the two are the same JSON: 1 is 1.0 and is not true."""
+    if isinstance(value, bool):
+        return (bool, value)
+    if isinstance(value, dict):
+        return (dict, frozenset((key, _as_json(item)) for key, item in value.items()))
+    if isinstance(value, (list, tuple)):
+        return (list, tuple(map(_as_json, value)))
+    try:
+        hash(value)
+    except TypeError:
+        return (type(value), repr(value))
+    return value
 
 
 class SchemaValidator:
@@ -111,13 +136,10 @@ class SchemaValidator:
 
         # Handle null/None
         if value is None:
-            if schema.get("type") == "null":
-                return []
-            # Allow None if not explicitly typed
-            if "type" not in schema:
-                return []
-            errors.append(ValidationError(path, "value cannot be null", value))
-            return errors
+            allowed = schema.get("type", "null")
+            if "null" not in (allowed if isinstance(allowed, list) else [allowed]):
+                errors.append(ValidationError(path, "value cannot be null", value))
+                return errors
 
         # Type validation
         if "type" in schema:
@@ -151,7 +173,7 @@ class SchemaValidator:
                 return errors
 
         # Enum validation
-        if "enum" in schema and value not in schema["enum"]:
+        if "enum" in schema and _as_json(value) not in map(_as_json, schema["enum"]):
             errors.append(
                 ValidationError(
                     path,
@@ -162,7 +184,7 @@ class SchemaValidator:
             )
 
         # Const validation
-        if "const" in schema and value != schema["const"]:
+        if "const" in schema and _as_json(value) != _as_json(schema["const"]):
             errors.append(
                 ValidationError(
                     path,
@@ -192,7 +214,7 @@ class SchemaValidator:
 
     def _check_type(self, value: Any, type_name: str) -> bool:
         """Check if value matches the JSON Schema type."""
-        if type_name == "integer" and isinstance(value, bool):
+        if type_name in ("integer", "number") and isinstance(value, bool):
             return False
         expected: type | tuple[type, ...] | None = self.TYPE_MAP.get(type_name)
         if expected is None:
@@ -228,18 +250,15 @@ class SchemaValidator:
                 )
             )
 
-        if "pattern" in schema:
-            import re
-
-            if not re.match(schema["pattern"], value):
-                errors.append(
-                    ValidationError(
-                        path,
-                        f"must match pattern {schema['pattern']}",
-                        value,
-                        "pattern",
-                    )
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(
+                ValidationError(
+                    path,
+                    f"must match pattern {schema['pattern']}",
+                    value,
+                    "pattern",
                 )
+            )
 
         return errors
 
@@ -292,7 +311,7 @@ class SchemaValidator:
                 )
             )
 
-        if "multipleOf" in schema and value % schema["multipleOf"] != 0:
+        if "multipleOf" in schema and not _is_multiple(value, schema["multipleOf"]):
             errors.append(
                 ValidationError(
                     path,
@@ -333,20 +352,15 @@ class SchemaValidator:
                 )
             )
 
-        if schema.get("uniqueItems"):
-            # Check for duplicates (works for hashable items)
-            try:
-                if len(value) != len(set(value)):
-                    errors.append(
-                        ValidationError(
-                            path,
-                            "must have unique items",
-                            value,
-                            "uniqueItems",
-                        )
-                    )
-            except TypeError:
-                pass  # Non-hashable items, skip check
+        if schema.get("uniqueItems") and len(set(map(_as_json, value))) != len(value):
+            errors.append(
+                ValidationError(
+                    path,
+                    "must have unique items",
+                    value,
+                    "uniqueItems",
+                )
+            )
 
         # Validate items
         if "items" in schema:

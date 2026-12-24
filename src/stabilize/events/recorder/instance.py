@@ -10,6 +10,8 @@ import logging
 import threading
 from typing import TYPE_CHECKING
 
+from stabilize.events.recorder.context import event_context
+
 if TYPE_CHECKING:
     from stabilize.events.recorder.composed import EventRecorder
     from stabilize.events.store.interface import EventStore
@@ -70,12 +72,13 @@ def recorder_for(tenant: str) -> EventRecorder | None:
 def record_workflow_paused_for(tenant: str, workflow_id: str, paused: PausedDetails) -> None:
     recorder = recorder_for(tenant)
     if recorder is not None:
-        recorder.record_workflow_paused(
-            workflow_id=workflow_id,
-            paused_by=paused.paused_by,
-            pause_time=paused.pause_time,
-            source_handler="WorkflowStore.pause",
-        )
+        with event_context(workflow_id):
+            recorder.record_workflow_paused(
+                workflow_id=workflow_id,
+                paused_by=paused.paused_by,
+                pause_time=paused.pause_time,
+                source_handler="WorkflowStore.pause",
+            )
 
 
 def record_workflow_resumed_for(
@@ -83,9 +86,10 @@ def record_workflow_resumed_for(
 ) -> None:
     recorder = recorder_for(tenant)
     if recorder is not None:
-        recorder.record_workflow_resumed(
-            workflow_id=workflow_id,
-            resume_time=paused.resume_time if paused else None,
-            paused_ms=paused.paused_ms if paused else None,
-            source_handler=source_handler,
-        )
+        with event_context(workflow_id):
+            recorder.record_workflow_resumed(
+                workflow_id=workflow_id,
+                resume_time=paused.resume_time if paused else None,
+                paused_ms=paused.paused_ms if paused else None,
+                source_handler=source_handler,
+            )

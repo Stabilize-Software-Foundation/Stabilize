@@ -8,6 +8,7 @@ from typing import Any
 from urllib.error import URLError
 
 from stabilize.tasks.http.constants import CONTENT_TYPES
+from stabilize.tasks.output_text import output_text
 
 
 def substitute_placeholders(
@@ -44,11 +45,16 @@ def mask_secrets(
 
 def get_charset(content_type: str) -> str:
     """Extract charset from Content-Type header."""
-    if "charset=" in content_type:
-        match = re.search(r"charset=([^\s;]+)", content_type)
-        if match:
-            return match.group(1).strip("\"'")
-    return "utf-8"
+    match = re.search(r"charset=([^\s;]+)", content_type, re.IGNORECASE)
+    return match.group(1).strip("\"'") if match else "utf-8"
+
+
+def decode_body(raw: bytes, charset: str) -> str:
+    """The body as text that every store can keep; UTF-8 is used for a charset Python does not know."""
+    try:
+        return output_text(raw.decode(charset, errors="replace"))
+    except (LookupError, ValueError):
+        return output_text(raw)
 
 
 def format_error(error: Exception) -> str:

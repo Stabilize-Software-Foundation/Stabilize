@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from stabilize.threads import in_context
@@ -22,13 +22,16 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+LONGEST_RETRY_DELAY_SECONDS = 60.0
+
 
 @dataclass
 class DurableSubscription:
     """A durable subscription that survives restarts.
 
     Position is persisted to the database, allowing the
-    subscription to resume from where it left off.
+    subscription to resume from where it left off. ``delivered`` holds the ids
+    of the events the handler accepted since the position was last moved.
     """
 
     id: str
@@ -39,9 +42,11 @@ class DurableSubscription:
     webhook_url: str | None = None
     enabled: bool = True
     error_count: int = 0
-    max_errors: int = 10
+    max_errors: int | None = None
     last_commit_cursor: str = "0"
     last_commit_sequence: int = 0
+    delivered: set[str] = field(default_factory=set, repr=False)
+    retry_at: float = 0.0
 
     def matches(self, event: Event) -> bool:
         """Check if this subscription should receive the event."""
@@ -69,7 +74,7 @@ class SubscriptionManager:
     - Persisted position (survives restarts)
     - Catch-up from last position
     - At-least-once delivery
-    - Automatic error handling with backoff
+    - A failing handler is called again with a growing delay, at most 60 seconds
     - Optional webhook integration
     """
 
@@ -92,6 +97,7 @@ class SubscriptionManager:
         self._subscriptions: dict[str, DurableSubscription] = {}
         self._lock = threading.Lock()
         self._running = False
+        self._stopping = threading.Event()
         self._poll_thread: threading.Thread | None = None
 
     def create_subscription(
@@ -102,6 +108,7 @@ class SubscriptionManager:
         entity_filter: dict[str, Any] | None = None,
         webhook_url: str | None = None,
         start_from: str = "latest",
+        max_errors: int | None = None,
     ) -> None:
         """Create a durable subscription.
 
@@ -110,9 +117,11 @@ class SubscriptionManager:
             handler: Function to call with each event.
             event_types: Only receive these event types (None = all).
             entity_filter: Filter by entity properties.
-            webhook_url: Optional webhook URL to call.
+            webhook_url: Stored with the subscription for your own use. The engine calls no URL.
             start_from: "latest" (current position), "beginning" (sequence 0),
                        or a sequence number string.
+            max_errors: Disable the subscription after this many failures in a
+                       row; None retries for as long as the handler fails.
         """
         if start_from == "latest":
             last_sequence = self._event_store.get_current_sequence()
@@ -129,6 +138,7 @@ class SubscriptionManager:
             entity_filter=entity_filter,
             last_sequence=last_sequence,
             webhook_url=webhook_url,
+            max_errors=max_errors,
             last_commit_cursor=cursor,
             last_commit_sequence=commit_sequence,
         )
@@ -248,6 +258,7 @@ class SubscriptionManager:
             return
 
         self._running = True
+        self._stopping.clear()
         self._poll_thread = threading.Thread(target=in_context(self._poll_loop), daemon=True)
         self._poll_thread.start()
         logger.info("Subscription manager started")
@@ -255,6 +266,7 @@ class SubscriptionManager:
     def stop(self) -> None:
         """Stop polling for events."""
         self._running = False
+        self._stopping.set()
         if self._poll_thread:
             self._poll_thread.join(timeout=5.0)
             self._poll_thread = None
@@ -263,29 +275,33 @@ class SubscriptionManager:
     def _poll_loop(self) -> None:
         """Main polling loop."""
         while self._running:
+            more = False
             try:
-                self._process_pending_events()
+                more = self._process_pending_events()
             except Exception:
                 logger.exception("Error in subscription poll loop")
 
-            time.sleep(self._poll_interval)
+            if not more:
+                self._stopping.wait(self._poll_interval)
 
-    def _process_pending_events(self) -> None:
-        """Process pending events for all subscriptions."""
+    def _process_pending_events(self) -> bool:
+        """Read one batch for each subscription that is due; True when one of them may have more waiting."""
         with self._lock:
             subscriptions = list(self._subscriptions.values())
 
+        more = False
         for subscription in subscriptions:
-            if not subscription.enabled:
+            if not subscription.enabled or time.monotonic() < subscription.retry_at:
                 continue
 
             try:
-                self._process_subscription(subscription)
+                more = self._process_subscription(subscription) or more
             except Exception:
                 logger.exception("Error processing subscription %s", subscription.id)
                 subscription.error_count += 1
+                subscription.retry_at = time.monotonic() + self._retry_delay(subscription.error_count)
 
-                if subscription.error_count >= subscription.max_errors:
+                if subscription.max_errors is not None and subscription.error_count >= subscription.max_errors:
                     subscription.enabled = False
                     self._persist_enabled(subscription)
                     logger.error(
@@ -293,13 +309,18 @@ class SubscriptionManager:
                         subscription.id,
                         subscription.error_count,
                     )
+        return more
+
+    def _retry_delay(self, failures: int) -> float:
+        """The poll interval, doubled for each further failure in a row, at most 60 seconds."""
+        return float(min(self._poll_interval * 2 ** min(failures - 1, 30), LONGEST_RETRY_DELAY_SECONDS))
 
     def _uses_commit_cursor(self) -> bool:
         """Whether the store can deliver in commit order."""
         return self._event_store.supports_commit_cursor()
 
-    def _process_subscription(self, subscription: DurableSubscription) -> None:
-        """Process events for a single subscription."""
+    def _process_subscription(self, subscription: DurableSubscription) -> bool:
+        """Deliver one batch to a subscription; True when the batch was full."""
         commit_ordered = self._uses_commit_cursor()
         next_cursor = subscription.last_commit_cursor
 
@@ -326,12 +347,12 @@ class SubscriptionManager:
                 subscription.last_commit_cursor = next_cursor
                 subscription.last_commit_sequence = next_sequence
                 self._persist_position(subscription)
-            return
+            return False
 
         processed_sequence = subscription.last_sequence
 
         for event in events:
-            if subscription.matches(event):
+            if event.event_id not in subscription.delivered and subscription.matches(event):
                 try:
                     subscription.handler(event)
                 except Exception as e:
@@ -341,8 +362,8 @@ class SubscriptionManager:
                         event.event_id,
                         e,
                     )
-                    # Don't update sequence - will retry on next poll
                     raise
+                subscription.delivered.add(event.event_id)
 
             processed_sequence = event.sequence
 
@@ -352,8 +373,10 @@ class SubscriptionManager:
             subscription.last_commit_cursor = next_cursor
             subscription.last_commit_sequence = next_sequence
         subscription.error_count = 0
+        subscription.delivered.clear()
 
         self._persist_position(subscription)
+        return len(events) >= self._batch_size
 
     def _persist_position(self, subscription: DurableSubscription) -> None:
         """Persist a subscription's delivery position."""
@@ -385,6 +408,7 @@ class SubscriptionManager:
             return False
         subscription.enabled = True
         subscription.error_count = 0
+        subscription.retry_at = 0.0
         self._persist_enabled(subscription)
         logger.info("Subscription %s enabled", subscription_id)
         return True

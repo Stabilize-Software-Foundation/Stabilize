@@ -23,7 +23,7 @@ from stabilize.tasks.http.failure import (
     require_complete,
     transport_code,
 )
-from stabilize.tasks.http.utils import format_error, get_charset
+from stabilize.tasks.http.utils import decode_body, format_error, get_charset
 from stabilize.tasks.result import TaskResult
 
 if TYPE_CHECKING:
@@ -112,8 +112,7 @@ def process_response(
             if body_read is not None:
                 body_read()
 
-            charset = get_charset(content_type)
-            body = body_bytes.decode(charset, errors="replace")
+            body = decode_body(body_bytes, get_charset(content_type))
             content_length = len(body_bytes)
 
             if parse_json:

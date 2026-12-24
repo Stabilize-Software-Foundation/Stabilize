@@ -6,24 +6,24 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from stabilize.errors.delivery import DuplicateDeliveryError
-from stabilize.errors.store_errors import is_store_unavailable
+from stabilize.handlers.conflict_retry import retry_conflicts
 from stabilize.handlers.run_task import held_results
-from stabilize.handlers.run_task.error import complete_with_error
+from stabilize.handlers.run_task.error import NOT_ABOUT_THE_DATA, complete_with_error, store_refused
 from stabilize.handlers.run_task.execution import resolve_task
 from stabilize.handlers.run_task.generation import same_generation
 from stabilize.handlers.run_task.result import get_backoff_period, process_result
 from stabilize.models.stage.displaced_request import DISPLACED_REQUEST, displaced_record
 from stabilize.models.status import WorkflowStatus
-from stabilize.persistence.tenancy import TenancyModeChanged, TenantContextError, TenantMismatchError
 from stabilize.tasks.registry import TaskNotFoundError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import timedelta
 
     from stabilize.models.stage import StageExecution
     from stabilize.models.task import TaskExecution
     from stabilize.queue.messages import RunTask
+    from stabilize.resilience.config import HandlerConfig
     from stabilize.tasks.result import TaskResult
 
 logger = logging.getLogger(__name__)
@@ -37,10 +37,10 @@ def save_or_hold(handler: Any, task_model: TaskExecution, result: TaskResult, me
     """
     try:
         handler._process_result_safely(message.stage_id, task_model.id, result, message)
-    except (TenancyModeChanged, TenantMismatchError, TenantContextError, DuplicateDeliveryError):
+    except NOT_ABOUT_THE_DATA:
         raise
     except Exception as e:
-        if is_store_unavailable(e):
+        if not store_refused(e):
             held_results.hold(task_model, result)
             logger.exception(
                 "Task %s completed but its result could not be saved; holding it for the redelivery",
@@ -56,7 +56,7 @@ def save_or_hold(handler: Any, task_model: TaskExecution, result: TaskResult, me
             f"Task result could not be stored: {type(e).__name__}: {e}",
             handler.repository,
             handler.txn_helper,
-            handler.retry_on_concurrency_error,
+            handler.retry_error_save,
         )
 
 
@@ -68,9 +68,15 @@ class RunTaskSavingMixin:
     task_registry: Any
     _task_backoff: Any
     event_recorder: Any
+    handler_config: HandlerConfig
 
     def retry_on_concurrency_error(self, func: Any, context: str = "operation") -> None:
         raise NotImplementedError
+
+    def retry_error_save(self, func: Callable[[], None], context: str = "operation") -> None:
+        """Save a task's failure under the ``error_handling_*`` settings, which allow more conflicts."""
+        config = self.handler_config
+        retry_conflicts(func, context, config.error_handling_max_retries, config.get_error_handling_backoff_config())
 
     def current_time_millis(self) -> int:
         raise NotImplementedError

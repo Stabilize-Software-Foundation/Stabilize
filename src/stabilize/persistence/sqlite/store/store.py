@@ -30,6 +30,7 @@ from stabilize.persistence.sqlite.operations import (
     mark_message_processed as _mark_message_processed,
 )
 from stabilize.persistence.sqlite.schema import create_tables
+from stabilize.persistence.sqlite.store.decisions import SqliteDecisionMixin
 from stabilize.persistence.sqlite.store.queries import SqliteQueriesMixin
 from stabilize.persistence.sqlite.store.stage_ops import SqliteStageOpsMixin
 from stabilize.persistence.sqlite.store.stage_query import SqliteStageQueryMixin
@@ -54,6 +55,7 @@ class SqliteWorkflowStore(
     SqliteStageOpsMixin,
     SqliteQueriesMixin,
     SqliteStageQueryMixin,
+    SqliteDecisionMixin,
     WorkflowStore,
 ):
     """SQLite implementation of WorkflowStore.

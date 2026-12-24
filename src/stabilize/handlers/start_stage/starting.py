@@ -5,22 +5,27 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from stabilize.dag.concurrency import WAITING
+from stabilize.dag.concurrency import WAITING, mutex_claim
 from stabilize.dag.deferred_choice import ON_START, claim_mode
+from stabilize.dag.milestone import Gate, gate_of, is_gated, register_waiter
 from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, multi_merge_candidates
+from stabilize.dag.startable import JUMP_BYPASS, by_ref_id, fires_again
 from stabilize.errors import ConcurrencyError
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.jump_to_stage.reset import reset_tasks
+from stabilize.handlers.multi_merge import rearm
 from stabilize.handlers.start_stage.conditions import StartStageConditionsMixin
 from stabilize.handlers.start_stage.orchestration import StartStageOrchestrationMixin
 from stabilize.handlers.start_stage.planner import StartStagePlannerMixin
 from stabilize.handlers.start_stage.slots import admit, leave_slot_queue
 from stabilize.models.stage import JoinType
-from stabilize.models.stage.stage import CLAIM_MESSAGE
+from stabilize.models.stage.stage import CLAIM_MESSAGE, PLANNING_FAILED
 from stabilize.models.status import WorkflowStatus
-from stabilize.queue.messages import CompleteWorkflow, SkipStage, StartStage
+from stabilize.queue.messages import CancelStage, CompleteWorkflow, ContinueParentStage, SkipStage, StartStage
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
+    from stabilize.tasks.registry import TaskRegistry
 
 logger = logging.getLogger("stabilize.handlers.start_stage.handler")
 
@@ -41,12 +46,25 @@ class StartStageStarting(
 ):
     """The start step of StartStageHandler."""
 
+    task_registry: TaskRegistry | None
+
+    if TYPE_CHECKING:
+
+        def _upstreams_of(self, stage: StageExecution) -> list[StageExecution]: ...
+
+    def _clear_early_tasks(self, stage: StageExecution) -> None:
+        """Reset the tasks of a stage that starts now if 0.40.0 ran one of them while the stage was NOT_STARTED."""
+        if any(task.status != WorkflowStatus.NOT_STARTED for task in stage.tasks):
+            logger.warning("A task of stage %s (%s) ran before the stage started. Resetting it.", stage.name, stage.id)
+            stage.outputs = {}
+            reset_tasks(stage, self.task_registry)
+
     def _claimed_and_never_planned(self, stage: StageExecution, message: StartStage) -> bool:
         """Whether this delivery may plan a RUNNING stage: it is the claiming message, or that message is gone.
 
         The plan transaction marks the claiming message processed and removes its
-        id from the stage, so an id that is still on the stage, unprocessed and
-        no longer in the queue names a claim whose plan never committed.
+        id from the stage, so an id that is still on the stage names a claim whose
+        plan never committed once its message is processed or no longer queued.
         """
         claim = stage.context.get(CLAIM_MESSAGE)
         if not claim:
@@ -54,8 +72,96 @@ class StartStageStarting(
         if message.message_id == claim:
             return True
         if self.repository.is_message_processed(claim):
-            return False
+            return bool(self.repository.retrieve_stage(stage.id).context.get(CLAIM_MESSAGE) == claim)
         return claim not in self.queue.live_delivery_keys([claim])
+
+    def _push_skip(self, message: StartStage, *, pruned: bool = False) -> None:
+        self.push_marked(
+            message,
+            "StartStage",
+            SkipStage(
+                execution_type=message.execution_type,
+                execution_id=message.execution_id,
+                stage_id=message.stage_id,
+                pruned=pruned,
+            ),
+        )
+
+    def _parent_has_ended(self, stage: StageExecution, message: StartStage) -> bool:
+        """For a synthetic stage of a parent that is complete: cancel it instead of starting it."""
+        if stage.parent_stage_id is None:
+            return False
+        parent = self.repository.retrieve_stage(stage.parent_stage_id)
+        if not parent.status.is_complete:
+            return False
+        logger.info("Not starting %s (%s): its parent %s is %s", stage.name, stage.id, parent.name, parent.status)
+        self.push_marked(
+            message,
+            "StartStage",
+            CancelStage(
+                execution_type=message.execution_type,
+                execution_id=message.execution_id,
+                stage_id=message.stage_id,
+            ),
+        )
+        return True
+
+    def _after_the_end(self, stage: StageExecution, message: StartStage) -> None:
+        """An upstream completed after *stage* did: fire a multi-merge stage again, or drive what waits for both."""
+        if stage.join_type == JoinType.MULTI_MERGE and not stage.execution.is_canceled:
+            upstreams = self._upstreams_of(stage)
+            if fires_again(stage, by_ref_id(upstreams)):
+                with self.repository.transaction(self.queue) as txn:
+                    rearm(self, txn, stage, upstreams)
+                    self.mark_in(txn, message, "StartStage")
+                return
+        following: CompleteWorkflow | ContinueParentStage
+        if stage.parent_stage_id is None or stage.synthetic_stage_owner is None:
+            following = CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id)
+        else:
+            following = ContinueParentStage(
+                execution_type=message.execution_type,
+                execution_id=message.execution_id,
+                stage_id=stage.parent_stage_id,
+                phase=stage.synthetic_stage_owner,
+            )
+        self.push_marked(message, "StartStage", following)
+
+    def _held_at_milestone(self, stage: StageExecution, message: StartStage) -> bool:
+        """WCP-18: skip a stage whose milestone has passed, and keep one whose milestone is still to come waiting."""
+        if not is_gated(stage):
+            return False
+        gate, milestone = gate_of(stage, self.repository.retrieve(stage.execution.id).stages)
+        if gate == Gate.OPEN:
+            return False
+        if gate == Gate.DEADLOCK:
+            logger.warning(
+                "Starting stage %s: its milestone %s cannot be reached before it ends",
+                stage.ref_id,
+                stage.milestone_ref_id,
+            )
+            return False
+        if gate == Gate.WAIT and milestone is not None:
+            with self.repository.transaction(self.queue) as txn:
+                if register_waiter(milestone, stage.id):
+                    txn.store_stage(milestone)
+                self.mark_in(txn, message, "StartStage")
+                txn.push_message(
+                    StartStage(
+                        execution_type=message.execution_type,
+                        execution_id=message.execution_id,
+                        stage_id=message.stage_id,
+                        retry_count=getattr(message, "retry_count", 0) or 0,
+                    ),
+                    self.retry_delay.total_seconds(),
+                )
+            logger.debug("Stage %s waits for milestone %s", stage.name, stage.milestone_ref_id)
+            return True
+        if gate == Gate.MISSING:
+            logger.warning("Milestone stage %s not found for stage %s", stage.milestone_ref_id, stage.name)
+        logger.info("Milestone expired for stage %s, skipping", stage.name)
+        self._push_skip(message)
+        return True
 
     def _requeue_for_mutex(self, stage: StageExecution, message: StartStage) -> None:
         retry_count = getattr(message, "retry_count", 0) or 0
@@ -72,6 +178,47 @@ class StartStageStarting(
                 txn.push_message(new_message, self.retry_delay.total_seconds())
         except ConcurrencyError:
             self.push_marked(message, "StartStage", (new_message, self.retry_delay))
+
+    def _settled_before_claim(self, stage: StageExecution, message: StartStage) -> bool:
+        """Skip, cancel or re-queue a NOT_STARTED stage that must not start now; True when the message is settled."""
+        if self._parent_has_ended(stage, message):
+            return True
+
+        if self._should_skip(stage):
+            logger.info("Skipping optional stage %s", stage.name)
+            self._push_skip(message)
+            return True
+
+        if self._held_at_milestone(stage, message):
+            return True
+
+        # WCP-17,39,40: Mutex check - mutual exclusion / critical section
+        if self._is_mutex_blocked(stage):
+            logger.debug(
+                "Stage %s blocked by mutex '%s', re-queuing",
+                stage.name,
+                stage.mutex_key,
+            )
+            self._requeue_for_mutex(stage, message)
+            return True
+
+        # WCP-16: Deferred choice - check if a sibling already claimed this group
+        # Query the database directly because retrieve_stage() only loads
+        # upstreams, not siblings in the same deferred_choice_group.
+        if stage.deferred_choice_group and claim_mode(stage) == ON_START and self._is_deferred_choice_claimed(stage):
+            logger.info(
+                "Deferred choice: sibling in group '%s' already claimed, cancelling %s",
+                stage.deferred_choice_group,
+                stage.name,
+            )
+            self._push_skip(message, pruned=True)
+            return True
+
+        if self._is_after_start_time_expiry(stage):
+            logger.warning("Stage %s start time expired, skipping", stage.name)
+            self._push_skip(message)
+            return True
+        return False
 
     def _start_if_ready(
         self,
@@ -94,7 +241,7 @@ class StartStageStarting(
                         stage.name,
                         stage.id,
                     )
-                elif not has_tasks and not has_synthetic:
+                elif not has_tasks and not has_synthetic and CLAIM_MESSAGE not in stage.context:
                     logger.warning(
                         "Detected Zombie Stage %s (%s): RUNNING but no tasks/synthetic stages. Resuming planning.",
                         stage.name,
@@ -114,19 +261,8 @@ class StartStageStarting(
                     stage.name,
                     stage.status,
                 )
-                if (
-                    stage.status.is_complete
-                    and stage.parent_stage_id is None
-                    and not stage.execution.status.is_complete
-                ):
-                    self.push_marked(
-                        message,
-                        "StartStage",
-                        CompleteWorkflow(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                        ),
-                    )
+                if stage.status.is_complete and not stage.execution.status.is_complete:
+                    self._after_the_end(stage, message)
                 return
 
         if stage.execution.status.is_complete:
@@ -140,97 +276,7 @@ class StartStageStarting(
             self.push_marked(message, "StartStage")
             return
 
-        # Check if should skip - use transaction for atomicity
-        if self._should_skip(stage):
-            logger.info("Skipping optional stage %s", stage.name)
-            with self.repository.transaction(self.queue) as txn:
-                if message.message_id:
-                    txn.mark_message_processed(
-                        message_id=message.message_id,
-                        handler_type="StartStage",
-                        execution_id=message.execution_id,
-                    )
-                txn.push_message(
-                    SkipStage(
-                        execution_type=message.execution_type,
-                        execution_id=message.execution_id,
-                        stage_id=message.stage_id,
-                    )
-                )
-            return
-
-        # WCP-18: Milestone check - stage only enabled when milestone is in required status
-        if self._is_milestone_expired(stage):
-            logger.info("Milestone expired for stage %s, skipping", stage.name)
-            with self.repository.transaction(self.queue) as txn:
-                if message.message_id:
-                    txn.mark_message_processed(
-                        message_id=message.message_id,
-                        handler_type="StartStage",
-                        execution_id=message.execution_id,
-                    )
-                txn.push_message(
-                    SkipStage(
-                        execution_type=message.execution_type,
-                        execution_id=message.execution_id,
-                        stage_id=message.stage_id,
-                    )
-                )
-            return
-
-        # WCP-17,39,40: Mutex check - mutual exclusion / critical section
-        if self._is_mutex_blocked(stage):
-            logger.debug(
-                "Stage %s blocked by mutex '%s', re-queuing",
-                stage.name,
-                stage.mutex_key,
-            )
-            self._requeue_for_mutex(stage, message)
-            return
-
-        # WCP-16: Deferred choice - check if a sibling already claimed this group
-        # Query the database directly because retrieve_stage() only loads
-        # upstreams, not siblings in the same deferred_choice_group.
-        if stage.deferred_choice_group and claim_mode(stage) == ON_START and self._is_deferred_choice_claimed(stage):
-            logger.info(
-                "Deferred choice: sibling in group '%s' already claimed, cancelling %s",
-                stage.deferred_choice_group,
-                stage.name,
-            )
-            with self.repository.transaction(self.queue) as txn:
-                if message.message_id:
-                    txn.mark_message_processed(
-                        message_id=message.message_id,
-                        handler_type="StartStage",
-                        execution_id=message.execution_id,
-                    )
-                txn.push_message(
-                    SkipStage(
-                        execution_type=message.execution_type,
-                        execution_id=message.execution_id,
-                        stage_id=message.stage_id,
-                        pruned=True,
-                    )
-                )
-            return
-
-        # Check if start time expired - use transaction for atomicity
-        if self._is_after_start_time_expiry(stage):
-            logger.warning("Stage %s start time expired, skipping", stage.name)
-            with self.repository.transaction(self.queue) as txn:
-                if message.message_id:
-                    txn.mark_message_processed(
-                        message_id=message.message_id,
-                        handler_type="StartStage",
-                        execution_id=message.execution_id,
-                    )
-                txn.push_message(
-                    SkipStage(
-                        execution_type=message.execution_type,
-                        execution_id=message.execution_id,
-                        stage_id=message.stage_id,
-                    )
-                )
+        if stage.status == WorkflowStatus.NOT_STARTED and self._settled_before_claim(stage, message):
             return
 
         # CRITICAL FIX: Claim the stage atomically BEFORE doing expensive planning.
@@ -245,14 +291,7 @@ class StartStageStarting(
         # never succeed there, so every recovery attempt would be swallowed
         # as a "duplicate claim" and the workflow wedged forever. The version
         # check in store_stage still serializes concurrent re-planners.
-        if stage.status == WorkflowStatus.RUNNING:
-            claim_expected_phase = "RUNNING"
-        else:
-            claim_expected_phase = "NOT_STARTED"
-            stage.start_time = self.current_time_millis()
-            self.set_stage_status(stage, WorkflowStatus.RUNNING)
-            if message.message_id is not None:
-                stage.context[CLAIM_MESSAGE] = message.message_id
+        claim_expected_phase = "RUNNING" if stage.status == WorkflowStatus.RUNNING else "NOT_STARTED"
 
         parked = False
         try:
@@ -269,7 +308,7 @@ class StartStageStarting(
                     and stage.mutex_key
                     and not txn.acquire_claim(
                         message.execution_id,
-                        f"mutex:{stage.mutex_key}",
+                        mutex_claim(stage.mutex_key),
                         stage.id,
                         steal_if_owner_terminal=True,
                     )
@@ -287,13 +326,15 @@ class StartStageStarting(
                 ):
                     raise _ClaimBlockedError("choice")
                 if not parked:
+                    if claim_expected_phase == "NOT_STARTED":
+                        stage.start_time = self.current_time_millis()
+                        self.set_stage_status(stage, WorkflowStatus.RUNNING)
+                        self._clear_early_tasks(stage)
+                        if message.message_id is not None:
+                            stage.context[CLAIM_MESSAGE] = message.message_id
                     stage.context.pop(WAITING, None)
                     txn.store_stage(stage, expected_phase=claim_expected_phase)
         except _ClaimBlockedError as blocked:
-            # The claim transaction rolled back: this stage did not start.
-            stage.status = WorkflowStatus.NOT_STARTED
-            stage.start_time = None
-            stage.context.pop(CLAIM_MESSAGE, None)
             if blocked.kind == "mutex":
                 # Mutex held by a live sibling - wait and retry.
                 logger.debug(
@@ -309,33 +350,11 @@ class StartStageStarting(
                     stage.name,
                     stage.deferred_choice_group,
                 )
-                with self.repository.transaction(self.queue) as txn:
-                    if message.message_id:
-                        txn.mark_message_processed(
-                            message_id=message.message_id,
-                            handler_type="StartStage",
-                            execution_id=message.execution_id,
-                        )
-                    txn.push_message(
-                        SkipStage(
-                            execution_type=message.execution_type,
-                            execution_id=message.execution_id,
-                            stage_id=message.stage_id,
-                            pruned=True,
-                        )
-                    )
-            return
-        except ConcurrencyError:
-            # Another handler already claimed this stage (race condition with
-            # multiple upstream stages completing simultaneously). This is safe
-            # to ignore - the stage is already being processed.
-            logger.debug(
-                "Ignoring duplicate StartStage for %s (concurrent claim)",
-                stage.name,
-            )
+                self._push_skip(message, pruned=True)
             return
         if parked:
             return
+        jumped_to = stage.context.pop(JUMP_BYPASS, None)
 
         # WCP-9/28/29: Discriminator - mark as fired after claiming
         if stage.join_type == JoinType.DISCRIMINATOR:
@@ -347,8 +366,8 @@ class StartStageStarting(
 
         # WCP-8: Multi-merge - record which upstream this firing consumes, so a
         # later completion of a different upstream fires again and the same one
-        # never fires twice.
-        if stage.join_type == JoinType.MULTI_MERGE:
+        # never fires twice. A jump starts the stage without an upstream's token.
+        if stage.join_type == JoinType.MULTI_MERGE and not jumped_to:
             upstreams = self.repository.get_upstream_stages(stage.execution.id, stage.ref_id) or []
             candidates = multi_merge_candidates(stage, upstreams)
             trigger = message.triggering_upstream_ref_id
@@ -380,36 +399,28 @@ class StartStageStarting(
 
         # Atomic: store planned stage + push all start messages together
         stage.context.pop(CLAIM_MESSAGE, None)
-        try:
-            with self.repository.transaction(self.queue) as txn:
-                txn.store_stage(stage)
-                for synthetic in planned:
-                    txn.store_stage(synthetic)
+        stage.context.pop(PLANNING_FAILED, None)
+        with self.repository.transaction(self.queue) as txn:
+            txn.store_stage(stage)
+            for synthetic in planned:
+                txn.store_stage(synthetic)
 
-                # Message deduplication
-                if message.message_id:
-                    txn.mark_message_processed(
-                        message_id=message.message_id,
-                        handler_type="StartStage",
-                        execution_id=message.execution_id,
-                    )
+            # Message deduplication
+            if message.message_id:
+                txn.mark_message_processed(
+                    message_id=message.message_id,
+                    handler_type="StartStage",
+                    execution_id=message.execution_id,
+                )
 
-                for msg in messages_to_push:
-                    txn.push_message(msg)
+            for msg in messages_to_push:
+                txn.push_message(msg)
 
-                if self.event_recorder:
-                    self.set_event_context(stage.execution.id)
-                    self.event_recorder.record_stage_started(
-                        stage,
-                        source_handler="StartStageHandler",
-                    )
-        except ConcurrencyError:
-            # This shouldn't happen since we already claimed the stage,
-            # but handle it gracefully just in case.
-            logger.warning(
-                "Unexpected ConcurrencyError after claiming stage %s",
-                stage.name,
-            )
-            return
+            if self.event_recorder:
+                self.set_event_context(stage.execution.id)
+                self.event_recorder.record_stage_started(
+                    stage,
+                    source_handler="StartStageHandler",
+                )
 
         logger.info("Started stage %s (%s)", stage.name, stage.id)

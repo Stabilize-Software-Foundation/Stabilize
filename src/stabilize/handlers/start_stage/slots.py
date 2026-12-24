@@ -6,7 +6,6 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.concurrency import WAITING, group_of, lock_key
-from stabilize.models.stage.stage import CLAIM_MESSAGE
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import StartStage
 
@@ -43,9 +42,6 @@ def _park(
     handler: Any, txn: StoreTransaction, stage: StageExecution, message: StartStage, key: str, limit: int
 ) -> None:
     now = handler.current_time_millis()
-    stage.status = WorkflowStatus.NOT_STARTED
-    stage.start_time = None
-    stage.context.pop(CLAIM_MESSAGE, None)
     since = stage.context.get(WAITING)
     if not isinstance(since, int) or isinstance(since, bool):
         since = now

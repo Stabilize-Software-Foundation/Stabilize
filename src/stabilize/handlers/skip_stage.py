@@ -10,9 +10,10 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.readiness import PRUNED
+from stabilize.dag.startable import JUMP_BYPASS
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.cancel_hooks import run_cancel_hooks
-from stabilize.handlers.deferred_choice import record_settle_row
+from stabilize.handlers.deferred_choice import failure_left_by, record_settle_row, settles_on_complete
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import (
     CompleteWorkflow,
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
     from stabilize.models.task import TaskExecution
     from stabilize.persistence.store import WorkflowStore
+    from stabilize.persistence.store.transaction import StoreTransaction
     from stabilize.queue import Queue
     from stabilize.resilience.config import HandlerConfig
     from stabilize.tasks.registry import TaskRegistry
@@ -99,26 +101,6 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
                 )
                 return
 
-            moved: list[TaskExecution] = []
-            if message.pruned:
-                from stabilize.resilience.cancellation import cancel_task
-
-                stage.context[PRUNED] = True
-                stage.outputs = {}
-                for task in stage.tasks:
-                    if task.status in _LIVE_TASK_STATUSES:
-                        if task.status != WorkflowStatus.NOT_STARTED:
-                            moved.append(task)
-                        self.set_task_status(task, WorkflowStatus.CANCELED)
-                        task.end_time = self.current_time_millis()
-                        cancel_task(task.id)
-            self.set_stage_status(stage, WorkflowStatus.SKIPPED)
-            stage.end_time = self.current_time_millis()
-            settled["stage"] = stage
-            settled["moved"] = moved
-
-            logger.info("Skipped stage %s (%s)%s", stage.name, stage.id, " (pruned)" if message.pruned else "")
-
             # Get downstream stages and parent info BEFORE transaction
             execution = stage.execution
             downstream_stages = self.repository.get_downstream_stages(execution.id, stage.ref_id)
@@ -127,6 +109,10 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
             # Atomic: store stage + push all downstream/parent messages together
             live_children = [s for s in stage.synthetic_stages() if not s.status.is_complete] if message.pruned else []
             with self.repository.transaction(self.queue) as txn:
+                if settles_on_complete(stage) and not execution.is_canceled:
+                    self._fail_choice_in(txn, stage, message)
+                settled["moved"] = self._skip(stage, pruned=message.pruned)
+                settled["stage"] = stage
                 txn.store_stage(stage)
                 record_settle_row(txn, execution.id, stage)
                 for child in live_children:
@@ -186,3 +172,34 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
                     )
 
         self.with_stage(message, on_stage)
+
+    def _skip(self, stage: StageExecution, pruned: bool) -> list[TaskExecution]:
+        """End *stage* as SKIPPED and cancel the tasks of a pruned one; returns those that had started."""
+        moved: list[TaskExecution] = []
+        if pruned:
+            from stabilize.resilience.cancellation import cancel_task
+
+            stage.context[PRUNED] = True
+            stage.outputs = {}
+            for task in stage.tasks:
+                if task.status in _LIVE_TASK_STATUSES:
+                    if task.status != WorkflowStatus.NOT_STARTED:
+                        moved.append(task)
+                    self.set_task_status(task, WorkflowStatus.CANCELED)
+                    task.end_time = self.current_time_millis()
+                    cancel_task(task.id)
+        stage.context.pop(JUMP_BYPASS, None)
+        self.set_stage_status(stage, WorkflowStatus.SKIPPED)
+        stage.end_time = self.current_time_millis()
+        logger.info("Skipped stage %s (%s)%s", stage.name, stage.id, " (pruned)" if pruned else "")
+        return moved
+
+    def _fail_choice_in(self, txn: StoreTransaction, stage: StageExecution, message: SkipStage) -> None:
+        """Fail the choice of *stage*, inside *txn*, when a member failed before and no member can win any more."""
+        failed = failure_left_by(txn, self.repository, message.execution_id, stage)
+        if failed is None:
+            return
+        logger.info("Deferred choice %s failed with its member %s", failed.deferred_choice_group, failed.name)
+        txn.store_stage(failed)
+        txn.push_message(CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id))
+        self.record_stage_change(failed, WorkflowStatus.SKIPPED)

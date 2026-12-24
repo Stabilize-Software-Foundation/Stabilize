@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from stabilize.models.failure import stage_error
 from stabilize.models.status import WorkflowStatus
 
 if TYPE_CHECKING:
     from stabilize.events.recorder import EventRecorder
+    from stabilize.models.stage import StageExecution
     from stabilize.models.workflow import Workflow
 
 
@@ -75,6 +77,32 @@ class EventRecordingMixin:
             source_handler=type(self).__name__,
             held=True,
         )
+
+    def record_stage_change(self, stage: StageExecution, old_status: WorkflowStatus) -> None:
+        """status.changed for a status assigned without set_stage_status, and the event of the end if it is one.
+
+        Call it inside the transaction that writes the status.
+        """
+        self.record_status_transition("stage", stage.id, stage.execution.id, old_status, stage.status, stage.version)
+        if stage.status != old_status and stage.status.is_complete:
+            self.record_stage_end(stage)
+
+    def record_stage_end(self, stage: StageExecution) -> None:
+        """The event for a stage's final status; call it inside the transaction that writes that status."""
+        recorder = self.event_recorder
+        if recorder is None:
+            return
+        self.set_event_context(stage.execution.id)
+        source = type(self).__name__
+        if stage.status.is_failure:
+            error = stage_error(stage.context) or "Unknown error"
+            recorder.record_stage_failed(stage, error=error, source_handler=source)
+        elif stage.status == WorkflowStatus.SKIPPED:
+            recorder.record_stage_skipped(stage, reason="Skipped", source_handler=source)
+        elif stage.status == WorkflowStatus.CANCELED:
+            recorder.record_stage_canceled(stage, source_handler=source)
+        else:
+            recorder.record_stage_completed(stage, source_handler=source)
 
     def record_workflow_start(self, workflow: Workflow, initial_stage_ids: list[str]) -> None:
         """workflow.created and workflow.started; call it inside the transaction that moves the workflow to RUNNING."""

@@ -6,6 +6,8 @@ import sys
 import time
 from typing import Any
 
+from stabilize.cli.config import engine_url
+
 PRUNE_PROCESSED_HELP = (
     "Delete processed_messages records older than --older-than-hours that belong to the messages of "
     "each --queue-table (default queue_messages). Each batch selects at most --batch-size such records, "
@@ -21,11 +23,12 @@ PRUNE_PROCESSED_HELP = (
 
 
 def _require(db_url: str | None) -> str:
+    """The URL the engine opens for --db-url; the command ends when there is none."""
     if not db_url:
         print("Error: --db-url is required")
         print("Use sqlite:///path or postgres://...")
         sys.exit(1)
-    return db_url
+    return engine_url(db_url)
 
 
 def prune_processed(
@@ -38,7 +41,7 @@ def prune_processed(
     tenant: str | None = None,
     all_tenants: bool = False,
 ) -> None:
-    from stabilize.cli.commands import resolve_cli_tenant, schema_mode, tenants_in
+    from stabilize.cli.commands import one_at_a_time, resolve_cli_tenant, schema_mode, tenants_in
 
     url = _require(db_url)
     watched = resolve_cli_tenant(schema_mode(url), tenant, all_tenants)
@@ -46,8 +49,9 @@ def prune_processed(
     if not targets:
         print("No tenant has rows; nothing to do")
         return
-    for one in targets:
-        _prune_processed_for(url, one, older_than_hours, batch_size, max_rows, queue_tables, queue_db_url)
+    queue_url = engine_url(queue_db_url) if queue_db_url else None
+    for one in one_at_a_time(targets):
+        _prune_processed_for(url, one, older_than_hours, batch_size, max_rows, queue_tables, queue_url)
 
 
 def _prune_processed_for(
@@ -105,7 +109,7 @@ def purge_workflows(
     tenant: str | None = None,
     all_tenants: bool = False,
 ) -> None:
-    from stabilize.cli.commands import resolve_cli_tenant, schema_mode, tenants_in
+    from stabilize.cli.commands import one_at_a_time, resolve_cli_tenant, schema_mode, tenants_in
 
     url = _require(db_url)
     watched = resolve_cli_tenant(schema_mode(url), tenant, all_tenants)
@@ -113,7 +117,7 @@ def purge_workflows(
     if not targets:
         print("No tenant has rows; nothing to do")
         return
-    for one in targets:
+    for one in one_at_a_time(targets):
         _purge_workflows_for(url, one, completed_before_days, application, queue_table, batch_size, dry_run)
 
 
@@ -164,7 +168,7 @@ def purge_events(
     tenant: str | None = None,
     all_tenants: bool = False,
 ) -> None:
-    from stabilize.cli.commands import resolve_cli_tenant, schema_mode, tenants_in
+    from stabilize.cli.commands import one_at_a_time, resolve_cli_tenant, schema_mode, tenants_in
 
     if before_sequence is None and older_than_days is None:
         raise SystemExit("purge-events needs --before-sequence or --older-than-days")
@@ -179,7 +183,7 @@ def purge_events(
         from datetime import UTC, datetime, timedelta
 
         before = datetime.now(UTC) - timedelta(days=older_than_days)
-    for one in targets:
+    for one in one_at_a_time(targets):
         _purge_events_for(url, one, before_sequence, before, ignore_subscriptions, dry_run, batch_size)
 
 

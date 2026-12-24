@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from stabilize.handlers.jump_to_stage.reset import reset_stage_for_retry
-from stabilize.handlers.start_stage.planner import HYDRATED_KEYS
+from stabilize.dag.readiness import MM_CONSUMED
+from stabilize.dag.startable import JUMP_BYPASS
+from stabilize.handlers.jump_to_stage.reset import reset_for_jump
+from stabilize.models.stage import JoinType
+from stabilize.models.stage.engine_keys import HYDRATED_KEYS
 
 if TYPE_CHECKING:
+    from collections.abc import Set as AbstractSet
+
     from stabilize.models.stage import StageExecution
     from stabilize.queue.messages import JumpToStage
     from stabilize.tasks.registry import TaskRegistry
@@ -17,9 +22,16 @@ def apply_jump_to_target(
     message: JumpToStage,
     jump_count: int,
     history: list[dict[str, Any]],
+    passed: AbstractSet[str] = frozenset(),
+    scope: AbstractSet[str] = frozenset(),
+    readers: AbstractSet[str] = frozenset(),
     task_registry: TaskRegistry | None = None,
 ) -> None:
-    reset_stage_for_retry(stage, task_registry=task_registry)
+    """Reset the target of a jump; *passed* holds the source and the stages a forward jump skips."""
+    reset_for_jump(stage, source_id=message.stage_id, scope=scope, readers=readers, task_registry=task_registry)
+    if stage.join_type == JoinType.MULTI_MERGE:
+        consumed = {*(stage.context.get(MM_CONSUMED) or ()), *(stage.requisite_stage_ref_ids & passed)}
+        stage.context[MM_CONSUMED] = sorted(consumed)
     if message.jump_context:
         stage.context.update(message.jump_context)
         hydrated = stage.context.get(HYDRATED_KEYS)
@@ -27,6 +39,6 @@ def apply_jump_to_target(
             stage.context[HYDRATED_KEYS] = [key for key in hydrated if key not in message.jump_context]
     if message.jump_outputs:
         stage.context["_jump_outputs"] = message.jump_outputs
-    stage.context["_jump_bypass"] = True
+    stage.context[JUMP_BYPASS] = True
     stage.context["_jump_count"] = jump_count
     stage.context["_jump_history"] = list(history)

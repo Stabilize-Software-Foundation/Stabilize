@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.graph import StageGraphBuilder
+from stabilize.models.stage.engine_keys import HYDRATED_KEYS
 from stabilize.models.stage.planned_digests import PLANNED_DIGESTS, planned_digests
 from stabilize.stages.builder import (
     get_default_factory,
@@ -17,9 +18,10 @@ from stabilize.stages.builder import (
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
     from stabilize.persistence.store import WorkflowStore
+    from stabilize.stages.builder import StageDefinitionBuilder
 
-HYDRATED_KEYS = "_hydrated_keys"
 DECLARED_VALUES = "_declared_values"
+BEFORE_PLANNED = "_before_planned"
 
 
 class StartStagePlannerMixin:
@@ -27,10 +29,12 @@ class StartStagePlannerMixin:
 
     repository: WorkflowStore
 
-    def _plan_stage(self, stage: StageExecution) -> list[StageExecution]:
-        """Plan the stage - build tasks and before stages."""
-        # Hydrate context with ancestor outputs
-        # This ensures tasks have access to upstream data even with partial loading
+    def _hydrated_context(self, stage: StageExecution) -> dict[str, Any]:
+        """The context the stage's tasks receive: the ancestors' merged outputs under the stage's own values.
+
+        A value that an earlier plan copied from an ancestor gives way to what the ancestors supply now. If
+        they supply none, the value the stage declared applies, or the key is left out.
+        """
         ancestor_outputs = self.repository.get_merged_ancestor_outputs(stage.execution.id, stage.ref_id)
 
         # Declarative fan-in reducers: for keys with a configured reducer,
@@ -51,18 +55,16 @@ class StartStagePlannerMixin:
         declared: dict[str, Any] = dict(stage.context.get(DECLARED_VALUES) or {})
 
         merged = ancestor_outputs
-        for key, value in stage.context.items():
+        for key, held in stage.context.items():
             if key in (HYDRATED_KEYS, DECLARED_VALUES, PLANNED_DIGESTS):
                 continue
             if key in reducers:
                 # A reducer produced the authoritative value for this key;
                 # do not let the join stage's own context override it.
                 continue
-            if key in previously_hydrated and key in ancestor_keys:
-                # This value was copied from an ancestor on an earlier plan of
-                # this stage. On a re-entry (jump, restart, loop-back) the
-                # ancestor is authoritative; the copy is stale.
+            if key in previously_hydrated and (key in ancestor_keys or key not in declared):
                 continue
+            value = declared[key] if key in previously_hydrated else held
             if key in ancestor_keys:
                 declared[key] = value
             if key in merged and isinstance(merged[key], list) and isinstance(value, list):
@@ -79,7 +81,11 @@ class StartStagePlannerMixin:
             merged[DECLARED_VALUES] = declared
             merged[PLANNED_DIGESTS] = planned_digests(merged, ancestor_keys)
 
-        stage.context = merged
+        return merged
+
+    def _plan_stage(self, stage: StageExecution) -> list[StageExecution]:
+        """Plan the stage - build tasks and before stages."""
+        stage.context = self._hydrated_context(stage)
 
         # Get builder
         builder = get_default_factory().get(stage.type)
@@ -97,14 +103,22 @@ class StartStagePlannerMixin:
             stage.tasks[0].stage_start = True
             stage.tasks[-1].stage_end = True
 
-        # Build before stages
+        planned = [] if stage.context.get(BEFORE_PLANNED) else self._plan_before_stages(stage, builder)
+
+        # Add context flags
+        builder.add_context_flags(stage)
+        return planned
+
+    def _plan_before_stages(self, stage: StageExecution, builder: StageDefinitionBuilder) -> list[StageExecution]:
+        """Plan the before-stages once; a stage that is entered again runs the ones it has."""
         graph = StageGraphBuilder.before_stages(stage)
         builder.before_stages(stage, graph)
 
         planned = list(graph.build())
-        for s in planned:
-            s.execution = stage.execution
-
-        # Add context flags
-        builder.add_context_flags(stage)
+        if planned:
+            stage.context[BEFORE_PLANNED] = True
+        present = {child.ref_id for child in stage.before_stages()}
+        planned = [child for child in planned if child.ref_id not in present]
+        for child in planned:
+            child.execution = stage.execution
         return planned

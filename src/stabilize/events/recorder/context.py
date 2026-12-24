@@ -6,9 +6,14 @@ and actors across async boundaries.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import TYPE_CHECKING
 
 from stabilize.events.base import EventMetadata
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # Context variables for causality tracking
 _correlation_id: ContextVar[str] = ContextVar("correlation_id", default="")
@@ -31,6 +36,18 @@ def set_event_context(
     _correlation_id.set(correlation_id)
     _causation_id.set(causation_id)
     _actor.set(actor)
+
+
+@contextmanager
+def event_context(correlation_id: str) -> Iterator[None]:
+    """A context of its own for the events recorded in the block; the context around it returns afterwards."""
+    correlation, causation, actor = _correlation_id.set(correlation_id), _causation_id.set(None), _actor.set("system")
+    try:
+        yield
+    finally:
+        _actor.reset(actor)
+        _causation_id.reset(causation)
+        _correlation_id.reset(correlation)
 
 
 def get_event_metadata(source_handler: str | None = None) -> EventMetadata:

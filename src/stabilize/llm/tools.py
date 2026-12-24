@@ -10,15 +10,37 @@ from __future__ import annotations
 
 import inspect
 import json
-from typing import TYPE_CHECKING, Any, get_type_hints
+from collections.abc import Iterable, Mapping
+from types import NoneType, UnionType
+from typing import TYPE_CHECKING, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 
 def _json_type(annotation: Any) -> str:
-    mapping = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array", dict: "object"}
-    return mapping.get(annotation, "string")
+    """The JSON type of an annotation; "string" when it has none or several."""
+    origin = get_origin(annotation)
+    if origin in (Union, UnionType):
+        kinds = {_json_type(member) for member in get_args(annotation) if member is not NoneType}
+        return kinds.pop() if len(kinds) == 1 else "string"
+    if origin is Literal:
+        kinds = {_json_type(type(value)) for value in get_args(annotation)}
+        return kinds.pop() if len(kinds) == 1 else "string"
+    kind = origin or annotation
+    if not isinstance(kind, type):
+        return "string"
+    if issubclass(kind, (str, bytes)):
+        return "string"
+    if issubclass(kind, bool):
+        return "boolean"
+    if issubclass(kind, int):
+        return "integer"
+    if issubclass(kind, float):
+        return "number"
+    if issubclass(kind, Mapping):
+        return "object"
+    return "array" if issubclass(kind, Iterable) else "string"
 
 
 class ToolSpec:

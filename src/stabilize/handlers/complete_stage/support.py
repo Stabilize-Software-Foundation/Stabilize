@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from stabilize.dag.readiness import MM_FIRINGS, MM_TRIGGER, multi_merge_candidates
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.complete_stage.planner import CompleteStagePlannerMixin
 from stabilize.handlers.complete_stage.split_logic import CompleteStagesSplitMixin
-from stabilize.handlers.jump_to_stage.reset import reset_tasks
+from stabilize.handlers.multi_merge import rearm
+from stabilize.models.stage import JoinType
 from stabilize.models.status import WorkflowStatus
-from stabilize.queue.messages import CompleteStage, CompleteWorkflow, StartStage
+from stabilize.queue.messages import CompleteStage, CompleteWorkflow
 
 if TYPE_CHECKING:
     from stabilize.models.stage import StageExecution
@@ -57,85 +57,32 @@ class CompleteStageSupport(
                     e,
                 )
 
-    def _record_completion_event(self, stage: StageExecution, status: WorkflowStatus) -> None:
-        """Record the stage completion/failure/skip event.
-
-        Must be called INSIDE the branch's store transaction so the event
-        joins the same commit as the state change (no phantom events) and
-        its bus publication is deferred until after commit.
-        """
-        if not self.event_recorder:
-            return
-        self.set_event_context(stage.execution.id)
-        if status.is_failure:
-            error = stage.context.get("exception", {}).get("details", {}).get("error", "Unknown error")
-            self.event_recorder.record_stage_failed(
-                stage,
-                error=str(error),
-                source_handler="CompleteStageHandler",
-            )
-        elif status == WorkflowStatus.SKIPPED:
-            self.event_recorder.record_stage_skipped(
-                stage,
-                reason="Skipped",
-                source_handler="CompleteStageHandler",
-            )
-        else:
-            self.event_recorder.record_stage_completed(
-                stage,
-                source_handler="CompleteStageHandler",
-            )
-
     def _rearm_multi_merge(self, stage: StageExecution, execution: Workflow, txn: StoreTransaction) -> bool:
-        """Re-arm a multi-merge stage for its next upstream. True if re-armed.
-
-        Archives the firing that just completed, then resets the row in place.
-        The status assignment is direct because VALID_TRANSITIONS has no edge out
-        of SUCCEEDED; reset_stage_for_retry sets the same precedent.
-        """
-        from stabilize.models.stage import JoinType
-
+        """Re-arm a multi-merge stage for its next upstream. True if re-armed."""
         if stage.join_type != JoinType.MULTI_MERGE:
             return False
-
         upstreams = self.repository.get_upstream_stages(execution.id, stage.ref_id) or []
-        candidates = multi_merge_candidates(stage, upstreams)
-        if not candidates:
-            return False
+        return rearm(self, txn, stage, upstreams)
 
-        firings = list(stage.context.get(MM_FIRINGS) or ())
-        firings.append(
-            {
-                "trigger": stage.context.get(MM_TRIGGER),
-                "status": stage.status.name,
-                "outputs": dict(stage.outputs or {}),
-            }
-        )
-        stage.context[MM_FIRINGS] = firings
-
-        stage.status = WorkflowStatus.NOT_STARTED
-        stage.start_time = None
-        stage.end_time = None
-        stage.outputs = {}
-        reset_tasks(stage, self.task_registry)
-        txn.discard_signals(execution.id, stage.ref_id)
-
-        txn.store_stage(stage)
-        txn.push_message(
-            StartStage(
-                execution_type=execution.type.value,
-                execution_id=execution.id,
-                stage_id=stage.id,
-                triggering_upstream_ref_id=candidates[0],
-            )
-        )
-        logger.info(
-            "Multi-merge %s re-armed for upstream %s (%d firing(s) so far)",
-            stage.name,
-            candidates[0],
-            len(firings),
-        )
-        return True
+    def _skip_siblings_behind(self, stage: StageExecution) -> list[StageExecution]:
+        """Mark the children of the same parent that wait for *stage* SKIPPED; the caller stores them."""
+        siblings = self.repository.get_synthetic_stages(stage.execution.id, stage.parent_stage_id or "")
+        behind: list[StageExecution] = []
+        ended = {stage.ref_id}
+        found = True
+        while found:
+            found = False
+            for sibling in siblings:
+                if sibling.ref_id in ended or sibling.status != WorkflowStatus.NOT_STARTED:
+                    continue
+                if sibling.requisite_stage_ref_ids & ended:
+                    sibling.execution = stage.execution
+                    self.set_stage_status(sibling, WorkflowStatus.SKIPPED)
+                    sibling.end_time = self.current_time_millis()
+                    ended.add(sibling.ref_id)
+                    behind.append(sibling)
+                    found = True
+        return behind
 
     def _handle_not_running(self, stage: StageExecution, message: CompleteStage) -> None:
         """A CompleteStage for a stage that is not RUNNING: a stale message, or a halted stage's redelivery.

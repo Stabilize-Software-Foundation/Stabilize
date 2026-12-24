@@ -203,6 +203,7 @@ def get_signal(stage: StageExecution) -> tuple[str | None, dict[str, Any]]:
     """Return ``(signal_name, signal_data)`` delivered to a resumed stage.
 
     Use inside a task's ``execute`` to branch on which signal woke it.
-    Returns ``(None, {})`` when the stage was not resumed by a signal.
+    Returns ``(None, {})`` when no signal has resumed this task. A signal that an
+    earlier task of the stage consumed is not returned.
     """
     return stage.context.get("_signal_name"), stage.context.get("_signal_data", {}) or {}

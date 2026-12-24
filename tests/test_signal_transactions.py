@@ -103,7 +103,7 @@ def _transaction_class(store: Any) -> type:
 
 
 def test_a_consumed_signal_survives_a_save_that_rolls_back(any_db: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from stabilize.persistence.transaction import DEADLOCK_RETRY_POLICY
+    from stabilize.resilience.config import HandlerConfig
 
     _Suspend.runs.clear()
     store, queue = _parts(any_db)
@@ -113,7 +113,7 @@ def test_a_consumed_signal_survives_a_save_that_rolls_back(any_db: str, monkeypa
         assert store.buffer_signal(wf.id, "s0", "go", {"k": 1}) > 0
         txn_class = _transaction_class(store)
         original = txn_class.store_stage
-        budget = int(DEADLOCK_RETRY_POLICY.max_attempts)
+        budget = HandlerConfig().concurrency_max_retries
         failures: list[str] = []
 
         def fail_every_save_of_the_resumed_stage(self: Any, s: Any, expected_phase: str | None = None) -> None:

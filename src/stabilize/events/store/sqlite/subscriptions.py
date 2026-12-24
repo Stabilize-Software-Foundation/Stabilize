@@ -56,13 +56,13 @@ class SqliteSubscriptionsMixin:
             """
             INSERT INTO event_subscriptions
             (id, event_types, entity_filter, last_sequence, webhook_url, updated_at, stabilize_tenant)
-            VALUES (?, ?, ?, ?, ?, datetime('now', 'utc'), ?)
+            VALUES (?, ?, ?, ?, ?, datetime('now'), ?)
             ON CONFLICT (id) DO UPDATE SET
                 event_types = excluded.event_types,
                 entity_filter = excluded.entity_filter,
                 last_sequence = excluded.last_sequence,
                 webhook_url = excluded.webhook_url,
-                updated_at = datetime('now', 'utc')
+                updated_at = datetime('now')
             WHERE event_subscriptions.stabilize_tenant = excluded.stabilize_tenant
             """,
             (
@@ -135,7 +135,7 @@ class SqliteSubscriptionsMixin:
             SET last_sequence = ?,
                 last_commit_cursor = ?,
                 last_commit_sequence = ?,
-                updated_at = datetime('now', 'utc')
+                updated_at = datetime('now')
             WHERE id = ? AND stabilize_tenant = ?
             """,
             (last_sequence, last_commit_cursor, int(last_commit_sequence or 0), subscription_id, self.tenant),
@@ -149,7 +149,7 @@ class SqliteSubscriptionsMixin:
         conn.execute(
             """
             UPDATE event_subscriptions
-            SET enabled = ?, updated_at = datetime('now', 'utc')
+            SET enabled = ?, updated_at = datetime('now')
             WHERE id = ? AND stabilize_tenant = ?
             """,
             (1 if enabled else 0, subscription_id, self.tenant),
@@ -164,7 +164,7 @@ class SqliteSubscriptionsMixin:
         conn.execute(
             """
             UPDATE event_subscriptions
-            SET last_sequence = ?, updated_at = datetime('now', 'utc')
+            SET last_sequence = ?, updated_at = datetime('now')
             WHERE id = ? AND stabilize_tenant = ?
             """,
             (last_sequence, subscription_id, self.tenant),

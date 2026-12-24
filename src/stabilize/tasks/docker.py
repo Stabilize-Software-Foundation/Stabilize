@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.tasks.docker_commands import DockerCommandMixin
 from stabilize.tasks.interface import Task
+from stabilize.tasks.output_text import output_text
 from stabilize.tasks.result import TaskResult
 
 if TYPE_CHECKING:
@@ -181,13 +182,14 @@ class DockerTask(DockerCommandMixin, Task):
                 cmd,
                 check=False,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
             )
 
             max_output_size = stage.context.get("max_output_size", 10 * 1024 * 1024)
-            stdout = result.stdout
-            stderr = result.stderr
+            stdout = output_text(result.stdout)
+            stderr = output_text(result.stderr)
             truncated = False
 
             if len(stdout) > max_output_size:

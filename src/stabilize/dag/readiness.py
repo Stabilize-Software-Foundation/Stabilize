@@ -1,10 +1,7 @@
 """Predicate-based readiness evaluation for stage execution.
 
 Provides pure functions to evaluate whether a stage is ready to execute
-based on its upstream dependencies. This logic is extracted from
-StartStageHandler for better testability and reuse.
-
-Supports multiple join types for advanced control-flow patterns:
+based on its upstream dependencies. Join types:
 - AND join (WCP-3): Wait for ALL upstreams
 - OR join (WCP-7): Wait only for activated branches
 - MULTI_MERGE (WCP-8): Fire once per upstream completion
@@ -13,7 +10,6 @@ Supports multiple join types for advanced control-flow patterns:
 
 Usage:
     from stabilize.dag.readiness import evaluate_readiness, PredicatePhase
-
     result = evaluate_readiness(stage, upstream_stages)
     match result.phase:
         case PredicatePhase.READY:
@@ -34,7 +30,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from stabilize.dag.dynamic_parent import is_running_dynamic_parent
+from stabilize.dag.dynamic_parent import can_add_upstreams, is_open_dynamic_parent
 from stabilize.dag.readiness_types import PredicatePhase, ReadinessResult
 
 if TYPE_CHECKING:
@@ -63,7 +59,7 @@ MM_TRIGGER = "_mm_trigger"
 MM_FIRINGS = "_mm_firings"
 
 
-def _is_dead_edge(stage: StageExecution, upstream: StageExecution) -> bool:
+def is_dead_edge(stage: StageExecution, upstream: StageExecution) -> bool:
     """Whether the edge from `upstream` into `stage` carries no token.
 
     An edge is dead when the upstream split recorded this stage as one it did
@@ -118,7 +114,7 @@ def evaluate_readiness(
     # Drop edges a split de-selected, and edges from stages that were
     # themselves pruned. Absence of a marker means live, so a graph written by
     # an earlier version behaves exactly as it did before.
-    live_upstreams = [u for u in present if not _is_dead_edge(stage, u)]
+    live_upstreams = [u for u in present if not is_dead_edge(stage, u)]
 
     if not live_upstreams:
         return ReadinessResult(
@@ -126,12 +122,12 @@ def evaluate_readiness(
             reason="No live upstream branch reaches this stage",
         )
 
-    live_upstreams = [u for u in live_upstreams if not is_running_dynamic_parent(stage, u)]
+    live_upstreams = [u for u in live_upstreams if not is_open_dynamic_parent(stage, u)]
 
     if not live_upstreams:
         return ReadinessResult(
             phase=PredicatePhase.READY,
-            reason="Instance added at run time; its multi-instance parent is running",
+            reason="Instance added at run time; its multi-instance parent has started",
         )
 
     # Dispatch based on join type
@@ -293,7 +289,11 @@ def multi_merge_candidates(
     from stabilize.models.status import CONTINUABLE_STATUSES
 
     consumed = set(stage.context.get(MM_CONSUMED) or ())
-    return sorted(u.ref_id for u in upstream_stages if u.status in CONTINUABLE_STATUSES and u.ref_id not in consumed)
+    return sorted(
+        u.ref_id
+        for u in upstream_stages
+        if u.status in CONTINUABLE_STATUSES and u.ref_id not in consumed and not is_dead_edge(stage, u)
+    )
 
 
 def _evaluate_multi_merge(
@@ -302,10 +302,9 @@ def _evaluate_multi_merge(
 ) -> ReadinessResult:
     """Multi-merge (WCP-8): fire once per upstream completion.
 
-    Stateful in the same way as DISCRIMINATOR and N_OF_M, which read the
-    `_join_fired` flag their caller writes after claiming. Here the caller
-    records which upstreams have already been fired for, so a completion that
-    has been consumed does not trigger another firing.
+    The caller records the upstreams it has fired for, and their completion does
+    not trigger another firing. A stage that a jump has reset and that has no
+    other upstream to fire for runs once.
     """
     from stabilize.models.status import HALT_STATUSES
 
@@ -316,13 +315,18 @@ def _evaluate_multi_merge(
             reason=f"Multi-merge: unconsumed upstream {candidates[0]} completed",
         )
 
-    # Nothing left to fire for: halted-only means skip, otherwise keep waiting.
-    all_halted = all(u.status in HALT_STATUSES for u in upstream_stages)
-    if all_halted:
+    if all(u.status in HALT_STATUSES for u in upstream_stages):
         return ReadinessResult(
             phase=PredicatePhase.SKIP,
             reason="All upstream stages halted",
             failed_upstream_ids=[u.id for u in upstream_stages],
+        )
+
+    fired = stage.context.get(MM_TRIGGER) or stage.context.get(MM_FIRINGS)
+    if not fired and all(u.status.is_complete for u in upstream_stages):
+        return ReadinessResult(
+            phase=PredicatePhase.READY,
+            reason="Multi-merge: reset by a jump, and no upstream completes again",
         )
 
     return ReadinessResult(
@@ -444,7 +448,12 @@ def _evaluate_n_of_m(
 
     # Check if threshold is still achievable
     remaining_possible = len(completed_ids) + len(active_ids)
-    if remaining_possible < threshold:
+    may_still_be_left_out = bool(active_ids) and not completed_ids and not failed_ids
+    if (
+        remaining_possible < threshold
+        and not may_still_be_left_out
+        and not any(can_add_upstreams(u) for u in upstream_stages)
+    ):
         return ReadinessResult(
             phase=PredicatePhase.SKIP,
             reason=f"N-of-M join: only {remaining_possible} possible completions, need {threshold}",

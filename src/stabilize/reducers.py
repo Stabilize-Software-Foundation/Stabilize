@@ -26,7 +26,7 @@ Built-in reducers (name -> behavior):
   branch's list value is extended, a scalar is appended).
 - ``extend``: flatten list values from all branches into one list.
 - ``sum``: numeric sum across branches.
-- ``max`` / ``min``: extremum across branches.
+- ``max`` / ``min``: extremum across branches; None when every branch gave None.
 - ``merge``: shallow-merge dict values across branches.
 - ``first`` / ``last``: first/last branch's value (last == current default).
 
@@ -83,8 +83,8 @@ _BUILTIN_REDUCERS: dict[str, Reducer] = {
     "append": _collect,
     "extend": _extend,
     "sum": _sum,
-    "max": lambda values: max(v for v in values if v is not None),
-    "min": lambda values: min(v for v in values if v is not None),
+    "max": lambda values: max((v for v in values if v is not None), default=None),
+    "min": lambda values: min((v for v in values if v is not None), default=None),
     "merge": _merge,
     "first": lambda values: values[0] if values else None,
     "last": lambda values: values[-1] if values else None,

@@ -22,8 +22,11 @@ from stabilize.errors import is_transient
 from stabilize.persistence.connection import require_parseable_conninfo
 from stabilize.redaction import redact_text
 from stabilize.resilience.circuit_limit import WindowedLimit
+from stabilize.resilience.circuit_storage import WorkflowCircuitStorage, stored_key
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from stabilize.resilience.config import ResilienceConfig
 
 
@@ -160,7 +163,7 @@ class WorkflowCircuitFactory:
 
     Storage selection:
     - PostgreSQL: Shared state across instances via PostgresStorage
-      (table created automatically by resilient_circuit)
+      (``resilient-circuit-cli pg-setup`` creates its table)
     - SQLite: In-memory storage (per-process, not shared)
 
     Example:
@@ -200,8 +203,8 @@ class WorkflowCircuitFactory:
         """Get or create a circuit breaker for a workflow + task type.
 
         Args:
-            workflow_execution_id: The workflow execution ID (used as namespace)
-            task_type: The task type (used as resource_key)
+            workflow_execution_id: The workflow execution ID
+            task_type: The task type
 
         Returns:
             CircuitProtectorPolicy for this workflow + task type combination
@@ -222,8 +225,7 @@ class WorkflowCircuitFactory:
             limit = WindowedLimit(self.config.circuit_failure_threshold, self.config.circuit_window)
             circuit = CircuitProtectorPolicy(
                 resource_key=task_type,
-                storage=self._storage,
-                namespace=workflow_execution_id,
+                storage=WorkflowCircuitStorage(self._storage, workflow_execution_id),
                 failure_limit=cast("Fraction", limit),
                 success_limit=Fraction(1, 1),
                 cooldown=timedelta(seconds=self.config.circuit_cooldown_seconds),
@@ -239,18 +241,28 @@ class WorkflowCircuitFactory:
 
         return circuit
 
-    def clear_workflow_circuits(self, workflow_execution_id: str) -> None:
-        """Remove all circuits for a completed workflow.
+    def clear_workflow_circuits(self, workflow_execution_id: str, failed_task_types: Iterable[str] = ()) -> None:
+        """Remove the circuits of a completed workflow and the state stored for them.
 
-        Call this when a workflow completes to free memory.
+        CompleteWorkflowHandler calls this.
 
         Args:
             workflow_execution_id: The workflow execution ID
+            failed_task_types: Task types with a failure in this workflow. Another process may have
+                stored state for them.
         """
+        stored = set(failed_task_types)
         with self._lock:
-            keys_to_remove = [key for key in self._circuits if key[0] == workflow_execution_id]
-            for key in keys_to_remove:
-                del self._circuits[key]
+            cleared = [key for key in self._circuits if key[0] == workflow_execution_id]
+            for key in cleared:
+                storage = self._circuits.pop(key).storage
+                if isinstance(storage, WorkflowCircuitStorage):
+                    storage.release()
+                    if storage.has_row:
+                        stored.add(key[1])
 
-        if keys_to_remove:
-            logger.debug("Cleared %d circuit(s) for workflow=%s", len(keys_to_remove), workflow_execution_id)
+        for task_type in sorted(stored):
+            self._storage.delete_state(stored_key(workflow_execution_id, task_type))
+
+        if cleared:
+            logger.debug("Cleared %d circuit(s) for workflow=%s", len(cleared), workflow_execution_id)
