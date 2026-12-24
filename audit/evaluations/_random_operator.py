@@ -22,6 +22,7 @@ class Operator:
         self.mode, self.rng, self.flow = mode, rng, flow
         self.done: collections.Counter[str] = collections.Counter()
         self.restarted: collections.Counter[str] = collections.Counter()
+        self.won_before = False
         self.signalled: set[str] = set()
         self.resumes_in: int | None = None
         self.cancels_in = rng.randint(1, 60)
@@ -92,5 +93,7 @@ class Operator:
         stage = self.rng.choice(completed)
         Orchestrator(queue, store=store).restart(workflow, stage.id)
         self.restarted[stage.ref_id] += 1
+        won = stage.deferred_choice_group and stage.status.name in ("SUCCEEDED", "FAILED_CONTINUE")
+        self.won_before = self.won_before or bool(won)
         self.done["restarts after the end" if ended else "restarts on the way"] += 1
         return True

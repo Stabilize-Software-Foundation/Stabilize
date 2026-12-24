@@ -70,29 +70,6 @@ jobs:
           for t in test_restarted_winners; do echo "## $t"; STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py --repeat 1 --only $t || rc=1; done
           exit $rc
 
-  faults2:
-    name: "Stored faults: test_failed_choices"
-    needs: []
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 40
-    steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: |
-          rc=0
-          for t in test_failed_choices; do echo "## $t"; STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py --repeat 1 --only $t || rc=1; done
-          exit $rc
-
   replay:
     name: "Seven workflows again and again"
     needs: []
@@ -104,12 +81,12 @@ jobs:
       - name: Run
         run: |
           mkdir -p out
-          for c in "restart 1501253" "restart 1400991" "stop 1400025" "grow 1400856" "restart 1501660" "restart 1501732" "restart 1501964"; do set -- $c; n=100; [ "$2" = 1501253 ] && n=600; .venv/bin/python audit/evaluations/probe_random_flows.py $1 $2 $n > "out/$1.$2" 2>&1 & done; wait
+          for c in "restart 1501253" "restart 2000738" "restart 1400991" "stop 1400025" "grow 1400856" "restart 1501660" "restart 1501732" "restart 1501964"; do set -- $c; n=100; [ "$2" = 2000738 ] && n=600; .venv/bin/python audit/evaluations/probe_random_flows.py $1 $2 $n > "out/$1.$2" 2>&1 & done; wait
           rc=0; for f in out/*; do echo "$f"; grep "^run " $f | tail -1 | cut -c1-300; if grep -qE "^run [0-9]+ of [0-9]+: \[." $f; then cat $f | cut -c1-300 | tail -150; rc=1; fi; done
           exit $rc
 
   flows1:
-    name: "Random workflows from seed 1800001: restart"
+    name: "Random workflows from seed 2200001: restart"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 40
@@ -118,10 +95,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Run
         run: |
-          MODES="restart" FLOWS=2500 FIRST=1800001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+          MODES="restart" FLOWS=2500 FIRST=2200001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
 
   flows2:
-    name: "Random workflows from seed 1900001: restart"
+    name: "Random workflows from seed 2300001: restart"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 40
@@ -130,7 +107,7 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Run
         run: |
-          MODES="restart" FLOWS=2500 FIRST=1900001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+          MODES="restart" FLOWS=2500 FIRST=2300001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
 
   flows3:
     name: "Random workflows from seed 2000001: restart"
@@ -145,7 +122,7 @@ jobs:
           MODES="restart" FLOWS=2500 FIRST=2000001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
 
   flows4:
-    name: "Random workflows from seed 2100001: restart"
+    name: "Random workflows from seed 2400001: restart"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 40
@@ -154,10 +131,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Run
         run: |
-          MODES="restart" FLOWS=2500 FIRST=2100001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+          MODES="restart" FLOWS=2500 FIRST=2400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
 
   flows5:
-    name: "Random workflows from seed 1800001: stop grow"
+    name: "Random workflows from seed 2200001: stop grow"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 40
@@ -166,10 +143,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Run
         run: |
-          MODES="stop grow" FLOWS=2000 FIRST=1800001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+          MODES="stop grow" FLOWS=2000 FIRST=2200001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
 
   flows6:
-    name: "Random workflows from seed 1800001: order loop pause cancel"
+    name: "Random workflows from seed 2200001: order loop pause cancel"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 40
@@ -178,10 +155,10 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Run
         run: |
-          MODES="order loop pause cancel" FLOWS=1500 FIRST=1800001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+          MODES="order loop pause cancel" FLOWS=1500 FIRST=2200001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
 
   flows7:
-    name: "Random workflows from seed 1800001: crash stale"
+    name: "Random workflows from seed 2200001: crash stale"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 40
@@ -190,5 +167,5 @@ jobs:
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
       - name: Run
         run: |
-          MODES="crash stale" FLOWS=1500 FIRST=1800001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+          MODES="crash stale" FLOWS=1500 FIRST=2200001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -29,6 +30,7 @@ def test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member(
     file_repository: Any, file_queue: Any, monkeypatch: Any, claim: str
 ) -> None:
     restarted: list[bool] = []
+    offered: list[bool] = []
     waits = Until(file_repository, lambda s: bool(restarted) and s["one"] == S.NOT_STARTED, TaskResult.success())
     engine = Engine(file_repository, file_queue, {"waits": waits})
     early, late = ("waits", "mark") if claim == "on_start" else ("mark", "waits")
@@ -42,22 +44,25 @@ def test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member(
         ]
     )
 
-    def hold(kind: Any, ref: str, held: Any) -> None:
+    def hold(kind: Any, ref: str, held: Callable[[S], bool]) -> None:
         handler = engine.processor._handlers[kind]
         handle = handler.handle
 
         def deliver(message: Any) -> None:
             wf = file_repository.retrieve(wid)
-            if message.stage_id != by_ref(wf, ref).id or by_ref(wf, "two").status.is_complete or not held():
+            two = by_ref(wf, "two")
+            if message.stage_id != by_ref(wf, ref).id or two.status.is_complete or not held(two.status):
                 handle(message)
+                if kind is StartStage and message.stage_id == two.id:
+                    offered.append(True)
                 return
             more = {"pruned": message.pruned} if kind is SkipStage else {}
             file_queue.push(kind(**_ids(wid), stage_id=message.stage_id, **more), timedelta(milliseconds=20))
 
         monkeypatch.setattr(handler, "handle", deliver)
 
-    hold(SkipStage, "two", lambda: True)
-    hold(StartStage, "one", lambda: bool(restarted))
+    hold(SkipStage, "two", lambda status: not offered or status == S.RUNNING)
+    hold(StartStage, "one", lambda _status: bool(restarted))
     _run_until(engine, wid, "behind-one", S.SUCCEEDED)
     _restart(engine, file_repository.retrieve(wid), "one")
     restarted.append(True)
