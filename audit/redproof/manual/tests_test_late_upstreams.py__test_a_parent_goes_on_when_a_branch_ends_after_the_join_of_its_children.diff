@@ -1,0 +1,15 @@
+test-id: tests/test_late_upstreams.py::test_a_parent_goes_on_when_a_branch_ends_after_the_join_of_its_children[sqlite-before-MULTI_MERGE]
+test-id: tests/test_late_upstreams.py::test_a_parent_goes_on_when_a_branch_ends_after_the_join_of_its_children[sqlite-after-MULTI_MERGE]
+test-id: tests/test_late_upstreams.py::test_a_parent_goes_on_when_a_branch_ends_after_the_join_of_its_children[postgres-before-MULTI_MERGE]
+test-id: tests/test_late_upstreams.py::test_a_parent_goes_on_when_a_branch_ends_after_the_join_of_its_children[postgres-after-MULTI_MERGE]
+--- a/src/stabilize/dag/startable.py
++++ b/src/stabilize/dag/startable.py
+@@ -18,7 +18,7 @@
+ IN_PROGRESS = frozenset(
+     {WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED}
+ )
+-_FIRED = frozenset({WorkflowStatus.SUCCEEDED, WorkflowStatus.FAILED_CONTINUE})
++_FIRED = frozenset({WorkflowStatus.FAILED_CONTINUE})
+ 
+ 
+ def by_ref_id(stages: Iterable[StageExecution]) -> dict[str, StageExecution]:

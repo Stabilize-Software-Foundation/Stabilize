@@ -1,0 +1,12 @@
+test-id: tests/test_event_delivery_and_replay.py::test_time_travel_reads_every_event
+--- a/src/stabilize/events/replay.py
++++ b/src/stabilize/events/replay.py
+@@ -185,7 +185,7 @@
+             events = list(self._event_store.get_events(query))
+             for event in events:
+                 self._apply_event(state, event)
+-            if len(events) < EVENTS_PER_READ:
++            if len(events) <= EVENTS_PER_READ:
+                 return state.to_dict()
+             last_sequence = events[-1].sequence
+ 

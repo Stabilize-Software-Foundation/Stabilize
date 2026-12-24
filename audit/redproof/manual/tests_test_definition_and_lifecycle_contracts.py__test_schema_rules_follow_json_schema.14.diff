@@ -1,0 +1,12 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_schema_rules_follow_json_schema[schema7-19.99-True]
+--- a/src/stabilize/validation/validator.py
++++ b/src/stabilize/validation/validator.py
+@@ -44,7 +44,7 @@
+ def _is_multiple(value: float, step: float) -> bool:
+     """Whether *value* is a multiple of *step* in decimal notation, so that 19.99 is one of 0.01."""
+     try:
+-        return Decimal(str(value)) % Decimal(str(step)) == 0
++        return value % step == 0
+     except InvalidOperation:
+         return False
+ 

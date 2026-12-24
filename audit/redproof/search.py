@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import random
+import re
 import threading
 from collections import defaultdict
 from pathlib import Path
@@ -15,11 +17,28 @@ PER_TEST_TRIES = 30
 BATCH_CAP = 60
 SPECIFIC_BATCH = 50
 WEAK_OPERATORS = frozenset({"str-const", "int-const"})
+CHANGED_WEIGHT = 4
+HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
+
+
+def changed_lines(diff: str) -> set[str]:
+    """The lines that a unified diff made with -U0 adds, as path:line."""
+    path, lines = "", set()
+    for text in diff.splitlines():
+        if text.startswith("+++ b/"):
+            path = text[len("+++ b/") :]
+        elif match := HUNK.match(text):
+            first, count = int(match[1]), int(match[2] or 1)
+            lines.update(f"{path}:{number}" for number in range(first, first + count))
+    return lines
 
 
 class State:
-    def __init__(self, out: Path) -> None:
+    def __init__(self, out: Path, manual: set[str] | None = None) -> None:
         self.out = out
+        self.manual = manual or set()
+        diff = os.environ.get("REDPROOF_DIFF", "")
+        changed = changed_lines(Path(diff).read_text()) if diff else set()
         self.lock = threading.RLock()
         self.baseline = json.loads((out / "baseline.json").read_text())
         self.passing = {k for k, v in self.baseline.items() if v["outcome"] == "passed"}
@@ -32,11 +51,14 @@ class State:
         rng = random.Random(1978)
         self.mutants: dict[str, Mutant] = {}
         self.cover: dict[str, set[str]] = {}
+        self.changed: set[str] = set()
         for line_key, ms in by_line.items():
             rng.shuffle(ms)
-            for m in ms[:PER_LINE_CAP]:
+            for m in ms if line_key in changed else ms[:PER_LINE_CAP]:
                 self.mutants[m.key] = m
                 self.cover[m.key] = self.line_tests.get(line_key, set())
+                if line_key in changed:
+                    self.changed.add(m.key)
         self.proven: dict[str, str] = {}
         self.tries: dict[str, int] = defaultdict(int)
         self.tried: set[str] = set()
@@ -66,14 +88,17 @@ class State:
                         self.tries[t] += 1
 
     def active(self) -> set[str]:
-        return {t for t in self.passing if t not in self.proven and self.tries[t] < PER_TEST_TRIES}
+        return {t for t in self.unproven() if self.tries[t] < PER_TEST_TRIES}
+
+    def unproven(self) -> set[str]:
+        return self.passing - self.proven.keys() - self.manual
 
     def _most_specific(self, target: str) -> str | None:
         best_key, best_rank = None, None
         for k, cov in self.cover.items():
             if k in self.tried or k in self.in_flight or target not in cov:
                 continue
-            rank = (self.mutants[k].operator in WEAK_OPERATORS, len(cov), k)
+            rank = (k not in self.changed, self.mutants[k].operator in WEAK_OPERATORS, len(cov), k)
             if best_rank is None or rank < best_rank:
                 best_key, best_rank = k, rank
         return best_key
@@ -85,6 +110,7 @@ class State:
                 continue
             recent = self.file_recent.get(self.mutants[k].path)
             weight = 1 + (sum(recent) / len(recent) if recent else 5)
+            weight *= CHANGED_WEIGHT if k in self.changed else 1
             score = len(cov & act) * weight
             if score > best_score:
                 best_key, best_score = k, score

@@ -1,0 +1,12 @@
+test-id: tests/test_script_processes.py::test_a_future_import_in_the_wrong_place_is_reported_by_python
+--- a/src/stabilize/tasks/python.py
++++ b/src/stabilize/tasks/python.py
+@@ -78,7 +78,7 @@
+     leading: list[ast.ImportFrom] = []
+     for node in body:
+         if not isinstance(node, ast.ImportFrom) or node.module != "__future__" or node.level:
+-            break
++            continue
+         leading.append(node)
+     lines = script.split("\n")
+     for node in reversed(leading):

@@ -1,12 +1,12 @@
 test-id: tests/events/test_event_store.py::TestEventQuery::test_time_range
 --- a/src/stabilize/events/store/sqlite/events.py
 +++ b/src/stabilize/events/store/sqlite/events.py
-@@ -125,7 +125,7 @@
+@@ -140,7 +140,7 @@ class SqliteEventStoreMixin:
              sql_parts.append("AND timestamp >= ?")
-             params.append(query.from_timestamp.isoformat())
+             params.append(_utc_text(query.from_timestamp))
  
 -        if query.to_timestamp is not None:
 +        if False:
              sql_parts.append("AND timestamp <= ?")
-             params.append(query.to_timestamp.isoformat())
+             params.append(_utc_text(query.to_timestamp))
  

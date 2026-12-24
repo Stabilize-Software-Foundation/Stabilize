@@ -1,0 +1,15 @@
+test-id: tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-jump]
+test-id: tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-restart]
+test-id: tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[postgres-jump]
+test-id: tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[postgres-restart]
+--- a/src/stabilize/dag/startable.py
++++ b/src/stabilize/dag/startable.py
+@@ -48,7 +48,7 @@
+ 
+ def has_begun(stage: StageExecution, known: Mapping[str, StageExecution]) -> bool:
+     """True when *stage* has started, or when a message that starts or skips it can be on its way."""
+-    return stage.status != WorkflowStatus.NOT_STARTED or start_would_act(stage, known)
++    return stage.status != WorkflowStatus.NOT_STARTED
+ 
+ 
+ def can_go_on(stages: Sequence[StageExecution]) -> bool:

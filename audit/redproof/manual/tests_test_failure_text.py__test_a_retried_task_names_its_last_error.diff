@@ -1,0 +1,13 @@
+test-id: tests/test_failure_text.py::test_a_retried_task_names_its_last_error[sqlite]
+test-id: tests/test_failure_text.py::test_a_retried_task_names_its_last_error[postgres]
+--- a/src/stabilize/events/recorder/task_events.py
++++ b/src/stabilize/events/recorder/task_events.py
+@@ -113,7 +113,7 @@
+             data={
+                 "name": task.name,
+                 "attempt": attempt,
+-                "last_error": error_in(task.task_exception_details),
++                "last_error": None,
+             },
+             metadata=get_event_metadata(source_handler),
+         )

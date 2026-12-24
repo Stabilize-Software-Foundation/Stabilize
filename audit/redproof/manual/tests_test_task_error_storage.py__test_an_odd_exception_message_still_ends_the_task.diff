@@ -1,0 +1,15 @@
+test-id: tests/test_task_error_storage.py::test_an_odd_exception_message_still_ends_the_task[sqlite-plain]
+test-id: tests/test_task_error_storage.py::test_an_odd_exception_message_still_ends_the_task[sqlite-nul]
+test-id: tests/test_task_error_storage.py::test_an_odd_exception_message_still_ends_the_task[postgres-plain]
+test-id: tests/test_task_error_storage.py::test_an_odd_exception_message_still_ends_the_task[postgres-nul]
+--- a/src/stabilize/handlers/run_task/error.py
++++ b/src/stabilize/handlers/run_task/error.py
+@@ -410,7 +410,7 @@
+             handler_name="RunTask_ErrorHandling",
+         )
+ 
+-    retry_on_concurrency_error(do_mark_terminal, f"marking task {message.task_id} terminal")
++    return
+ 
+ 
+ def complete_with_error(

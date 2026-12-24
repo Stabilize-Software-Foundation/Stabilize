@@ -1,0 +1,13 @@
+test-id: tests/test_monitor_command.py::test_the_monitor_refuses_a_tenant_in_single_tenant_mode[sqlite]
+test-id: tests/test_monitor_command.py::test_the_monitor_refuses_a_tenant_in_single_tenant_mode[postgres]
+--- a/src/stabilize/cli/commands.py
++++ b/src/stabilize/cli/commands.py
+@@ -175,7 +175,7 @@
+     watched = resolve_monitor_tenant(mode, tenant, all_tenants)
+     reader = reading_tenant(mode, watched)
+     try:
+-        check_mode_admits(mode, reader)
++        pass
+     except TenancyModeError as exc:
+         print(f"Error: {exc}")
+         sys.exit(1)

@@ -1,0 +1,10 @@
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-skipped choice]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[postgres-skipped choice]
+--- a/src/stabilize/handlers/skip_stage.py
++++ b/src/stabilize/handlers/skip_stage.py
+@@ -202,4 +202,4 @@
+         logger.info("Deferred choice %s failed with its member %s", failed.deferred_choice_group, failed.name)
+         txn.store_stage(failed)
+         txn.push_message(CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id))
+-        self.record_stage_change(failed, WorkflowStatus.SKIPPED)
++        logger.debug("%s", failed.id)

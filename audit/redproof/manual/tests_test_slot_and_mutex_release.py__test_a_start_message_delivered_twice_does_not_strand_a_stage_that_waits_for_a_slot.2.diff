@@ -1,0 +1,12 @@
+test-id: tests/test_slot_and_mutex_release.py::test_a_start_message_delivered_twice_does_not_strand_a_stage_that_waits_for_a_slot[postgres]
+--- a/src/stabilize/persistence/postgres/transaction_slots.py
++++ b/src/stabilize/persistence/postgres/transaction_slots.py
+@@ -102,7 +102,7 @@
+                 f"SELECT 1 AS queued FROM {self._queue_table()} AS q "
+                 "WHERE payload ->> 'stage_id' = %(stage_id)s AND message_type = %(type)s "
+                 "AND stabilize_tenant = %(tenant)s AND attempts < %(max_attempts)s "
+-                f"AND (%(keep)s::bigint IS NULL OR id <> %(keep)s::bigint) AND {_UNPROCESSED} LIMIT 1",
++                f"AND (%(keep)s::bigint IS NULL OR id <> %(keep)s::bigint) AND ({_UNPROCESSED} OR 1 = 1) LIMIT 1",
+                 {
+                     "stage_id": stage_id,
+                     "type": START_STAGE,

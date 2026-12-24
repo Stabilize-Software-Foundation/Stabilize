@@ -1,0 +1,17 @@
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[sqlite-DISCRIMINATOR]
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[sqlite-OR]
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[sqlite-MULTI_MERGE]
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[postgres-DISCRIMINATOR]
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[postgres-OR]
+test-id: tests/test_joins_choices_milestones.py::test_recovery_uses_the_join_rule[postgres-MULTI_MERGE]
+--- a/src/stabilize/recovery_rules.py
++++ b/src/stabilize/recovery_rules.py
+@@ -59,7 +59,7 @@
+             ", ".join(unknown),
+         )
+         return False
+-    return _parent_is_due(stage, workflow) and start_would_act(stage, known)
++    return _parent_is_due(stage, workflow) and all(one.status.is_complete for one in known.values() if one is not stage)
+ 
+ 
+ def _parent_is_due(stage: StageExecution, workflow: Workflow) -> bool:

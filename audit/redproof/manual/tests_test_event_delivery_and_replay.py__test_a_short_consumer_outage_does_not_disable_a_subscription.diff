@@ -1,0 +1,12 @@
+test-id: tests/test_event_delivery_and_replay.py::test_a_short_consumer_outage_does_not_disable_a_subscription
+--- a/src/stabilize/events/subscriptions.py
++++ b/src/stabilize/events/subscriptions.py
+@@ -108,7 +108,7 @@
+         entity_filter: dict[str, Any] | None = None,
+         webhook_url: str | None = None,
+         start_from: str = "latest",
+-        max_errors: int | None = None,
++        max_errors: int | None = 5,
+     ) -> None:
+         """Create a durable subscription.
+ 

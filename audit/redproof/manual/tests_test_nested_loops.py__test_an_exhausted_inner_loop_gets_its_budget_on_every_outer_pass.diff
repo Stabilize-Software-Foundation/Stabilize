@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_an_exhausted_inner_loop_gets_its_budget_on_every_outer_pass[sqlite]
+test-id: tests/test_nested_loops.py::test_an_exhausted_inner_loop_gets_its_budget_on_every_outer_pass[postgres]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -74,8 +74,6 @@
+ 
+ def _own_iteration(context: dict[str, Any]) -> int:
+     """The count of the pass a loop's first stage starts; 0 unless the loop's own jump started it."""
+-    if not context.get(LOOP_NONCE):
+-        return 0
+     return int(context.get(LOOP_ITERATION, 0) or 0)
+ 
+ 

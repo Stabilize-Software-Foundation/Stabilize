@@ -1,0 +1,46 @@
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-AND-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-AND-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-OR-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-OR-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-N_OF_M-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-stopped-N_OF_M-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-AND-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-AND-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-OR-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-OR-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-N_OF_M-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-canceled-N_OF_M-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-AND-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-AND-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-OR-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-OR-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-N_OF_M-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[sqlite-restarted-N_OF_M-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-stopped-AND-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-stopped-AND-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-stopped-OR-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-stopped-OR-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-stopped-N_OF_M-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-stopped-N_OF_M-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-canceled-AND-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-canceled-AND-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-canceled-OR-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-canceled-OR-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-canceled-N_OF_M-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-canceled-N_OF_M-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-restarted-AND-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-restarted-AND-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-restarted-OR-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-restarted-OR-3]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-restarted-N_OF_M-1]
+test-id: tests/test_stopped_branches.py::test_a_join_that_waits_behind_a_halted_branch_does_not_keep_the_workflow_open[postgres-restarted-N_OF_M-3]
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -170,7 +170,6 @@
+ 
+                     if any_active:
+                         # Stop polling - wait for upstream trigger
+-                        self._end_at_a_dead_end(stage, upstream_stages, message)
+                         return
+ 
+                 # Upstream not complete and not active (stuck?) - check retry count before re-queuing

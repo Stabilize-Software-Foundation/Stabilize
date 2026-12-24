@@ -1,0 +1,13 @@
+test-id: tests/test_decision_reads.py::test_stages_sharing_a_key_are_read_by_status[sqlite-mutex_key]
+test-id: tests/test_decision_reads.py::test_stages_sharing_a_key_are_read_by_status[sqlite-deferred_choice_group]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -96,7 +96,7 @@
+         if key not in SHARED_KEYS:
+             raise ValueError(f"stages do not share a {key!r}")
+         rows = self._get_connection().execute(
+-            f"SELECT {_STAGE} FROM stage_executions WHERE execution_id = :execution_id AND {key} = :value "
++            f"SELECT {_STAGE} FROM stage_executions WHERE execution_id = :execution_id "
+             f"AND status IN ({_in(status.name for status in statuses)}) AND stabilize_tenant = :tenant ORDER BY id",
+             {"execution_id": execution_id, "value": value, "tenant": self.tenant},
+         )

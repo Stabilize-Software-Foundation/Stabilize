@@ -1,0 +1,12 @@
+test-id: tests/test_events_match_state.py::test_a_save_that_waited_for_a_lock_keeps_its_events[sqlite]
+test-id: tests/test_events_match_state.py::test_a_save_that_waited_for_a_lock_keeps_its_events[postgres]
+--- a/src/stabilize/persistence/transaction.py
++++ b/src/stabilize/persistence/transaction.py
+@@ -179,7 +179,6 @@
+ 
+         @DEADLOCK_RETRY_POLICY
+         def _execute() -> None:
+-            restore_held(held)
+             with self.repository.transaction(self.queue) as txn:
+                 # Validate atomicity if required
+                 if require_atomic and not txn.is_atomic:

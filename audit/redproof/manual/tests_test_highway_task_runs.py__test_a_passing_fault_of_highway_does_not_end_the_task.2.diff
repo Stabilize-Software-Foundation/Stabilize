@@ -1,0 +1,15 @@
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[GET-cut]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[GET-dropped]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[POST-cut]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[POST-dropped]
+--- a/src/stabilize/tasks/highway/task.py
++++ b/src/stabilize/tasks/highway/task.py
+@@ -39,7 +39,7 @@
+     "highway_status",
+     "highway_result",
+ )
+-NETWORK_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)
++NETWORK_ERRORS = (TimeoutError,)
+ 
+ 
+ def submitted_run_id(stage: StageExecution) -> str | None:

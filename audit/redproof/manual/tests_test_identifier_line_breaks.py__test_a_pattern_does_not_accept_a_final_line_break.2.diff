@@ -1,0 +1,12 @@
+test-id: tests/test_identifier_line_breaks.py::test_a_pattern_does_not_accept_a_final_line_break[ulid]
+--- a/src/stabilize/persistence/store/ids.py
++++ b/src/stabilize/persistence/store/ids.py
+@@ -8,7 +8,7 @@
+ MAX_ID_LENGTH = 26
+ 
+ 
+-ULID_RE = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Z]{25}\Z")
++ULID_RE = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
+ 
+ 
+ def check_ids(execution: Any, tenant: str = "") -> None:

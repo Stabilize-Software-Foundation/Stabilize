@@ -1,0 +1,32 @@
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-skip-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-skip-restart]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-prune-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-prune-restart]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-start-restart]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[postgres-skip-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[postgres-skip-restart]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[postgres-prune-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[postgres-prune-restart]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[postgres-start-restart]
+--- a/src/stabilize/persistence/sqlite/transaction_ops.py
++++ b/src/stabilize/persistence/sqlite/transaction_ops.py
+@@ -33,7 +33,7 @@
+         self._conn.executemany(
+             "INSERT OR IGNORE INTO processed_messages (message_id, processed_at, handler_type, execution_id, "
+             "stabilize_tenant) VALUES (?, ?, 'purged', ?, ?)",
+-            [(delivery_key(self._queue_table, row[0]), now, row[2], self._tenant) for row in purged if row[1]],
++            [(delivery_key(self._queue_table, row[0]), now, row[2], self._tenant) for row in purged if row[1] is None],
+         )
+         return len(purged)
+ 
+--- a/src/stabilize/persistence/postgres/transaction.py
++++ b/src/stabilize/persistence/postgres/transaction.py
+@@ -363,7 +363,7 @@
+             )
+             purged = cur.fetchall()
+             for row in purged:
+-                if row["attempts"]:
++                if row["attempts"] is None:
+                     mark = {"message_id": delivery_key(self._queue_table(), row["id"]), "handler_type": "purged"}
+                     cur.execute(_MARK_SQL, {**mark, "execution_id": row["execution_id"], "tenant": self._tenant})
+             return len(purged)

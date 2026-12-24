@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_an_outer_loop_stops_at_its_own_max_iterations[sqlite]
+test-id: tests/test_nested_loops.py::test_an_outer_loop_stops_at_its_own_max_iterations[postgres]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -74,8 +74,6 @@
+ 
+ def _own_iteration(context: dict[str, Any]) -> int:
+     """The count of the pass a loop's first stage starts; 0 unless the loop's own jump started it."""
+-    if not context.get(LOOP_NONCE):
+-        return 0
+     return int(context.get(LOOP_ITERATION, 0) or 0)
+ 
+ 

@@ -35,7 +35,8 @@ def _lookup(ws0: Path, keys: set[str]) -> dict[str, Mutant]:
 
 
 def run(state: Any, out: Path, workers: int, try_mutant: Any, wait_host: Any, log: Any) -> None:
-    known = {t: k for t, k in load_known().items() if t in state.passing and t not in state.proven}
+    open_tests = state.unproven()
+    known = {t: k for t, k in load_known().items() if t in open_tests}
     by_key: dict[str, list[str]] = defaultdict(list)
     for test, key in known.items():
         by_key[key].append(test)

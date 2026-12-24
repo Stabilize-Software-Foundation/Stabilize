@@ -1,0 +1,12 @@
+test-id: tests/test_script_processes.py::test_no_sqlite_statement_treats_the_current_time_as_local
+--- a/src/stabilize/persistence/sqlite/schema.py
++++ b/src/stabilize/persistence/sqlite/schema.py
+@@ -108,7 +108,7 @@
+ 
+ CREATE TABLE IF NOT EXISTS processed_messages (
+     message_id TEXT PRIMARY KEY,
+-    processed_at TEXT NOT NULL DEFAULT (datetime('now')),
++    processed_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+     handler_type TEXT,
+     execution_id TEXT
+ );

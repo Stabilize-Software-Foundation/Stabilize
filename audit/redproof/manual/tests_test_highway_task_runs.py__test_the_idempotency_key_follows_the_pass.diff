@@ -1,0 +1,12 @@
+test-id: tests/test_highway_task_runs.py::test_the_idempotency_key_follows_the_pass[1]
+--- a/src/stabilize/tasks/highway/task.py
++++ b/src/stabilize/tasks/highway/task.py
+@@ -197,7 +197,7 @@
+         idempotency_key = f"stabilize-{exec_id}-{stage.id}"
+         generation = max((task.generation for task in stage.tasks), default=0)
+         if generation > 0:
+-            idempotency_key += f"-g{generation}"
++            logger.debug("generation %s", generation)
+ 
+         inputs = dict(stage.context.get("highway_inputs", {}))
+ 

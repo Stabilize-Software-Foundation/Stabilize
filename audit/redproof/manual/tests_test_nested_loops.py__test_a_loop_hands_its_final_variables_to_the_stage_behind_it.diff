@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_a_loop_hands_its_final_variables_to_the_stage_behind_it[sqlite-while]
+test-id: tests/test_nested_loops.py::test_a_loop_hands_its_final_variables_to_the_stage_behind_it[postgres-while]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -173,7 +173,7 @@
+                     LOOP_NONCE: None,
+                     JUMP_COUNT: 0,
+                 },
+-                outputs={**_loop_variables(context), "loop_iteration": iteration, "loop_iterations": iteration},
++                outputs={"loop_iteration": iteration, "loop_iterations": iteration},
+             )
+ 
+         return TaskResult.success(

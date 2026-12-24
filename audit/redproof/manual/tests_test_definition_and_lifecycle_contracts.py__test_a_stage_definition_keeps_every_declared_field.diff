@@ -1,0 +1,11 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_a_stage_definition_keeps_every_declared_field
+--- a/src/stabilize/models/stage/definition.py
++++ b/src/stabilize/models/stage/definition.py
+@@ -18,7 +18,6 @@
+     "cancel_region",
+     "milestone_ref_id",
+     "milestone_status",
+-    "start_time_expiry",
+     "join_threshold",
+     "cleanup_on_failure",
+     "concurrency_key",

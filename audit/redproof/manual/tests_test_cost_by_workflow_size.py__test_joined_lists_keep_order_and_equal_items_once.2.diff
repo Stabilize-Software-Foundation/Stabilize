@@ -1,0 +1,12 @@
+test-id: tests/test_cost_by_workflow_size.py::test_joined_lists_keep_order_and_equal_items_once[with_sets]
+--- a/src/stabilize/dag/merge.py
++++ b/src/stabilize/dag/merge.py
+@@ -122,7 +122,7 @@
+             candidates = [(item, _comparable(item)) for item in more]
+         except TypeError:
+             self._held = None
+-            self.items.extend(item for item in more if item not in self.items)
++            self.items.extend(more)
+             return
+         for item, known_as in candidates:
+             if known_as not in held:

@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from manual_ids import test_ids  # noqa: E402
 from mutants import Mutant, apply  # noqa: E402
 from proofs import confirm_with_control  # noqa: E402
 from search import State  # noqa: E402
@@ -218,8 +219,9 @@ def try_mutant(ws: Path, worker: int, m: Mutant, ids: list[str]) -> tuple[dict[s
 
 
 def prove(out: Path, workers: int, budget_s: float) -> None:
-    state = State(out)
-    log(f"mutants {len(state.mutants)}, passing tests {len(state.passing)}, proven so far {len(state.proven)}")
+    state = State(out, manual_proven())
+    log(f"mutants {len(state.mutants)}, on changed lines {len(state.changed)}")
+    log(f"passing tests {len(state.passing)}, proven so far {len(state.proven)}, by hand {len(state.manual)}")
     import replay
 
     replay.run(state, out, workers, try_mutant, wait_host, log)
@@ -265,7 +267,7 @@ def report(out: Path, state: State) -> None:
     rows = []
     for t in sorted(state.baseline):
         outcome = state.baseline[t]["outcome"]
-        if t in state.proven:
+        if t in state.proven or t in state.manual:
             continue
         status = "UNPROVEN" if outcome == "passed" else f"NOT-RUN-IN-BASELINE({outcome})"
         if outcome == "passed" and t in state.no_candidates:
@@ -287,12 +289,8 @@ def collected_now() -> dict[str, dict[str, str]]:
 
 
 def manual_proven() -> set[str]:
-    found: set[str] = set()
-    for diff in sorted((REPO / "audit" / "redproof" / "manual").glob("*.diff")):
-        first = diff.read_text().splitlines()[:1]
-        if first and first[0].startswith("test-id: "):
-            found.add(first[0][len("test-id: ") :].strip())
-    return found
+    manual = (REPO / "audit" / "redproof" / "manual").glob("*.diff")
+    return {test_id for diff in manual for test_id in test_ids(diff)}
 
 
 def check(out: Path, allowlist: Path, collect: bool = False) -> int:
@@ -346,7 +344,7 @@ def main() -> int:
     if a.command in ("fallback", "all"):
         import fallback
 
-        state = State(a.out)
+        state = State(a.out, manual_proven())
         fallback.run(state, a.out, a.workers, a.budget_hours * 3600 * FALLBACK_SHARE, try_mutant, wait_host, log)
         report(a.out, state)
     if a.command == "export-known":

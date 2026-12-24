@@ -1,0 +1,15 @@
+test-id: tests/test_stage_reentry.py::test_a_pass_reads_nothing_from_a_branch_that_it_leaves_out[sqlite-None]
+test-id: tests/test_stage_reentry.py::test_a_pass_reads_nothing_from_a_branch_that_it_leaves_out[sqlite-mine]
+test-id: tests/test_stage_reentry.py::test_a_pass_reads_nothing_from_a_branch_that_it_leaves_out[postgres-None]
+test-id: tests/test_stage_reentry.py::test_a_pass_reads_nothing_from_a_branch_that_it_leaves_out[postgres-mine]
+--- a/src/stabilize/handlers/start_stage/planner.py
++++ b/src/stabilize/handlers/start_stage/planner.py
+@@ -51,7 +51,7 @@
+             ancestor_outputs.update(apply_output_reducers(reducers, branch_outputs))
+ 
+         ancestor_keys = set(ancestor_outputs)
+-        previously_hydrated = set(stage.context.get(HYDRATED_KEYS) or ())
++        previously_hydrated: set[str] = set()
+         declared: dict[str, Any] = dict(stage.context.get(DECLARED_VALUES) or {})
+ 
+         merged = ancestor_outputs

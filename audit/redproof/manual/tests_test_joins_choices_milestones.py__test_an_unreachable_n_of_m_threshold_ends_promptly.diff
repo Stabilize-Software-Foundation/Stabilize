@@ -1,0 +1,13 @@
+test-id: tests/test_joins_choices_milestones.py::test_an_unreachable_n_of_m_threshold_ends_promptly[sqlite-2]
+test-id: tests/test_joins_choices_milestones.py::test_an_unreachable_n_of_m_threshold_ends_promptly[postgres-2]
+--- a/src/stabilize/dag/readiness.py
++++ b/src/stabilize/dag/readiness.py
+@@ -440,7 +440,7 @@
+         else:
+             active_ids.append(upstream.id)
+ 
+-    if len(completed_ids) >= threshold:
++    if len(completed_ids) > threshold:
+         return ReadinessResult(
+             phase=PredicatePhase.READY,
+             reason=f"N-of-M join: {len(completed_ids)}/{threshold} upstreams complete",

@@ -1,0 +1,12 @@
+test-id: tests/test_cli_schema_selection.py::test_the_host_of_a_url_is_the_one_before_its_path[postgres://u@h1/db-expected4]
+--- a/src/stabilize/cli/config.py
++++ b/src/stabilize/cli/config.py
+@@ -225,7 +225,7 @@
+     config: dict[str, Any] = {
+         "host": match.group("host"),
+         "port": int(port) if port else None,
+-        "user": unquote(user) if user else None,
++        "user": unquote(user) if user and password else None,
+         "password": unquote(password) if password is not None else None,
+         "dbname": unquote(match.group("dbname")),
+     }

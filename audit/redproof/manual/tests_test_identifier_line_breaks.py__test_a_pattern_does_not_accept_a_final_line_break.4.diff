@@ -1,0 +1,12 @@
+test-id: tests/test_identifier_line_breaks.py::test_a_pattern_does_not_accept_a_final_line_break[worker]
+--- a/src/stabilize/persistence/worker_tag.py
++++ b/src/stabilize/persistence/worker_tag.py
+@@ -5,7 +5,7 @@
+ import re
+ import uuid
+ 
+-WORKER_ID_RE = re.compile(r"^[A-Za-z0-9.-]{1,24}\Z")
++WORKER_ID_RE = re.compile(r"^[A-Za-z0-9.-]{1,24}$")
+ INCARNATION = uuid.uuid4().hex[:12]
+ 
+ 

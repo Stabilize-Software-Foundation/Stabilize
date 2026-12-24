@@ -1,0 +1,14 @@
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-cancel-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[sqlite-cancel-restart]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[postgres-cancel-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_that_a_worker_holds_over_a_reset_has_no_effect[postgres-cancel-restart]
+--- a/src/stabilize/handlers/base.py
++++ b/src/stabilize/handlers/base.py
+@@ -198,7 +198,6 @@
+         if stage is None or not self._stage_belongs_to_message(stage, message):
+             return
+ 
+-        self._refuse_discarded(stage, message)
+         block(stage)
+ 
+     def _refuse_discarded(self, stage: StageExecution, message: StageLevel) -> None:

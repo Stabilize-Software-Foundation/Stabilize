@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_placeholder_value_is_data[second_pass]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -69,7 +69,7 @@
+     present = {key: value for key, value in values.items() if "{" + key + "}" in command}
+     if not present:
+         return command
+-    return _Filler(command, present).fill()
++    return _Filler(_Filler(command, present).fill(), values).fill()
+ 
+ 
+ class _Filler:

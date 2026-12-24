@@ -1,0 +1,12 @@
+test-id: tests/test_highway_task_runs.py::test_a_refusal_of_highway_ends_the_task[POST]
+--- a/src/stabilize/tasks/highway/task.py
++++ b/src/stabilize/tasks/highway/task.py
+@@ -277,7 +277,7 @@
+                     e.code,
+                     error_body,
+                 )
+-                return TaskResult.terminal(error=f"Highway authentication failed: {error_body}")
++                return TaskResult.running()
+ 
+             # 404: Endpoint not found - terminal
+             if e.code == 404:

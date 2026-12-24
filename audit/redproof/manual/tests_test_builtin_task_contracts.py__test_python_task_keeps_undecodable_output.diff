@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_python_task_keeps_undecodable_output
+--- a/src/stabilize/tasks/python.py
++++ b/src/stabilize/tasks/python.py
+@@ -47,7 +47,7 @@
+         stdout=subprocess.PIPE,
+         stderr=subprocess.PIPE,
+         encoding="utf-8",
+-        errors="replace",
++        errors="strict",
+         cwd=cwd,
+         env=env,
+         start_new_session=True,

@@ -1,0 +1,13 @@
+test-id: tests/test_events_match_state.py::test_an_event_names_the_workflow_and_the_person_of_its_own_message[sqlite]
+test-id: tests/test_events_match_state.py::test_an_event_names_the_workflow_and_the_person_of_its_own_message[postgres]
+--- a/src/stabilize/queue/processor/mixins.py
++++ b/src/stabilize/queue/processor/mixins.py
+@@ -195,7 +195,7 @@
+ 
+         begin_delivery(message)
+         try:
+-            with bind_tenant(getattr(self._store, "tenant", "") or ""), event_context(execution_id or ""):
++            with bind_tenant(getattr(self._store, "tenant", "") or ""):
+                 handler.handle(message)
+         finally:
+             leftover = discard_held()

@@ -1,0 +1,11 @@
+test-id: tests/test_event_delivery_and_replay.py::test_the_queue_of_an_async_subscriber_is_released_once_empty
+--- a/src/stabilize/events/bus.py
++++ b/src/stabilize/events/bus.py
+@@ -225,7 +225,6 @@
+                     pending = self._async_pending.get(subscription.id)
+                     if not pending:
+                         self._async_draining.discard(subscription.id)
+-                        self._async_pending.pop(subscription.id, None)
+                         return
+                     receiver, next_event = pending.popleft()
+                 try:

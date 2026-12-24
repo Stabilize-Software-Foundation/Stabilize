@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_max_iterations_bounds_the_body_runs[sqlite-while]
+test-id: tests/test_nested_loops.py::test_max_iterations_bounds_the_body_runs[postgres-while]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -153,7 +153,7 @@
+ 
+         if repeat_until:
+             return self._repeat_until(stage, keep_going, iteration, maximum)
+-        return self._while(stage, context, keep_going, iteration, exhausted=iteration >= maximum > 0)
++        return self._while(stage, context, keep_going, iteration, exhausted=iteration > maximum > 0)
+ 
+     def _while(
+         self,

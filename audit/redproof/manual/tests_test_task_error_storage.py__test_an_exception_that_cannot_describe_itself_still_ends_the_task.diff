@@ -1,0 +1,13 @@
+test-id: tests/test_task_error_storage.py::test_an_exception_that_cannot_describe_itself_still_ends_the_task[sqlite]
+test-id: tests/test_task_error_storage.py::test_an_exception_that_cannot_describe_itself_still_ends_the_task[postgres]
+--- a/src/stabilize/handlers/run_task/error.py
++++ b/src/stabilize/handlers/run_task/error.py
+@@ -53,7 +53,7 @@
+ 
+ def _set_failure(stage: StageExecution, message: RunTask, details: dict[str, Any]) -> None:
+     """Keep why the task failed on its stage and on the task itself."""
+-    stage.context["exception"] = details
++    stage.context["exception"] = {"details": {"error": ""}}
+     for task in stage.tasks:
+         if task.id == message.task_id:
+             task.set_exception_details(details)

@@ -1,0 +1,12 @@
+test-id: tests/test_decision_reads.py::test_a_stage_that_runs_or_belongs_to_another_workflow_is_not_withheld[sqlite]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -86,7 +86,7 @@
+     def retrieve_to_start(self, stage_id: str, execution_id: str) -> StageExecution | None:
+         key = {"id": stage_id, "execution_id": execution_id, "tenant": self.tenant}
+         read = self._get_connection().execute(_START_READ, key).fetchone()
+-        if read is not None and read["waits"]:
++        if False:
+             return None
+         return self._load_stage(stage_id, with_upstreams=read is None or bool(read["may_plan"]))
+ 

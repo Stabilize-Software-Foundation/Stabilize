@@ -94,7 +94,7 @@ def export_list_lines(path: Path) -> set[int]:
 
 
 def plan(state: Any, ws0: Path) -> list[tuple[Mutant, list[str]]]:
-    remaining = sorted(t for t in state.passing if t not in state.proven)
+    remaining = sorted(state.unproven())
     by_file: dict[str, list[str]] = defaultdict(list)
     for t in remaining:
         by_file[t.split("::", 1)[0]].append(t)
@@ -120,7 +120,7 @@ def plan(state: Any, ws0: Path) -> list[tuple[Mutant, list[str]]]:
 
 def run(state: Any, out: Path, workers: int, budget_s: float, try_mutant: Any, wait_host: Any, log: Any) -> None:
     jobs = plan(state, out / "ws-0")
-    log(f"fallback: {len(jobs)} mutant runs for {len(state.passing) - len(state.proven)} unproven tests")
+    log(f"fallback: {len(jobs)} mutant runs for {len(state.unproven())} unproven tests")
     lock = threading.Lock()
     deadline = time.monotonic() + budget_s
 

@@ -1,0 +1,15 @@
+test-id: tests/test_held_deliveries.py::test_a_task_start_counts_for_its_own_run[sqlite-0-0]
+test-id: tests/test_held_deliveries.py::test_a_task_start_counts_for_its_own_run[sqlite-2-0]
+test-id: tests/test_held_deliveries.py::test_a_task_start_counts_for_its_own_run[postgres-0-0]
+test-id: tests/test_held_deliveries.py::test_a_task_start_counts_for_its_own_run[postgres-2-0]
+--- a/src/stabilize/handlers/start_task.py
++++ b/src/stabilize/handlers/start_task.py
+@@ -79,7 +79,7 @@
+         """Inner handle logic to be retried."""
+ 
+         def on_task(stage: StageExecution, task_model: TaskExecution) -> None:
+-            of_an_earlier_run = message.generation is not None and not same_generation(task_model, message)
++            of_an_earlier_run = False
+             if of_an_earlier_run or task_model.status != WorkflowStatus.NOT_STARTED:
+                 logger.debug(
+                     "Ignoring StartTask for %s (%s) of generation %s - it is %s in generation %d",

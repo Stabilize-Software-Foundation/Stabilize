@@ -1,0 +1,12 @@
+test-id: tests/test_highway_task_runs.py::test_a_run_named_by_the_stage_is_polled_without_a_submission
+--- a/src/stabilize/tasks/highway/task.py
++++ b/src/stabilize/tasks/highway/task.py
+@@ -46,7 +46,7 @@
+     """The run this stage submitted, or one its own context names; a run id an ancestor output is neither."""
+     context = stage.context
+     own = stage.id in str(context.get("highway_idempotency_key"))
+-    run_id: str | None = context.get("highway_run_id") if own else own_value(context, "highway_run_id")
++    run_id: str | None = context.get("highway_run_id") if own else None
+     return run_id
+ 
+ 

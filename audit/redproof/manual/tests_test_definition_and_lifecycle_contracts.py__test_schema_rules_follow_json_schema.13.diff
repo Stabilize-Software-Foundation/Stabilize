@@ -1,0 +1,12 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_schema_rules_follow_json_schema[schema6-abbc-False]
+--- a/src/stabilize/validation/validator.py
++++ b/src/stabilize/validation/validator.py
+@@ -250,7 +250,7 @@
+                 )
+             )
+ 
+-        if "pattern" in schema and not re.search(schema["pattern"], value):
++        if "pattern" in schema and not re.search(schema["pattern"].strip("^$"), value):
+             errors.append(
+                 ValidationError(
+                     path,

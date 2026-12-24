@@ -1,0 +1,13 @@
+test-id: tests/test_event_delivery_and_replay.py::test_a_backlog_drains_faster_than_one_batch_per_poll
+--- a/src/stabilize/events/subscriptions.py
++++ b/src/stabilize/events/subscriptions.py
+@@ -281,8 +281,7 @@
+             except Exception:
+                 logger.exception("Error in subscription poll loop")
+ 
+-            if not more:
+-                self._stopping.wait(self._poll_interval)
++            self._stopping.wait(self._poll_interval)
+ 
+     def _process_pending_events(self) -> bool:
+         """Read one batch for each subscription that is due; True when one of them may have more waiting."""

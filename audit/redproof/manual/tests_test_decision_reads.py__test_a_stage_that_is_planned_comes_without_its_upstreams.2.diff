@@ -1,0 +1,14 @@
+test-id: tests/test_decision_reads.py::test_a_stage_that_is_planned_comes_without_its_upstreams[sqlite-NOT_STARTED-names0-context0-refs0]
+test-id: tests/test_decision_reads.py::test_a_stage_that_is_planned_comes_without_its_upstreams[sqlite-RUNNING-names4-context4-refs4]
+test-id: tests/test_decision_reads.py::test_a_stage_that_is_planned_comes_without_its_upstreams[sqlite-RUNNING-names5-context5-refs5]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -88,7 +88,7 @@
+         read = self._get_connection().execute(_START_READ, key).fetchone()
+         if read is not None and read["waits"]:
+             return None
+-        return self._load_stage(stage_id, with_upstreams=read is None or bool(read["may_plan"]))
++        return self._load_stage(stage_id, with_upstreams=False)
+ 
+     def retrieve_sharing(
+         self, execution_id: str, key: SharedKey, value: str, statuses: Iterable[WorkflowStatus]

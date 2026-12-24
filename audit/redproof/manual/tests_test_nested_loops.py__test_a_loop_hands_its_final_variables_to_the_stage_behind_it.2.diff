@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_a_loop_hands_its_final_variables_to_the_stage_behind_it[sqlite-repeat_until]
+test-id: tests/test_nested_loops.py::test_a_loop_hands_its_final_variables_to_the_stage_behind_it[postgres-repeat_until]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -90,7 +90,7 @@
+ def _at_pass_start(stage: StageExecution) -> dict[str, Any]:
+     """The context of a loop's first stage; an entry from outside the loop restores its declared variables."""
+     initial = stage.context.get(LOOP_INITIAL)
+-    if stage.context.get(LOOP_NONCE) or not isinstance(initial, dict):
++    if not isinstance(initial, dict):
+         return stage.context
+     return {**stage.context, **initial}
+ 

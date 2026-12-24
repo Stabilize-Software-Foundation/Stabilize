@@ -1,0 +1,13 @@
+test-id: tests/test_composite_stage_ends.py::test_recovery_leaves_an_after_stage_to_its_parent[sqlite-RUNNING]
+test-id: tests/test_composite_stage_ends.py::test_recovery_leaves_an_after_stage_to_its_parent[postgres-RUNNING]
+--- a/src/stabilize/recovery_rules.py
++++ b/src/stabilize/recovery_rules.py
+@@ -72,7 +72,7 @@
+         return False
+     if stage.synthetic_stage_owner != SyntheticStageOwner.STAGE_AFTER:
+         return True
+-    return core_ended_in_failure(parent) or all(status.is_complete for status in _core_statuses(parent))
++    return True
+ 
+ 
+ def _core_statuses(stage: StageExecution) -> list[WorkflowStatus]:

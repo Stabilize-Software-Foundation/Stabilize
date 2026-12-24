@@ -1,0 +1,17 @@
+test-id: tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[sqlite-RUNNING]
+test-id: tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[sqlite-SUSPENDED]
+test-id: tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[sqlite-PAUSED]
+test-id: tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[postgres-RUNNING]
+test-id: tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[postgres-SUSPENDED]
+test-id: tests/test_instances_of_waiting_parents.py::test_an_added_instance_runs_while_its_parent_waits_for_it[postgres-PAUSED]
+--- a/src/stabilize/dag/dynamic_parent.py
++++ b/src/stabilize/dag/dynamic_parent.py
+@@ -17,7 +17,7 @@
+     """Whether `upstream` is the dynamic multi-instance parent `stage` was added to, started and not complete."""
+     if stage.context.get(MI_DYNAMIC) is not True or stage.context.get(MI_PARENT_REF) != upstream.ref_id:
+         return False
+-    return can_add_upstreams(upstream) and upstream.status != WorkflowStatus.NOT_STARTED
++    return can_add_upstreams(upstream) and upstream.status.name == "NONE"
+ 
+ 
+ def can_add_upstreams(upstream: StageExecution) -> bool:

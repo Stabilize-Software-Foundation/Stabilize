@@ -1,0 +1,14 @@
+test-id: tests/test_slot_and_mutex_release.py::test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once[sqlite]
+test-id: tests/test_slot_and_mutex_release.py::test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once[postgres]
+--- a/src/stabilize/handlers/start_stage/slots.py
++++ b/src/stabilize/handlers/start_stage/slots.py
+@@ -42,6 +42,9 @@
+     handler: Any, txn: StoreTransaction, stage: StageExecution, message: StartStage, key: str, limit: int
+ ) -> None:
+     now = handler.current_time_millis()
++    handler.record_status_transition(
++        "stage", stage.id, message.execution_id, stage.status, WorkflowStatus.RUNNING, stage.version
++    )
+     since = stage.context.get(WAITING)
+     if not isinstance(since, int) or isinstance(since, bool):
+         since = now

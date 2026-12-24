@@ -1,0 +1,13 @@
+test-id: tests/test_jumps_through_joins.py::test_a_merge_runs_in_each_pass_of_a_loop[sqlite-left_out]
+test-id: tests/test_jumps_through_joins.py::test_a_merge_runs_in_each_pass_of_a_loop[postgres-left_out]
+--- a/src/stabilize/dag/readiness.py
++++ b/src/stabilize/dag/readiness.py
+@@ -323,7 +323,7 @@
+         )
+ 
+     fired = stage.context.get(MM_TRIGGER) or stage.context.get(MM_FIRINGS)
+-    if not fired and all(u.status.is_complete for u in upstream_stages):
++    if False:
+         return ReadinessResult(
+             phase=PredicatePhase.READY,
+             reason="Multi-merge: reset by a jump, and no upstream completes again",

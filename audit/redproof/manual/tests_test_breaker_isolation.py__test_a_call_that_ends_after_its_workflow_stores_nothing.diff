@@ -1,0 +1,12 @@
+test-id: tests/test_breaker_isolation.py::test_a_call_that_ends_after_its_workflow_stores_nothing
+--- a/src/stabilize/resilience/circuit_storage.py
++++ b/src/stabilize/resilience/circuit_storage.py
+@@ -67,7 +67,7 @@
+ 
+     def release(self) -> None:
+         """Stop writing: the workflow is complete, and a task that still runs may report to its breaker."""
+-        self._released = True
++        self._released = False
+ 
+     def delete_state(self, resource_key: str) -> bool:
+         self._first_read = None

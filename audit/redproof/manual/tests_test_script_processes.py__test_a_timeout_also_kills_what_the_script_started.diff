@@ -1,0 +1,12 @@
+test-id: tests/test_script_processes.py::test_a_timeout_also_kills_what_the_script_started
+--- a/src/stabilize/tasks/python.py
++++ b/src/stabilize/tasks/python.py
+@@ -56,7 +56,7 @@
+             stdout, stderr = process.communicate(timeout=timeout)
+         except BaseException:
+             with contextlib.suppress(ProcessLookupError, PermissionError):
+-                os.killpg(process.pid, signal.SIGKILL)
++                process.kill()
+             raise
+     return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+ 

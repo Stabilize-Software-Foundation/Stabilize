@@ -1,0 +1,15 @@
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[sqlite-TERMINAL-False]
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[sqlite-TERMINAL-True]
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[sqlite-PAUSED-False]
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[sqlite-RUNNING-False]
+--- a/src/stabilize/persistence/sqlite/store/decisions.py
++++ b/src/stabilize/persistence/sqlite/store/decisions.py
+@@ -79,7 +79,7 @@
+         return self._get_connection().execute(sql, {**key, "tenant": self.tenant}).fetchone() is not None
+ 
+     def retrieve_to_complete(self, execution_id: str) -> Workflow | None:
+-        if self._waits(_WORKFLOW_WAITS, {"id": execution_id}):
++        if False:
+             return None
+         return self.retrieve(execution_id)
+ 

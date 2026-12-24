@@ -1,0 +1,13 @@
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[sqlite-RUNNING-readers2-expected2]
+test-id: tests/test_decision_reads.py::test_the_last_complete_run_is_read_while_a_stage_runs_again[postgres-RUNNING-readers2-expected2]
+--- a/src/stabilize/dag/merge.py
++++ b/src/stabilize/dag/merge.py
+@@ -208,7 +208,7 @@
+     if not last:
+         return outputs
+     readers = last["readers"]
+-    return dict(last["outputs"]) if readers is None or not lineage.isdisjoint(readers) else outputs
++    return dict(last["outputs"])
+ 
+ 
+ def merged_ancestors(

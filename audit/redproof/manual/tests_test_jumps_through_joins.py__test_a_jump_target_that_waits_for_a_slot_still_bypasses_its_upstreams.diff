@@ -1,0 +1,12 @@
+test-id: tests/test_jumps_through_joins.py::test_a_jump_target_that_waits_for_a_slot_still_bypasses_its_upstreams[sqlite]
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -88,7 +88,7 @@
+                     return
+ 
+                 upstream_stages = self._upstreams_of(stage)
+-                jump_bypass = bool(stage.context.get(JUMP_BYPASS))
++                jump_bypass = False
+ 
+                 # Evaluate readiness using pure function
+                 readiness = evaluate_readiness(stage, upstream_stages, jump_bypass=jump_bypass)

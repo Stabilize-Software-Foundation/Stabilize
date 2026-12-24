@@ -1,0 +1,13 @@
+test-id: tests/test_lost_choices.py::test_a_skipped_member_leaves_the_choice_to_a_member_that_can_still_win[sqlite]
+test-id: tests/test_lost_choices.py::test_a_skipped_member_leaves_the_choice_to_a_member_that_can_still_win[postgres]
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -21,7 +21,7 @@
+ 
+ DEFERRED_CHOICE_FAILED = "_deferred_choice_failed"
+ FAILED_OWNER = "<failed>"
+-_CANNOT_WIN = frozenset({WorkflowStatus.SKIPPED, WorkflowStatus.CANCELED})
++_CANNOT_WIN = frozenset({WorkflowStatus.RUNNING, WorkflowStatus.SKIPPED, WorkflowStatus.CANCELED})
+ Outcome = Literal["winner", "loser", "failed_loser", "last_failed", "canceled"]
+ 
+ 
