@@ -1,7 +1,7 @@
 # #159: The CI gate runs the PostgreSQL audit probes
 
 - Ticket: issuedb #159
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -18,6 +18,6 @@ Solution domain: test selection by exclusion; concept: `run_all.sh` with `PROBE_
 
 ## VERIFICATION
 
-- [ ] REQ-01: not verified yet
+- [x] REQ-01: pipeline 10718 (pull request 24), job 52761: 39 PostgreSQL probes ran and passed in 11 minutes with 1 CPU and 2048 MB. The other 16 are named by the upgrade and fleet jobs. The names that ran in job 52761 and the names in `.rodmena/ci.yml` together cover all 55 that the job "Audit probes" lists as skipped
 - [x] REQ-02: control in pipeline 10716, job 52737: the harness of the job ran `probe_pool_options.py` without `STABILIZE_PROBE_DSN`, printed "SKIP counted as FAIL (PROBE_REQUIRE_PG=1)" and the job failed
 - [x] REQ-03: control in pipeline 10716, job 52736: a new file `probe_zz_new_fault.py` that reads `STABILIZE_PROBE_DSN` and exits 1 was picked up without a change to the job, ran, and the job failed; `probe_pool_options.py` passed beside it
