@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.41.0] - 2026-12-24
 
 An audit of the flow control, jump, loop, task, event and command line code found faults that the test
 suite did not cover. They were reproduced on the published 0.40.0 unless the entry says otherwise, and

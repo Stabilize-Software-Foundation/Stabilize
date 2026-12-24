@@ -1,7 +1,7 @@
 # #150: Jumps through joins, nested loops and loop bodies
 
 - Ticket: issuedb #150
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -122,6 +122,8 @@
 ## VERIFICATION
 
 CI pipeline 10589 at commit `fa78009`, tests on the fixes and on `stabilize==0.40.0` from PyPI.
+
+The gate of pull request 20 at fc9f7bc, pipeline 10603, ran the same tests again: 4,645 passed on Python 3.14 (job 51977) and 4,634 on 3.11 (51979), 201 of 201 red on 0.40.0 (51981), 729 of 729 manual proofs (51992 to 51999).
 
 - [x] REQ-01: `tests/test_jumps_through_joins.py::test_a_forward_jump_does_not_strand_a_join` 4 passed (2 of 4 failed on 0.40.0)
 - [x] REQ-02: `tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes` 8 passed (4 of 8 failed on 0.40.0)

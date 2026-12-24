@@ -1,7 +1,7 @@
 # #149: Stage start, joins, choices, milestones, composite stages and recovery
 
 - Ticket: issuedb #149
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -156,6 +156,8 @@
 ## VERIFICATION
 
 CI pipeline 10589 at commit `fa78009`, tests on the fixes and on `stabilize==0.40.0` from PyPI.
+
+The gate of pull request 20 at fc9f7bc, pipeline 10603, ran the same tests again: 4,645 passed on Python 3.14 (job 51977) and 4,634 on 3.11 (51979), 201 of 201 red on 0.40.0 (51981), 729 of 729 manual proofs (51992 to 51999).
 
 - [x] REQ-01: `tests/test_stage_start_conflicts.py::test_a_start_stage_survives_a_concurrent_write` 6 passed (4 of 6 failed on 0.40.0); `tests/test_stage_start_conflicts.py::test_a_join_survives_two_upstreams_finishing_together` 12 passed (4 of 12 failed on 0.40.0)
 - [x] REQ-02: `tests/test_stage_start_conflicts.py::test_a_second_start_message_leaves_a_live_claim_to_its_owner` 2 passed (2 of 2 failed on 0.40.0)

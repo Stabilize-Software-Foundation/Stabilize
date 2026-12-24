@@ -1,7 +1,7 @@
 # #152: Event subscriptions, replay, monitor, shutdown, launcher, validation and CLI
 
 - Ticket: issuedb #152
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -128,6 +128,8 @@
 ## VERIFICATION
 
 CI pipeline 10589 at commit `fa78009`, tests on the fixes and on `stabilize==0.40.0` from PyPI.
+
+The gate of pull request 20 at fc9f7bc, pipeline 10603, ran the same tests again: 4,645 passed on Python 3.14 (job 51977) and 4,634 on 3.11 (51979), 201 of 201 red on 0.40.0 (51981), 729 of 729 manual proofs (51992 to 51999).
 
 - [x] REQ-01: `tests/test_event_delivery_and_replay.py::test_a_failing_event_does_not_redeliver_the_events_before_it` 1 passed (1 of 1 failed on 0.40.0)
 - [x] REQ-02: `tests/test_event_delivery_and_replay.py::test_a_failing_subscription_is_not_called_at_the_poll_rate` 1 passed (1 of 1 failed on 0.40.0)

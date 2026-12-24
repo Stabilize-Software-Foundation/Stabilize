@@ -1,7 +1,7 @@
 # #151: Built-in tasks, task errors and transaction retries
 
 - Ticket: issuedb #151
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -100,6 +100,8 @@
 ## VERIFICATION
 
 CI pipeline 10589 at commit `fa78009`, tests on the fixes and on `stabilize==0.40.0` from PyPI.
+
+The gate of pull request 20 at fc9f7bc, pipeline 10603, ran the same tests again: 4,645 passed on Python 3.14 (job 51977) and 4,634 on 3.11 (51979), 201 of 201 red on 0.40.0 (51981), 729 of 729 manual proofs (51992 to 51999).
 
 - [x] REQ-01: `tests/test_builtin_task_contracts.py::test_one_approval_does_not_pass_two_gates` 2 passed (2 of 2 failed on 0.40.0); `tests/test_builtin_task_contracts.py::test_a_task_behind_a_gate_still_reads_the_approval` 2 passed (also passes on 0.40.0)
 - [x] REQ-02: `tests/test_builtin_task_contracts.py::test_the_child_outputs_reach_the_parent` 2 passed (2 of 2 failed on 0.40.0)
