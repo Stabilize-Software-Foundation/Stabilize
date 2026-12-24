@@ -38,6 +38,46 @@ Executes shell commands. Safely handles stdout/stderr capturing and timeouts.
     TaskExecution.create("shell", "shell")
     # Context: {"command": "ls -la", "cwd": "/tmp"}
 
+``{key}`` in the command is replaced by the value of ``key`` in the stage context. The value reaches
+the program as literal text, and it is quoted for the place where the placeholder stands. A
+placeholder may be unquoted, inside single or double quotes, in ``$(...)``, in backquotes or in a
+here-document:
+
+.. code-block:: python
+
+    # name = "O'Brien; rm -rf ~" is printed as it is by each of these
+    {"command": "echo {name}"}
+    {"command": "echo '{name}'"}
+    {"command": "echo \"hello {name}\""}
+
+Text that came from a value is not searched for placeholders again. ``${key}`` belongs to the shell
+and is left alone. Write ``\{key}`` to pass the text ``{key}`` to the program.
+
+The task fails with an error that names the key when a value holds shell syntax and stands where no
+quoting can protect it, for example in a ``case`` pattern inside ``$(...)`` or in the default of
+``"${VAR:-{key}}"``. It also fails for a value with a line that would end the here-document around it.
+
+Bash evaluates some words as arithmetic after it has removed the quotes, and it runs a command that
+stands in the subscript of a value such as ``a[$(cmd)]``. In these places the value has to be a number,
+otherwise the task fails before the command runs:
+
+* ``$((...))``, ``((...))`` and ``$[...]``
+* an operand of ``-eq``, ``-ne``, ``-lt``, ``-le``, ``-gt`` or ``-ge`` in ``[[ ]]``, which may also be empty
+* an argument of ``let`` or ``declare -i``
+* the offset and the length in ``${name:offset:length}``, and the subscript of an array
+
+The key of an associative array and the name in ``[[ -v name ]]`` may be any text without ``$`` and
+backquotes.
+
+.. warning::
+
+   Quoting does not protect a value from a command that evaluates its own arguments. Examples are
+   ``eval``, ``sh -c``, ``ssh``, ``read``, ``printf -v``, ``${!name}``, and an assignment to a variable
+   that was declared an integer earlier. Pass such a value through ``env`` and check it in the script.
+
+Up to 0.40.0 a placeholder inside single quotes left its value unquoted, and a value with shell syntax
+in it ran as a command.
+
 PythonTask
 ~~~~~~~~~~
 
@@ -47,6 +87,14 @@ Executes Python code. Can run inline scripts or module functions.
 
     TaskExecution.create("python", "python")
     # Context: {"script": "RESULT = {'value': 42}"}
+
+The script runs in a process group of its own. When ``timeout`` passes, the engine kills the group, which
+includes the processes the script has started. The script may begin with ``from __future__`` imports.
+
+``max_output_size`` (10 MB by default) limits how much of the output ``ShellTask``, ``PythonTask`` and
+``DockerTask`` store. The worker reads the whole output into memory first. For a program that prints
+more than the worker can hold, redirect its output to a file. ``RESULT`` is read before the output is
+cut. Bytes that are not UTF-8 and NUL characters are replaced by U+FFFD in what is stored.
 
 HTTPTask
 ~~~~~~~~

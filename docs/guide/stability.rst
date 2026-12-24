@@ -42,6 +42,11 @@ The public API of stabilize, as of 0.34.0, is:
   ``STABILIZE_CIRCUIT_WINDOW``, ``STABILIZE_PROCESSOR_BULKHEAD_AWARE_CLAIM`` and
   ``STABILIZE_STAGE_SLOT_RECHECK_MAX_S``;
 * from 0.40.0, the environment variable ``STABILIZE_PG_PIPELINE``;
+* from 0.41.0, the ``max_errors`` argument of ``SubscriptionManager.create_subscription`` and the
+  environment variables ``STABILIZE_ERROR_MAX_RETRIES``, ``STABILIZE_ERROR_MIN_DELAY_MS``,
+  ``STABILIZE_ERROR_MAX_DELAY_MS``, ``STABILIZE_ERROR_BACKOFF_FACTOR`` and ``STABILIZE_ERROR_JITTER``,
+  which were documented before and had no effect, and ``stabilize.llm.LLMUnavailableError`` and
+  ``LLMRequestError``, two kinds of ``LLMError``;
 * tenancy mode, the ``stabilize_tenant`` column, ``Workflow.tenant``,
   ``stabilize.current_tenant()`` and the ``tenant`` argument of every store,
   queue and event store;
@@ -189,7 +194,9 @@ they are stated as measured, not as aspirations.
   lock, so two members finishing at once produce one outcome.
 * **Resets are complete.** A jump, restart or multi-merge re-arm clears the
   stage's claims, engine keys, signals and queued messages and raises the
-  task generation; a result from an earlier generation is dropped.
+  task generation; a task start or a result from an earlier generation is
+  dropped. A jump or a restart also records the deleted messages that a
+  worker holds as processed, and that worker drops them.
 * **Timers are durable.** ``TimerTask`` and ``WaitTask`` record their due
   time in ``scheduled_time``, and a drain returns when nothing is due.
 * **Recovery** re-issues, for one lost message, exactly the message the normal

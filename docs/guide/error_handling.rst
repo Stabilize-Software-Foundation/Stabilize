@@ -344,7 +344,7 @@ Best Practices
 Key Files
 ---------
 
-*   ``src/stabilize/errors.py`` - Exception hierarchy and utilities
+*   ``src/stabilize/errors/`` - Exception hierarchy and utilities
 *   ``src/stabilize/error_codes.py`` - ErrorCode enum and classification
 *   ``src/stabilize/handlers/run_task/error.py`` - Error handling in task execution
 

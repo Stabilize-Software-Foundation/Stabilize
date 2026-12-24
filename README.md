@@ -521,7 +521,8 @@ configure_event_sourcing(SqliteEventStore("sqlite:///events.db", create_tables=T
 ```
 
 **Monitoring.** `stabilize monitor` opens a live terminal dashboard of running
-workflows and queue depth.
+workflows and queue depth. `p` pauses the selected workflow, `r` resumes it and `c`
+cancels it after asking for a reason. Enter shows its details.
 
 ## Documentation, examples, tests
 

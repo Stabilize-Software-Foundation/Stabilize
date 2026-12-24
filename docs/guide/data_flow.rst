@@ -219,15 +219,19 @@ How It Works Internally
 
 Key files:
 
-*   ``src/stabilize/handlers/start_stage.py`` - Output merging logic
-*   ``src/stabilize/handlers/run_task.py`` - Output capture
-*   ``src/stabilize/persistence/memory.py`` - ``get_merged_ancestor_outputs()``
+*   ``src/stabilize/handlers/start_stage/`` - Starts a stage with the merged outputs
+*   ``src/stabilize/handlers/run_task/`` - Output capture
+*   ``src/stabilize/dag/merge.py`` - Order and rules of the merge
 *   ``src/stabilize/context/stage_context.py`` - Dynamic ancestor lookup
 
 Key Collision Warning
 ---------------------
 
 When multiple stages output to the same top-level key, only the last one (in topological order) survives. This commonly occurs with PythonTask since all RESULT values go under the ``result`` key.
+
+Lists are the exception. When several ancestors output a list under the same key, the lists are joined
+and an item that is already in the list is not added again. A stage cannot shorten a list that an
+ancestor has put out.
 
 The order is stable: ties between siblings break on ``ref_id``, so the same
 stored state always merges the same way, on any process or host. Stability is
@@ -242,12 +246,19 @@ A stage that runs again — a loop body, a jump target, a restarted stage —
 re-reads its ancestors rather than keeping the value it saw the first time.
 A key the caller set directly on the stage takes precedence on the first plan.
 On a later plan an ancestor's output of the same key replaces it, which is how
-a loop variable declared with an initial value moves on. A key a jump sets in
+a loop variable declared with an initial value moves on. When no ancestor
+supplies such a key on a later plan, for example because the pass has left that
+branch out, the value the caller set applies again, and a key the caller did not
+set is absent. Up to 0.40.0 the value of the earlier pass stayed. A key a jump sets in
 ``jump_context`` is the stage's own for that plan. The built-in tasks read the
 request keys that their own outputs share (``url``, ``headers`` and ``body`` for
 ``HTTPTask``, ``host`` and ``user`` for ``SSHTask``) from the value the stage
 declared, on every plan. Give a key of your own a name that no ancestor outputs
 if it must keep its declared value across a restart.
+
+An ancestor can be running again at the moment a stage behind it starts. The stage then gets the
+outputs of the ancestor's last complete run, provided that a stage between the two has already used
+them or was about to start or to be skipped. Inside one pass of a loop, a branch that has not finished contributes nothing from the pass before.
 
 .. code-block:: python
 
