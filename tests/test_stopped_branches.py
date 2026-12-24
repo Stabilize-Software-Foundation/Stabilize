@@ -125,12 +125,13 @@ def test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_b
     restarted: list[str] = []
 
     def c_has_run_again(statuses: dict[str, S]) -> bool:
-        return not restarted or (engine.mark.ran.count("c") == 2 and statuses["c"] == S.SUCCEEDED)
+        return bool(restarted) and engine.mark.ran.count("c") == 2 and statuses["c"] == S.SUCCEEDED
 
     late = Until(file_repository, c_has_run_again, TaskResult.success())
-    engine = Engine(file_repository, file_queue, {"fails": Fails(), "late": late})
+    after_c = Until(file_repository, lambda statuses: statuses["c"].is_complete, TaskResult.terminal("meant to fail"))
+    engine = Engine(file_repository, file_queue, {"after-c": after_c, "late": late})
     stages = [
-        stage("a", "fails"),
+        stage("a", "after-c"),
         stage("b", "mark", {"a"}),
         stage("c", "mark"),
         stage("join", "mark", {"b", "c"}),
