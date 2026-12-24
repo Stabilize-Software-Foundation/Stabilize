@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from golden_standard_tests.parallel import settled
 from golden_standard_tests.workflows.disaster_recovery_workflow import (
     DREventEmitterTask,
     DRRetryTask,
@@ -71,7 +72,8 @@ class TestGoldenDisasterRecovery:
         expected = expected_path.read_text().strip()
 
         # Verify output matches expected
-        assert final_result == expected, f"[{backend}] Output mismatch!\nExpected:\n{expected}\nGot:\n{final_result}"
+        same = settled(final_result, "\n", 2) == settled(expected, "\n", 2)
+        assert same, f"[{backend}] Output mismatch!\nExpected:\n{expected}\nGot:\n{final_result}"
 
         # Cleanup
         repository.delete(workflow.id)
