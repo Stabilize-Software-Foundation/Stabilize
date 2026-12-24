@@ -23,6 +23,9 @@
 - [REQ-11] If a restarted winner fails, is skipped or is canceled, then the engine shall release its win.
   - Why: an operator changes to the other branch by restarting a loser. In 0.40.0 the loser was pruned again after the winner had failed in its second run, and nobody could win the choice any more.
 
+- [REQ-12] If a canceled workflow has a STOPPED stage with `completeOtherBranchesThenFail`, then the engine shall end the workflow as TERMINAL.
+  - Why: the full suite on Python 3.11 (CI job 52461). The workflow ended as CANCELED when the stage behind a running one was canceled first, and as TERMINAL in every other order.
+
 ## SYNTHESIS
 
 Solution domain: snapshot reads of a versioned value; state machine guards.
@@ -57,5 +60,6 @@ The model of the random workflows had a fault of its own: it evaluated the split
 - [x] REQ-09: the `two` case of the same test has another stage running when the gate is evaluated, and that stage ends before the workflow does
 - [x] REQ-10: `tests/test_restarted_winners.py::test_a_sibling_that_still_runs_does_not_take_the_win_of_a_restarted_member` passed on SQLite and PostgreSQL (CI job 52396, 744 tests passed) in both claim modes, fails on published 0.40.0 (job 52419) and on a stored fault (job 52398); random workflow 1501253 came out as expected 600 of 600 times (job 52330)
 - [x] REQ-11: `tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open` passed on SQLite and PostgreSQL (CI job 52396, 744 tests passed), and fails on two stored faults (job 52398)
+- [x] REQ-12: `tests/test_stopped_branches.py::test_the_order_of_the_cancellations_does_not_decide_how_a_workflow_ends` passed on SQLite and PostgreSQL (job 52487), fails on published 0.40.0 (job 52485) and on two stored faults (job 52486). `audit/evaluations/check_cancel_order.py` compared 937,114 canceled workflows in each order of their cancellations and none ended in two ways (job 52484); with the fault put back it found 25,945 (job 52497). The test that failed in job 52461 passed 100 of 100 times (job 52489)
 
 Random workflows on fresh seeds (pipeline 10671): 0 of 10,000 differ in restart, 0 of 4,000 in stop and grow, 0 of 6,000 in order, loop, pause and cancel, 0 of 3,000 in crash and stale.

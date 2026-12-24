@@ -62,6 +62,10 @@ notes below list the behaviours that change.
   or paused started only after the stage had completed. A stage that waited for the instance then waited
   for good. The instance now starts at once.
 
+- **A canceled workflow with a stopped branch.** A workflow with a stopped stage that has
+  `completeOtherBranchesThenFail` ends as TERMINAL, also when it is canceled. It ended as CANCELED when the
+  cancellation of a stage came before that of the running stage it waits for (#158).
+
 - **Stages that wait for a slot.** A stage in line for a `concurrency_key` slot, or for a slot of its
   `max_concurrency` group, may no longer be able to start because a stage it requires was canceled or was
   restarted. It kept its place, and each free slot was offered to it. The stages behind it then started only

@@ -243,7 +243,8 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
 
         sibling_can_run = not execution.is_canceled and goes_on
         if (WorkflowStatus.CANCELED in statuses and not sibling_can_run) or (waiting and not active):
-            return WorkflowStatus.CANCELED
+            fails = self._should_override_success(execution)
+            return WorkflowStatus.TERMINAL if fails else WorkflowStatus.CANCELED
 
         if active:
             logger.debug(
