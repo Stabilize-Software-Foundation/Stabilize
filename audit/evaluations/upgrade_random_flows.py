@@ -6,16 +6,20 @@ SQLite file of its own in UPGRADE_DIR. A phase runs under the interpreter that s
   --phase draw    (the older release) keep the workflows that this release alone ends as the model expects in
                   three delivery orders, start each again and handle a part of its messages
   --phase some    handle 1 to 6 more messages of each workflow
-  --phase finish  (this checkout) handle the rest, then compare statuses, runs per stage and inputs
+  --phase finish  (this checkout) handle the rest, then compare statuses, runs per stage and inputs. With
+                  --then-blame the differences are left to the next phase
+  --phase blame   (the older release) run each workflow that differs from its start in up to 1000 delivery orders.
+                  A difference that this release alone makes too is a fault of that release
 
   order  joins, splits, choices, slots, mutexes, children, retries, signals and failures
   loop   the same with a backward jump
   grow   the same with instances added by a running stage
   stop   the same with stages that stop their own branch
-  CONTROL  a model that expects one more run of the first stage is refuted
+  CONTROL  a model that expects one more run of the first stage is refuted, and an invented difference is one that
+           the older release does not make
 
-draw, finish              work in flight at an upgrade
-draw, some, ..., finish   both releases beside each other, when `some` runs under each of them in turn
+draw, finish                     work in flight at an upgrade
+draw, some, ..., finish, blame   both releases beside each other, when `some` runs under each of them in turn
 
 FLOWS is the number of seeds of each mode (default 150), FIRST the first one, JOBS the number of processes.
 """
@@ -49,6 +53,7 @@ from stabilize import SqliteWorkflowStore  # noqa: E402
 
 MODES = ("order", "loop", "grow", "stop")
 ORDERS = 3
+BLAME_ORDERS = 1000
 LIMIT_S = float(os.environ.get("LIMIT_S", "8"))
 FOLDER = Path(os.environ.get("UPGRADE_DIR", "/tmp/stabilize-upgrade-flows"))
 RELEASE = f"{stabilize.__version__} ({'published' if 'site-packages' in stabilize.__file__ else 'checkout'})"
@@ -94,6 +99,9 @@ def handle(folder: Path, name: str, state: State, rng: random.Random, at_most: i
             continue
         if queue.width == 0 or queue.size() == 0:
             break
+        later = (queue.next_ready_in() or 0.0) > 1.0
+        if later and (at_most is not None or store.retrieve(flow).status.is_complete):
+            break
         time.sleep(0.004)
     state["handled"][RELEASE] = state["handled"].get(RELEASE, 0) + handled
     state["runs"] = [(ref, sorted(keys)) for ref, keys in RUNS[flow]]
@@ -103,16 +111,23 @@ def handle(folder: Path, name: str, state: State, rng: random.Random, at_most: i
         ended = store.retrieve(flow)
         wrong = judge(ended, nodes, exact=True)
         state["refuted"] = bool(judge(ended, nodes, exact=True, extra=1))
-        wrong += [f"left in the queue: {message}" for message in queued(folder)]
+        wrong += [f"left in the queue: {message}" for message in queued(folder, ended.status.is_complete)]
         if wrong:
             failed = [s for s in ended.stages if "exception" in s.context]
             state["trace"] += [f"{s.ref_id} failed: {s.context['exception']}" for s in failed]
     put_away(engine, queue, store)
+    del FLOWS[flow], RUNS[flow]
+    for call in [call for call in CALLS if call[0] == flow]:
+        del CALLS[call]
     return wrong
 
 
-def queued(folder: Path) -> list[str]:
-    """The messages in the queue of a workflow, each with the seconds until it is due and until its lock ends."""
+def queued(folder: Path, ended: bool) -> list[str]:
+    """The messages in the queue of a workflow, each with the seconds until it is due and until its lock ends.
+
+    A stage that waits for a slot looks again after the time it has waited so far. When the workflow has *ended*
+    such a message has no effect, and it is left out until it is due.
+    """
     with contextlib.closing(sqlite3.connect(f"file:{folder}/flow.db?mode=ro", uri=True)) as database:
         rows = database.execute(
             "SELECT message_type, attempts, ROUND((julianday(deliver_at) - julianday('now')) * 86400),"
@@ -121,6 +136,7 @@ def queued(folder: Path) -> list[str]:
     return [
         f"{kind} attempts={attempts} due={due} locked={lock} {payload[:300]}"
         for kind, attempts, due, lock, payload in rows
+        if not (ended and kind == "StartStage" and due > 0)
     ]
 
 
@@ -146,9 +162,37 @@ def go_on(job: tuple[str, int | None]) -> tuple[str, list[str], State]:
     file = FOLDER / name / "state.json"
     state = json.loads(file.read_text())
     rng = random.Random(f"{name} {turn} {len(state['trace'])}")
-    wrong = handle(FOLDER / name, name, state, rng, None if turn is None else rng.randint(1, 6))
+    wrong = state["wrong"] = handle(FOLDER / name, name, state, rng, None if turn is None else rng.randint(1, 6))
     file.write_text(json.dumps(state))
     return name, wrong, state
+
+
+def blame(name: str) -> tuple[str, list[str], int | None, bool]:
+    """The order in which the release at work makes the same differences alone, and whether it made an invented one."""
+    differences = json.loads((FOLDER / name / "state.json").read_text())["wrong"]
+    invented = [*differences, "s0 ran 99 times"]
+    refuted = True
+    for order in range(BLAME_ORDERS):
+        with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as folder:
+            wrong = handle(Path(folder), name, {}, random.Random(f"{name} blame {order}"), None)
+        refuted = refuted and wrong != invented
+        if wrong == differences:
+            return name, differences, order, refuted
+    return name, differences, None, refuted
+
+
+def blamed(pool: Any, names: list[str]) -> int:
+    differing = [name for name in names if json.loads((FOLDER / name / "state.json").read_text())["wrong"]]
+    bad = 0
+    for name, differences, order, refuted in pool.imap_unordered(blame, differing):
+        alone = f"makes the same in order {order}" if order is not None else f"does not in {BLAME_ORDERS} orders"
+        bad += order is None or not refuted
+        print(f"[{'FAIL' if order is None else 'PASS'}] {name}: {'; '.join(differences[:4])}: {RELEASE} alone {alone}")
+        if not refuted:
+            print(f"[FAIL] CONTROL {name}: an invented difference was found")
+    verdict = "FAIL" if bad or not names else "PASS"
+    print(f"[{verdict}] {len(differing)} of {len(names)} workflows differ, {bad} of them not by the older release")
+    return 1 if bad or not names else 0
 
 
 def main() -> int:
@@ -163,6 +207,8 @@ def main() -> int:
             print(f"[INFO] of {amount} workflows of each mode, this release alone ends as expected: {dict(kept)}")
             return 0 if all(kept[mode] for mode in MODES) else 1
         names = sorted(file.parent.name for file in FOLDER.glob("*/state.json"))
+        if phase == "blame":
+            return blamed(pool, names)
         turn = None if phase == "finish" else 1
         results = list(pool.imap_unordered(go_on, [(name, turn) for name in names]))
     total: collections.Counter[str] = collections.Counter()
@@ -177,8 +223,9 @@ def main() -> int:
     for mode in MODES:
         ran = [r for r in results if r[0].startswith(f"{mode}-")]
         wrong = sorted(r for r in ran if r[1])
-        bad += len(wrong) + (not ran)
-        verdict = "PASS" if ran and not wrong else "FAIL"
+        later = "--then-blame" in sys.argv
+        bad += (0 if later else len(wrong)) + (not ran)
+        verdict = "FAIL" if not ran or (wrong and not later) else "INFO" if wrong else "PASS"
         print(f"[{verdict}] {mode} {len(wrong)} of {len(ran)} workflows differ")
         for name, differences, _state in wrong[:25]:
             print(f"    {name}: {'; '.join(differences[:4])}")

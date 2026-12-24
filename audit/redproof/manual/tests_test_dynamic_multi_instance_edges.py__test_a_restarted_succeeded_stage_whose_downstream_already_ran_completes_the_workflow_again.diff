@@ -1,7 +1,7 @@
 test-id: tests/test_dynamic_multi_instance_edges.py::test_a_restarted_succeeded_stage_whose_downstream_already_ran_completes_the_workflow_again
 --- a/src/stabilize/handlers/start_stage/starting.py
 +++ b/src/stabilize/handlers/start_stage/starting.py
-@@ -253,7 +253,7 @@
+@@ -261,7 +261,7 @@
                      stage.name,
                      stage.status,
                  )

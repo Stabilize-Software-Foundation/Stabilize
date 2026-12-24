@@ -80,6 +80,7 @@ tests/test_held_deliveries.py::test_a_message_whose_stage_is_reset_while_it_is_h
 tests/test_held_deliveries.py::test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not_finished[sqlite]|'from_slow': 1
 tests/test_held_deliveries.py::test_a_stage_behind_one_that_is_being_skipped_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-restart]|'from_x': 2
 tests/test_held_deliveries.py::test_a_stage_reads_the_last_outputs_of_an_ancestor_that_runs_again[sqlite-jump]|AssertionError: {'from_outside': 1, 'from_x': 2, 'from_kept': 3}
+tests/test_held_deliveries.py::test_a_stage_whose_task_ran_before_the_stage_started_runs_all_its_tasks[sqlite-SUCCEEDED]|RUNNING s=RUNNING x=SUCCEEDED ran=[]
 tests/test_held_deliveries.py::test_a_task_start_counts_for_its_own_run[sqlite-0-0]|AssertionError: SUCCEEDED p=SUCCEEDED ran=['p']
 tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[GET-408]|Highway poll error 408
 tests/test_highway_task_runs.py::test_a_second_pass_submits_a_second_highway_run[sqlite]|['run-1', 'run-1']

@@ -12,6 +12,7 @@ from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, multi_merge_candida
 from stabilize.dag.startable import JUMP_BYPASS, by_ref_id, fires_again
 from stabilize.errors import ConcurrencyError
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.jump_to_stage.reset import reset_tasks
 from stabilize.handlers.multi_merge import rearm
 from stabilize.handlers.start_stage.conditions import StartStageConditionsMixin
 from stabilize.handlers.start_stage.orchestration import StartStageOrchestrationMixin
@@ -50,6 +51,13 @@ class StartStageStarting(
     if TYPE_CHECKING:
 
         def _upstreams_of(self, stage: StageExecution) -> list[StageExecution]: ...
+
+    def _clear_early_tasks(self, stage: StageExecution) -> None:
+        """Reset the tasks of a stage that starts now if 0.40.0 ran one of them while the stage was NOT_STARTED."""
+        if any(task.status != WorkflowStatus.NOT_STARTED for task in stage.tasks):
+            logger.warning("A task of stage %s (%s) ran before the stage started. Resetting it.", stage.name, stage.id)
+            stage.outputs = {}
+            reset_tasks(stage, self.task_registry)
 
     def _claimed_and_never_planned(self, stage: StageExecution, message: StartStage) -> bool:
         """Whether this delivery may plan a RUNNING stage: it is the claiming message, or that message is gone.
@@ -321,6 +329,7 @@ class StartStageStarting(
                     if claim_expected_phase == "NOT_STARTED":
                         stage.start_time = self.current_time_millis()
                         self.set_stage_status(stage, WorkflowStatus.RUNNING)
+                        self._clear_early_tasks(stage)
                         if message.message_id is not None:
                             stage.context[CLAIM_MESSAGE] = message.message_id
                     stage.context.pop(WAITING, None)

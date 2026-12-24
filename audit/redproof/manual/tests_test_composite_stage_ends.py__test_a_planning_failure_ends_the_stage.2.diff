@@ -4,7 +4,7 @@ test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_st
 test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[postgres-True-none]
 --- a/src/stabilize/handlers/start_stage/starting.py
 +++ b/src/stabilize/handlers/start_stage/starting.py
-@@ -390,7 +390,7 @@
+@@ -399,7 +399,7 @@
  
          # Atomic: store planned stage + push all start messages together
          stage.context.pop(CLAIM_MESSAGE, None)

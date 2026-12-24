@@ -4,7 +4,7 @@ test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_runs_only_wh
 test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_runs_only_while_the_milestone_is_in_its_status[postgres-False]
 --- a/src/stabilize/handlers/start_stage/starting.py
 +++ b/src/stabilize/handlers/start_stage/starting.py
-@@ -121,7 +121,7 @@
+@@ -129,7 +129,7 @@
  
      def _held_at_milestone(self, stage: StageExecution, message: StartStage) -> bool:
          """WCP-18: skip a stage whose milestone has passed, and keep one whose milestone is still to come waiting."""

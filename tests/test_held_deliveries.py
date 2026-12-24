@@ -366,3 +366,23 @@ def test_a_pass_of_a_loop_does_not_read_a_branch_of_the_pass_before_that_has_not
     assert wf.status == S.SUCCEEDED, show(wf, engine)
     assert len(passes) == 2, show(wf, engine)
     assert "from_fast" in passes[1] and "from_slow" not in passes[1], passes[1]
+
+
+@pytest.mark.parametrize("early", [S.SUCCEEDED, S.RUNNING], ids=lambda status: status.name)
+def test_a_stage_whose_task_ran_before_the_stage_started_runs_all_its_tasks(
+    repository: Any, queue: Any, early: S
+) -> None:
+    engine = Engine(repository, queue, {})
+    wf = Workflow.create(application="repro", name="repro", stages=[stage("x", "mark"), stage("s", "mark", {"x"})])
+    wf.status = S.RUNNING
+    x, s = by_ref(wf, "x"), by_ref(wf, "s")
+    x.status = x.tasks[0].status = S.SUCCEEDED
+    s.tasks[0].status = early
+    s.outputs = {"early": True}
+    repository.store(wf)
+    queue.push(StartStage(execution_type=wf.type.value, execution_id=wf.id, stage_id=s.id))
+    ended = engine.drive(wf.id, timeout=5)
+    assert (ended.status, engine.mark.ran) == (S.SUCCEEDED, ["s"]), show(ended, engine)
+    after = by_ref(ended, "s")
+    assert (after.status, after.tasks[0].generation) == (S.SUCCEEDED, 1), show(ended, engine)
+    assert after.outputs == {"from_s": 1}

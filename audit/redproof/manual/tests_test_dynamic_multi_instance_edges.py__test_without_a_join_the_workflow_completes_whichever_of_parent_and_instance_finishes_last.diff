@@ -1,7 +1,7 @@
 test-id: tests/test_dynamic_multi_instance_edges.py::test_without_a_join_the_workflow_completes_whichever_of_parent_and_instance_finishes_last
 --- a/src/stabilize/handlers/start_stage/starting.py
 +++ b/src/stabilize/handlers/start_stage/starting.py
-@@ -253,7 +253,7 @@
+@@ -261,7 +261,7 @@
                      stage.name,
                      stage.status,
                  )
