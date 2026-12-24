@@ -17,10 +17,14 @@ from __future__ import annotations
 import contextlib
 import logging
 import multiprocessing
+import os
 import pickle
+import struct
+import time
 import traceback
 from dataclasses import dataclass
 from multiprocessing.connection import Connection, wait
+from multiprocessing.reduction import ForkingPickler
 from typing import TYPE_CHECKING, Any
 
 from stabilize.errors import TransientError, error_text, is_transient
@@ -30,6 +34,8 @@ from stabilize.models.task import TaskExecution
 from stabilize.tasks.result import TaskResult
 
 if TYPE_CHECKING:
+    from multiprocessing.context import SpawnProcess
+
     from stabilize.tasks.interface import Task
 
 logger = logging.getLogger(__name__)
@@ -46,6 +52,12 @@ TASK_FIELDS = (
     "stage_end",
     "generation",
 )
+ANSWER_LENGTH = struct.Struct("!Q")
+READ_BYTES = 1 << 20
+
+
+class _AnswerTimeout(Exception):
+    pass
 
 
 @dataclass
@@ -77,6 +89,48 @@ def _failure(error: Exception) -> ProcessResult:
     )
 
 
+def _send(answer: Connection, outcome: ProcessResult) -> None:
+    """Write the outcome as its length and its pickled bytes."""
+    body = ForkingPickler.dumps(outcome)
+    unsent = memoryview(ANSWER_LENGTH.pack(len(body)) + bytes(body))
+    while unsent:
+        unsent = unsent[os.write(answer.fileno(), unsent) :]
+
+
+def _receive(reader: Connection, worker_ended: int, deadline: float) -> ProcessResult | None:
+    """The worker's whole answer, or None when the worker ended or closed the pipe before it had sent one.
+
+    Raises:
+        _AnswerTimeout: The deadline passed before the whole answer had arrived.
+    """
+    received = bytearray()
+    while True:
+        if len(received) >= ANSWER_LENGTH.size:
+            end = ANSWER_LENGTH.size + ANSWER_LENGTH.unpack_from(received)[0]
+            if len(received) >= end:
+                outcome: ProcessResult = pickle.loads(memoryview(received)[ANSWER_LENGTH.size : end])  # noqa: S301
+                return outcome
+        ready = wait([reader, worker_ended], timeout=max(0.0, deadline - time.monotonic()))
+        if reader in ready or reader.poll(0):
+            part = os.read(reader.fileno(), READ_BYTES)
+            if not part:
+                return None
+            received += part
+        elif ready:
+            return None
+        else:
+            raise _AnswerTimeout
+
+
+def _stop(process: SpawnProcess) -> None:
+    """End the worker: SIGTERM first, SIGKILL when it is still there 5 seconds later."""
+    process.terminate()
+    process.join(timeout=5)
+    if process.is_alive():
+        process.kill()
+        process.join(timeout=5)
+
+
 def _worker_wrapper(
     task: Task,
     stage_data: dict[str, Any],
@@ -105,10 +159,10 @@ def _worker_wrapper(
         # Execute task
         result = task.execute(stage)
 
-        answer.send(ProcessResult(success=True, result=result))
+        _send(answer, ProcessResult(success=True, result=result))
 
     except Exception as e:
-        answer.send(_failure(e))
+        _send(answer, _failure(e))
     finally:
         answer.close()
 
@@ -176,37 +230,20 @@ class ProcessIsolatedTaskExecutor:
         writer.close()
 
         try:
-            ended = wait([reader, process.sentinel], timeout=effective_timeout)
-            answer = self._answer(reader)
-            if ended or answer is not None:
-                process.join(timeout=10)
-                return self._outcome(answer) if answer else self._ended_without_an_answer(process.exitcode)
-
-            process.terminate()
-            process.join(timeout=5)
-            if process.is_alive():
-                process.kill()
+            answer = _receive(reader, process.sentinel, time.monotonic() + effective_timeout)
+            process.join(timeout=10)
+            return self._outcome(answer) if answer else self._ended_without_an_answer(process.exitcode)
+        except _AnswerTimeout:
+            _stop(process)
             hooked = self._on_timeout(task, stage, effective_timeout)
             if hooked is not None:
                 return hooked
             return TaskResult.terminal(error=f"Task timed out after {effective_timeout}s (Process enforced)")
-
         finally:
             if process.is_alive():
                 with contextlib.suppress(Exception):
-                    process.terminate()
+                    _stop(process)
             reader.close()
-
-    @staticmethod
-    def _answer(reader: Connection) -> ProcessResult | None:
-        """What the worker sent, or None when it ended before it had sent a whole answer."""
-        if not reader.poll(0):
-            return None
-        try:
-            received: ProcessResult = reader.recv()
-        except (EOFError, OSError):
-            return None
-        return received
 
     @staticmethod
     def _ended_without_an_answer(exitcode: int | None) -> TaskResult:

@@ -122,8 +122,6 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
 
             # Atomic: update execution status + cancel stages + start waiting workflows
             with self.repository.transaction(self.queue) as txn:
-                execution.end_time = end_time
-                self.claim_workflow_status(txn, execution, status)
                 for stage in never_started:
                     self.set_stage_status(stage, WorkflowStatus.CANCELED)
                     stage.end_time = end_time
@@ -133,14 +131,6 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                     logger.info("Deferred choice %s failed with its member %s", stage.deferred_choice_group, stage.name)
                     txn.store_stage(stage)
                     self.record_stage_change(stage, WorkflowStatus.SKIPPED)
-
-                # Message deduplication
-                if message.message_id:
-                    txn.mark_message_processed(
-                        message_id=message.message_id,
-                        handler_type="CompleteWorkflow",
-                        execution_id=message.execution_id,
-                    )
 
                 # Cancel any running stages if not successful
                 for stage in running_stages:
@@ -161,6 +151,14 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                         )
                     )
 
+                execution.end_time = end_time
+                self.claim_workflow_status(txn, execution, status)
+                if message.message_id:
+                    txn.mark_message_processed(
+                        message_id=message.message_id,
+                        handler_type="CompleteWorkflow",
+                        execution_id=message.execution_id,
+                    )
                 self.record_workflow_end(execution, status)
 
             if execution.start_time is not None:

@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_worker_that_freezes_while_it_sends_is_ended_at_the_timeout
+--- a/src/stabilize/resilience/process_executor.py
++++ b/src/stabilize/resilience/process_executor.py
+@@ -110,7 +110,7 @@
+             if len(received) >= end:
+                 outcome: ProcessResult = pickle.loads(memoryview(received)[ANSWER_LENGTH.size : end])  # noqa: S301
+                 return outcome
+-        ready = wait([reader, worker_ended], timeout=max(0.0, deadline - time.monotonic()))
++        ready = wait([reader, worker_ended], timeout=None if received else max(0.0, deadline - time.monotonic()))
+         if reader in ready or reader.poll(0):
+             part = os.read(reader.fileno(), READ_BYTES)
+             if not part:
