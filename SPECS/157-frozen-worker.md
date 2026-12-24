@@ -1,7 +1,7 @@
 # #157: A frozen worker process hangs its task
 
 - Ticket: issuedb #157
-- Status: in-progress
+- Status: closed 2026-12-24
 
 ## EARS SPEC
 
@@ -30,10 +30,12 @@ Same class elsewhere: the other waits in `src` were read. `subprocess` calls in 
 
 ## VERIFICATION
 
-- [ ] REQ-01: not verified yet
-- [ ] REQ-02: not verified yet
-- [ ] REQ-03: not verified yet
-- [ ] REQ-04: not verified yet
-- [ ] REQ-05: not verified yet
-- [ ] REQ-06: not verified yet
-- [ ] REQ-07: not verified yet
+The numbers are CI jobs. The tests ran in the gate of 0.41.0 on Python 3.14 (job 52663) and 3.11 (job 52665). The stored faults ran on the same tree in pipeline 10711.
+
+- [x] REQ-01: `test_a_worker_that_freezes_while_it_sends_is_ended_at_the_timeout` passed; on published 0.40.0 it ran into the 60 s limit of the test (job 52667), and it fails on its stored fault. The published 0.41.0 ended a frozen worker with a timeout of 6 s after 11.0 s as TERMINAL with "Task timed out after 6s" (`check_release.py` on the package from PyPI)
+- [x] REQ-02: the worker of the same test is stopped with SIGSTOP and does not act on SIGTERM; the test checks that no worker process is left. In the check of the published package the 5 s between SIGTERM and SIGKILL are the difference between 6 s and 11.0 s
+- [x] REQ-03: `test_a_worker_that_does_not_exit_after_its_answer_is_ended` passed; published 0.40.0 "left a worker process behind" (job 52667), and it fails on its stored fault
+- [x] REQ-04: `test_a_worker_that_dies_while_it_sends_is_reported_with_its_exit_code` and `test_an_isolated_task_that_exits_is_reported_with_its_exit_code` passed; the first ran into the 60 s limit on published 0.40.0 (job 52667), and both fail on their stored faults
+- [x] REQ-05: `.rodmena/ci.yml` at f1f6769 has no `redproof` job; pipelines 10709 and 10714 list 20 jobs, none of them named so
+- [x] REQ-06: pipeline 10717 on tag `rc-0.41.0-ci`, an empty commit on top of f1f6769: the eight `manualproofs` jobs (52750 to 52757) were queued, where pull request and `main` pipelines skip them. The pipeline was then to be cancelled by ci-conductor, so the eight jobs did not run there. The same proofs ran in pipeline 10711
+- [x] REQ-07: the eight jobs are `skipped` in pipeline 10709 (pull request 22) and in 10714 (push to `main`)

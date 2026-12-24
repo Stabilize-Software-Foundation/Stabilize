@@ -1,7 +1,7 @@
 # #158: Outputs lost behind an unfinished run, gates that close in a failing workflow, and a win lost to a restart
 
 - Ticket: issuedb #158
-- Status: in-progress
+- Status: closed
 
 ## EARS SPEC
 
@@ -67,3 +67,5 @@ Random workflows on fresh seeds (pipeline 10671): 0 of 10,000 differ in restart,
 ## Tests that assumed an order
 
 PostgreSQL gives the messages of one transaction the same `deliver_at`, and the queue orders by that column only. The order of such messages is open, and the engine promises none. Five tests assumed one and failed now and then: the two golden workflows (job 52501), `test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open` (job 52536), `test_a_stage_that_was_waiting_is_not_started_after_its_workflow_ended` (job 52622), `test_a_join_behind_a_failed_branch_does_not_end_the_workflow_while_another_branch_runs` (job 52621) and `test_on_complete_two_terminal_members_end_the_workflow_once` (job 52625). The last three were found by running the whole suite twice with `ORDER BY deliver_at, random()`. The engine was right in each case, and the tests now fix the order they need or accept both.
+
+The release tree (daaa536, merged as f1f6769 with the same files) passed the gate in pipeline 10709, and all 756 stored faults made their tests fail in pipeline 10711.

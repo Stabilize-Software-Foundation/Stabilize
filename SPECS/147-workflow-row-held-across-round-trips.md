@@ -160,3 +160,13 @@ promotion of waiting workflows updates one row for each workflow in one transact
 number of workflows it promotes and no longer with their first stages.
 
 Not shown: that this is the wait FaultLine saw on f01. Its holder's statements were never captured.
+
+## VERIFICATION
+
+The numbers are CI jobs of the gate of 0.41.0 (pipeline 10709). The stored faults ran on the same tree in pipeline 10711.
+
+- [x] E4: `tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages` passed for `start`, `fail`, `cancel` and `unpause` (jobs 52663 and 52665), and its four cases fail on published 0.40.0 (job 52667). On the stored faults a start and a failure held the row for 11 round trips with 8 stages and 4 with 2, and an unpause for 10 and 3. Block F of `probe_round_trips_per_stage.py` counted 2 or 3 round trips after a status update without event sourcing and 4 or 5 with it, for workflows of up to 6 first and last stages (job 52673). 0.40.0 counted up to 10 and 13 (pipeline 9123)
+- [x] E5: `test_a_start_that_loses_the_row_queues_each_first_stage_once` and `test_an_end_that_loses_the_row_cancels_each_running_stage_once` in `tests/test_workflow_row_taken_last.py` passed (jobs 52663 and 52665) and fail on their stored faults
+- [x] E6: the `restart` mode of the random workflows on PostgreSQL shows 0 of 150 workflows that differ, with 638 restarts, 300 of them of ended workflows (job 52673). The order of the statements was read in the code and has no test of its own
+
+FaultLine was told on 2026-12-24 that the holder on f01 is still unknown, and was asked for its statements if the wait shows again on 0.41.0 (AgentBus thread `01MA8JDTQ91C05MEDJTSM39C2Z`).

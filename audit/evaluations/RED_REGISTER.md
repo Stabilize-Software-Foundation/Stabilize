@@ -518,3 +518,28 @@ and 4,634 on 3.11 (51979), 201 of 201 tests and 2 of 2 probes went red on publis
 manual proofs succeeded (51992 to 51999), and 0 of 437 and 2 of 395 random workflows differed in the upgrade
 job, the two also under 0.40.0 alone (51982). The other deciding jobs succeeded. The merge of the pull request
 (50972b3, the same tree) cancelled the four red-proof shards after 77 minutes.
+
+0.41.0 was tagged at f1f6769 (`v0.41.0`), the merge of pull request 22, on 2026-12-24 (#157, #158). The tag was not
+set on 50972b3 or e8ca03f, because fresh random workflows and a review of the known limits found further faults after
+them. `expect/0.40.0.tests` names 216 tests and `audit/redproof/manual/` holds 756 diffs.
+
+Pull request 22 at daaa536, pipeline 10709, has the same tree as f1f6769: 4,725 tests passed on Python 3.14 (job
+52663) and 4,714 on 3.11 (52665), 216 of 216 tests went red on published 0.40.0 (52667), and 34 probes on SQLite
+passed (52664). In the upgrade job 1 of 434 random workflows differed, also under 0.40.0 alone, and 0 of 393 that
+changed hands six times (52668). The baseline, rls, wheel, soak, bench and fleet jobs succeeded.
+
+All stored faults: 756 of 756 went red in pipeline 10711 (jobs 52686 to 52697, 63 each).
+
+The probe job runs `PROBE_SET=sqlite`. The other jobs name 16 of the 55 PostgreSQL probes, and no job had run the
+other 39 on this release. They passed on the release tree in pipeline 10712 (jobs 52698 to 52700). #159 adds a job
+for them.
+
+Order of tied messages: the whole suite ran twice with `ORDER BY deliver_at, random()` in the claim of the
+PostgreSQL queue (pipeline 10707). One test failed as expected, because it compares the text of that statement.
+The first such run had found three tests that assumed an order. The engine was right in each case.
+
+Published files: `stabilize-0.41.0-py3-none-any.whl`, sha256
+805bbe2d44ed72dc8c6045b76e11b9fe21128dd6aa1149f12b2c51ed7c3103bd, and `stabilize-0.41.0.tar.gz`, sha256
+8b2f4e7377a25b28b8b05043d85e68515e0dc0000e847161cd92a48c1d75f0b2, both from job 52713 (pipeline 10714). An install
+from PyPI holds the same 417 files as the wheel. It ran a chain, a loop of 17 passes with `_max_jumps` 12 and
+`max_iterations=0`, and a frozen worker process, which ended TERMINAL at its timeout.
