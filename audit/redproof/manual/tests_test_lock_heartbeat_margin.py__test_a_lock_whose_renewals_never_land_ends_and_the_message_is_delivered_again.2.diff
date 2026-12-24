@@ -1,0 +1,12 @@
+test-id: tests/test_lock_heartbeat_margin.py::test_a_lock_whose_renewals_never_land_ends_and_the_message_is_delivered_again
+--- a/src/stabilize/queue/sqlite/claim.py
++++ b/src/stabilize/queue/sqlite/claim.py
+@@ -114,7 +114,7 @@ class SqliteClaimMixin:
+         ).fetchall()
+         if not candidates:
+             return []
+-        held_for = lock_for(self.lock_duration)
++        held_for = lock_for(self.lock_duration / 2)
+         claimed: list[Any] = []
+         for row in candidates:
+             cursor = conn.execute(

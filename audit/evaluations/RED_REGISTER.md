@@ -502,3 +502,13 @@ not create through `create_synthetic`, so in three of 1,572 handed over workflow
 still open after the upgrade. Recovery of the checkout ends it
 (`test_recovery_ends_a_stage_whose_planning_failed`), and step D of `upgrade_inflight.py` has the published
 release leave such a stage behind.
+
+Pull request 20 at fb465ff, pipeline 10593: the suite passed on Python 3.14 (4,645 passed, job 51918) and 3.11
+(4,634 passed, 51920), 201 of 201 tests went red on published 0.40.0 (51922), and the baseline, the probes,
+the upgrade (1 of 437 and 0 of 394 random workflows differ, the one also under 0.40.0 alone), the soak, the
+bench and the fleet jobs succeeded. 727 of 728 manual proofs succeeded (51933 to 51940). The other one,
+`test_a_lock_whose_renewals_never_land_ends_and_the_message_is_delivered_again`, was red on the unchanged code
+because it measured the lock from the start of the handler. Under load that test failed 32 of 204 times (job
+51973), and the version that measures from the claim passed 204 of 204 (#156). A second diff for it makes 729.
+The four red-proof shards failed or timed out as before (#115): 1,579, 1,515 and 1,588 proven in shards 2 to
+4, none of the 32 new test files among the unproven.

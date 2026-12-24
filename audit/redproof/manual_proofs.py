@@ -22,7 +22,7 @@ ABNORMAL_TAIL = 30
 def tail(rc: int, out: str) -> str:
     lines = out.strip().splitlines()
     if rc in (0, 1):
-        return str(lines[-1:])
+        return str([line for line in lines if line.startswith(("FAILED ", "ERROR "))] or lines[-1:])
     return f"last {ABNORMAL_TAIL} lines of output:\n" + "\n".join(lines[-ABNORMAL_TAIL:])
 
 
@@ -59,6 +59,7 @@ def env_for(tree: Path) -> dict[str, str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(tree / "src")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["COLUMNS"] = "600"
     env.pop("VIRTUAL_ENV", None)
     return env
 
