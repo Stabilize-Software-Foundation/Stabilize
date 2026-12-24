@@ -27,7 +27,7 @@ from stabilize.errors import TransientError
 from stabilize.events import EventReplayer, SqliteEventStore, configure_event_recorder, reset_event_recorder
 from stabilize.events.txn_scope import discard_held
 from stabilize.models.stage import JoinType, SplitType
-from stabilize.queue.messages import RunTask, SignalStage
+from stabilize.queue.messages import CompleteWorkflow, RunTask, SignalStage, StartStage
 from stabilize.resilience.config import HandlerConfig
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
 from stabilize.stages.multi_instance_builder import MultiInstanceBuilder
@@ -38,6 +38,8 @@ HAPPENED: collections.Counter[str] = collections.Counter()
 FLOWS: dict[str, dict[str, Node]] = {}
 RUNS: dict[str, list[tuple[str, frozenset[str]]]] = collections.defaultdict(list)
 CALLS: collections.Counter[tuple[str, str, int]] = collections.Counter()
+SENT_AGAIN: collections.Counter[str] = collections.Counter()
+MANY = 100
 
 
 class Died(BaseException):
@@ -229,6 +231,11 @@ def replayed(events: Any, workflow: Workflow) -> list[str]:
     return [f"a replay shows {name} {shown[name]}, not {is_}" for name, is_ in stored.items() if shown[name] != is_]
 
 
+def waited(flow: str) -> list[str]:
+    """Whether the engine went on asking for the end or for a start that nothing was left to bring about."""
+    return [f"a start or completion was sent again more than {MANY} times"] if SENT_AGAIN[flow] > MANY else []
+
+
 def put_away(engine: QueueProcessor, queue: Any, store: Any) -> None:
     """End the task threads of an engine, whose connections keep a deleted database on the disk, and close the rest."""
     engine._handlers[RunTask].bulkhead_manager.shutdown(wait=True, timeout=5.0)
@@ -292,6 +299,8 @@ def traced(engine: QueueProcessor, store: Any, flow: str, say: Callable[[str], N
             names.update({s.id: s.ref_id for s in store.retrieve(flow).stages})
         ran = len(RUNS[flow])
         text = f"{type(message).__name__} {names.get(stage_id or '', '')}"
+        if isinstance(message, (CompleteWorkflow, StartStage)):
+            SENT_AGAIN[flow] = max(SENT_AGAIN[flow], getattr(message, "retry_count", 0) or 0)
         for name in ("retry_count", "attempts", "generation"):
             if getattr(message, name, 0):
                 text += f" {name}={getattr(message, name)}"

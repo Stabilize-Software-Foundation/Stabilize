@@ -21,7 +21,9 @@ them on the engine and compares.
   CONTROL  a model that expects one more run of the first stage is refuted by one of the first 20
 
 Two in five of the workflows, and all of the threads mode, record events in the database of the workflow. A
-replay of these events must show the status that the store holds of the workflow and of each stage.
+replay of these events must show the status that the store holds of the workflow and of each stage. In each mode
+but threads, a start or completion that the engine sends again more than 100 times counts as a difference: such
+a workflow ends only because its retries run out, after an hour with the default settings.
 
 FLOWS is the number of workflows of each mode (default 150), JOBS the number of processes, FIRST the first
 seed and MODES the modes to run. WITH names features, as the counts in the output do, and passes over the
@@ -63,6 +65,7 @@ from _random_engine import (  # noqa: E402
     register,
     replayed,
     traced,
+    waited,
 )
 from _random_flows import ABSENT, DONE, HALTS, Fate, Node, carries, expected, halted, spec  # noqa: E402
 from _random_operator import LATE_SIGNALS, Operator  # noqa: E402
@@ -255,6 +258,7 @@ def alone(mode: str, seed: int, extra: int = 0, deep: bool = False) -> tuple[lis
         exact = mode not in ("crash", "stale")
         ended = store.retrieve(flow)
         wrong = judge(ended, nodes, exact, extra, operator.restarted)
+        wrong += waited(flow)
         wrong += replayed(events, ended) if events else []
         wrong += [f"{d.message_type}: {' / '.join(d.reasons)}" for d in engine.delivery_defects]
         left = queue.size()

@@ -6,7 +6,8 @@ SQLite file of its own in UPGRADE_DIR. A phase runs under the interpreter that s
   --phase draw    (the older release) keep the workflows that this release alone ends as the model expects in
                   three delivery orders, start each again and handle a part of its messages
   --phase some    handle 1 to 6 more messages of each workflow
-  --phase finish  (this checkout) handle the rest, then compare statuses, runs per stage and inputs. With
+  --phase finish  (this checkout) handle the rest, then compare statuses, runs per stage and inputs. A workflow
+                  that ends only because its retries run out differs too, in this phase and in draw. With
                   --then-blame the differences are left to the next phase
   --phase blame   (the older release) run each workflow that differs from its start in up to 1000 delivery orders.
                   A difference that this release alone makes too is a fault of that release
@@ -44,7 +45,19 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 logging.disable(logging.CRITICAL)
 
-from _random_engine import CALLS, FLOWS, RUNS, ShuffledQueue, begin, processor, put_away, register, traced  # noqa: E402
+from _random_engine import (  # noqa: E402
+    CALLS,
+    FLOWS,
+    RUNS,
+    SENT_AGAIN,
+    ShuffledQueue,
+    begin,
+    processor,
+    put_away,
+    register,
+    traced,
+    waited,
+)
 from _random_flows import Node, spec  # noqa: E402
 from probe_random_flows import judge  # noqa: E402
 
@@ -54,7 +67,7 @@ from stabilize import SqliteWorkflowStore  # noqa: E402
 MODES = ("order", "loop", "grow", "stop")
 ORDERS = 3
 BLAME_ORDERS = 1000
-LIMIT_S = float(os.environ.get("LIMIT_S", "8"))
+LIMIT_S = float(os.environ.get("LIMIT_S", "30"))
 FOLDER = Path(os.environ.get("UPGRADE_DIR", "/tmp/stabilize-upgrade-flows"))
 RELEASE = f"{stabilize.__version__} ({'published' if 'site-packages' in stabilize.__file__ else 'checkout'})"
 State = dict[str, Any]
@@ -84,6 +97,7 @@ def handle(folder: Path, name: str, state: State, rng: random.Random, at_most: i
     RUNS[flow] = [(ref, frozenset(keys)) for ref, keys in state["runs"]]
     CALLS.update({(flow, ref, lap): count for ref, lap, count in state["calls"]})
     state["trace"].append(f"-- under {RELEASE}")
+    SENT_AGAIN[flow] = 0
     traced(engine, store, flow, state["trace"].append, deep=False)
     handled, ends = 0, time.monotonic() + LIMIT_S
     while time.monotonic() < ends:
@@ -109,14 +123,14 @@ def handle(folder: Path, name: str, state: State, rng: random.Random, at_most: i
     wrong: list[str] = []
     if at_most is None:
         ended = store.retrieve(flow)
-        wrong = judge(ended, nodes, exact=True)
+        wrong = judge(ended, nodes, exact=True) + waited(flow)
         state["refuted"] = bool(judge(ended, nodes, exact=True, extra=1))
         wrong += [f"left in the queue: {message}" for message in queued(folder, ended.status.is_complete)]
         if wrong:
             failed = [s for s in ended.stages if "exception" in s.context]
             state["trace"] += [f"{s.ref_id} failed: {s.context['exception']}" for s in failed]
     put_away(engine, queue, store)
-    del FLOWS[flow], RUNS[flow]
+    del FLOWS[flow], RUNS[flow], SENT_AGAIN[flow]
     for call in [call for call in CALLS if call[0] == flow]:
         del CALLS[call]
     return wrong
