@@ -11,5 +11,5 @@ test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_follows_a_mi
 -    if milestone.status == required:
 +    if milestone.status is None:
          return Gate.OPEN, milestone
-     if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
+     if stage.parent_stage_id is None and is_failing(stages):
          return Gate.WAIT, milestone

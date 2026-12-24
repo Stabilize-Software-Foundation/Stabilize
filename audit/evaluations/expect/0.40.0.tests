@@ -205,3 +205,6 @@ tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_
 tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[fail]|fail held the workflow row for
 tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[cancel]|cancel held the workflow row for
 tests/test_postgres_round_trips.py::test_the_workflow_row_is_held_no_longer_for_more_stages[unpause]|unpause held the workflow row for
+tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-CANCELED]|{'from_quick': 1}
+tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-STOPPED]|{'from_quick': 1}
+tests/test_runs_that_do_not_finish.py::test_a_later_run_that_does_not_finish_leaves_the_outputs_of_the_finished_one[sqlite-restart-SKIPPED]|{'from_quick': 1}

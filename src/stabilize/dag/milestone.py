@@ -44,7 +44,7 @@ def required_status(stage: StageExecution) -> WorkflowStatus:
 def gate_of(stage: StageExecution, stages: Sequence[StageExecution]) -> tuple[Gate, StageExecution | None]:
     """The state of the milestone gate in front of *stage*, and the milestone stage it reads.
 
-    A stage without a parent that is TERMINAL ends the workflow, and until then no gate counts as passed.
+    While the workflow is about to fail, no gate in front of a stage without a parent counts as passed.
     """
     required = required_status(stage)
     milestone = next((s for s in stages if s.ref_id == stage.milestone_ref_id), None)
@@ -52,7 +52,7 @@ def gate_of(stage: StageExecution, stages: Sequence[StageExecution]) -> tuple[Ga
         return Gate.MISSING, None
     if milestone.status == required:
         return Gate.OPEN, milestone
-    if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
+    if stage.parent_stage_id is None and is_failing(stages):
         return Gate.WAIT, milestone
     if milestone.status.is_complete or required == WorkflowStatus.NOT_STARTED:
         return Gate.PASSED, milestone
@@ -62,6 +62,11 @@ def gate_of(stage: StageExecution, stages: Sequence[StageExecution]) -> tuple[Ga
     if milestone.status == WorkflowStatus.NOT_STARTED and halted and milestone.ref_id in held_by(halted, stages):
         return Gate.PASSED, milestone
     return Gate.WAIT, milestone
+
+
+def is_failing(stages: Sequence[StageExecution]) -> bool:
+    """True when a stage without a parent is TERMINAL, which ends the workflow as TERMINAL."""
+    return any(stage.status == WorkflowStatus.TERMINAL and stage.parent_stage_id is None for stage in stages)
 
 
 def held_by(seeds: set[str], stages: Sequence[StageExecution]) -> set[str]:

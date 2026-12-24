@@ -120,7 +120,8 @@ def test_a_join_that_started_reads_the_last_complete_run_of_each_stage_it_requir
     workflow = Workflow.create(application="decide", name="m", stages=[again, other, join])
     repository.store(workflow)
     handler = StartStageHandler(queue, repository)
-    stored = by_ref(repository.retrieve(workflow.id), "join")
+    loaded = repository.retrieve(workflow.id)
+    stored = by_ref(loaded, "join")
     if read_as == "expression":
         assert handler._should_skip(stored) is (status != S.SUCCEEDED)
         return

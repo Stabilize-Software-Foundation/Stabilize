@@ -8,8 +8,8 @@ test-id: tests/test_joins_choices_milestones.py::test_a_gated_stage_waits_for_th
          return Gate.MISSING, None
      if milestone.status == required:
          return Gate.OPEN, milestone
--    if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
-+    if any(s.status is None for s in stages):
+-    if stage.parent_stage_id is None and is_failing(stages):
++    if stage.parent_stage_id is None and is_failing([]):
          return Gate.WAIT, milestone
      if milestone.status.is_complete or required == WorkflowStatus.NOT_STARTED:
          return Gate.PASSED, milestone

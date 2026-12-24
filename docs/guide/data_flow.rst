@@ -258,7 +258,10 @@ if it must keep its declared value across a restart.
 
 An ancestor can be running again at the moment a stage behind it starts. The stage then gets the
 outputs of the ancestor's last complete run, provided that a stage between the two has already used
-them or was about to start or to be skipped. Inside one pass of a loop, a branch that has not finished contributes nothing from the pass before.
+them or was about to start or to be skipped. The same applies when the later run was canceled, stopped,
+failed or skipped: the outputs of the last run that ended as ``SUCCEEDED`` or ``FAILED_CONTINUE`` stay in
+use, also for ``output_reducers`` and for a ``stageEnabled`` expression that names the stage. Inside one
+pass of a loop, a branch that has not finished contributes nothing from the pass before.
 
 .. code-block:: python
 

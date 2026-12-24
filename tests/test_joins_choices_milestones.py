@@ -14,6 +14,7 @@ from stabilize.models.stage import JoinType, SplitType
 from stabilize.models.status import WorkflowStatus as S
 from stabilize.queue.messages import CancelStage, StartStage
 from stabilize.recovery_rules import can_start
+from stabilize.tasks.interface import RetryableTask
 from tests.flow_engine import Engine, by_ref, show, stage
 
 
@@ -388,3 +389,40 @@ def test_a_gated_stage_waits_for_the_restart_of_the_stage_that_failed_before_its
     wf = eng.drive(wf.id)
     assert wf.status == S.SUCCEEDED, show(wf, eng)
     assert sorted(eng.mark.ran) == ["after", "gated", "ticket"], show(wf, eng)
+
+
+class SlowerLater(RetryableTask):
+    """Succeeds at once in its first run and at the sixth call of its second."""
+
+    calls = 0
+
+    def get_timeout(self) -> timedelta:
+        return timedelta(seconds=20)
+
+    def get_backoff_period(self, s: StageExecution, duration: timedelta) -> timedelta:
+        return timedelta(milliseconds=60)
+
+    def execute(self, s: StageExecution) -> TaskResult:
+        self.calls += 1
+        return TaskResult.success() if self.calls in (1, 7) else TaskResult.running()
+
+
+@pytest.mark.parametrize("gated", [["behind"], ["behind", "early"]], ids=["one", "two"])
+def test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left(
+    repository: Any, queue: Any, gated: list[str]
+) -> None:
+    class Fails(Task):
+        def execute(self, s: StageExecution) -> TaskResult:
+            return TaskResult.terminal("no")
+
+    eng = Engine(repository, queue, {"fails": Fails(), "slower": SlowerLater()})
+    needs: dict[str, set[str]] = {"behind": {"other"}, "early": set()}
+    gates = [stage(ref, "mark", needs[ref], milestone_ref_id="ticket", milestone_status="SUCCEEDED") for ref in gated]
+    breaks = stage("breaks", ["mark", "mark", "mark", "fails"])
+    wf = eng.run([stage("other", "slower"), breaks, stage("ticket", "mark", {"breaks"}), *gates])
+    assert (wf.status, by_ref(wf, "other").status) == (S.TERMINAL, S.SUCCEEDED), show(wf, eng)
+    Orchestrator(queue, store=repository).restart(wf, by_ref(wf, "other").id)
+    wf = eng.drive(wf.id, timeout=8)
+    assert (wf.status, by_ref(wf, "other").status) == (S.TERMINAL, S.SUCCEEDED), show(wf, eng)
+    assert {by_ref(wf, ref).status for ref in gated} == {S.NOT_STARTED}, show(wf, eng)
+    assert set(eng.mark.ran) == {"breaks"}, show(wf, eng)

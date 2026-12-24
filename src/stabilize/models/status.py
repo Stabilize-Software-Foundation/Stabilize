@@ -145,7 +145,6 @@ CONTINUABLE_STATUSES: frozenset[WorkflowStatus] = frozenset(
     }
 )
 
-# Statuses of a run that came to its own end; the outputs of any other run are not what a later stage reads
 RUN_COMPLETE_STATUSES: frozenset[WorkflowStatus] = frozenset(
     {
         WorkflowStatus.SUCCEEDED,

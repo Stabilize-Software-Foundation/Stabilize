@@ -10,4 +10,4 @@ test-id: tests/test_joins_choices_milestones.py::test_a_milestone_reference_to_a
 +        return Gate.OPEN, None
      if milestone.status == required:
          return Gate.OPEN, milestone
-     if any(s.status == WorkflowStatus.TERMINAL and s.parent_stage_id is None for s in stages):
+     if stage.parent_stage_id is None and is_failing(stages):
