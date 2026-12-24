@@ -1,0 +1,17 @@
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_complete-is-skipped]
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_start-is-skipped]
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[sqlite-on_complete-is-canceled]
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[postgres-on_complete-is-skipped]
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[postgres-on_start-is-skipped]
+test-id: tests/test_restarted_winners.py::test_a_restarted_winner_that_does_not_complete_leaves_the_choice_open[postgres-on_complete-is-canceled]
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -110,7 +110,7 @@
+ def record_settle_row(txn: StoreTransaction, execution_id: str, stage: StageExecution) -> None:
+     """Record that *stage* was skipped or canceled; a win that it kept over a restart ends."""
+     if stage.deferred_choice_group:
+-        if has_won(txn, execution_id, stage):
++        if has_won(txn, execution_id, stage) is None:
+             txn.release_claims(execution_id, stage.id)
+         txn.acquire_claim(execution_id, settle_row_key(stage.deferred_choice_group, stage.id), stage.id)
+ 

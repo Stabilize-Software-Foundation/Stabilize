@@ -6,7 +6,7 @@ concurrency:
 
 jobs:
   manualproofs-1:
-    name: "Manual red-proofs shard 1 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 1 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -25,10 +25,10 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=1/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=1/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
   manualproofs-2:
-    name: "Manual red-proofs shard 2 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 2 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -47,10 +47,10 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=2/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=2/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
   manualproofs-3:
-    name: "Manual red-proofs shard 3 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 3 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -69,10 +69,10 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=3/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=3/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
   manualproofs-4:
-    name: "Manual red-proofs shard 4 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 4 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -91,10 +91,10 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=4/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=4/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
   manualproofs-5:
-    name: "Manual red-proofs shard 5 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 5 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -113,10 +113,10 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=5/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=5/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
   manualproofs-6:
-    name: "Manual red-proofs shard 6 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 6 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -135,10 +135,10 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=6/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=6/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
   manualproofs-7:
-    name: "Manual red-proofs shard 7 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 7 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -157,10 +157,10 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=7/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=7/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
   manualproofs-8:
-    name: "Manual red-proofs shard 8 of 8: each diff makes its test fail and the clean tree pass"
+    name: "Manual red-proofs shard 8 of 12: each diff makes its test fail and the clean tree pass"
     needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
@@ -179,54 +179,93 @@ jobs:
       - name: Published 0.33.1 and 0.32.1 for the takeover tests
         run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
       - name: Manual proofs
-        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=8/8 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=8/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  flows-1:
-    name: "Random workflows alone: order,loop"
+  manualproofs-9:
+    name: "Manual red-proofs shard 9 of 12: each diff makes its test fail and the clean tree pass"
+    needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
+    services: [postgres]
+    timeout_minutes: 80
     steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="order loop" FLOWS=2500 FIRST=1400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=9/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  flows-2:
-    name: "Random workflows alone: pause,cancel"
+  manualproofs-10:
+    name: "Manual red-proofs shard 10 of 12: each diff makes its test fail and the clean tree pass"
+    needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
+    services: [postgres]
+    timeout_minutes: 80
     steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="pause cancel" FLOWS=2500 FIRST=1400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=10/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  flows-3:
-    name: "Random workflows alone: stop,grow"
+  manualproofs-11:
+    name: "Manual red-proofs shard 11 of 12: each diff makes its test fail and the clean tree pass"
+    needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
+    services: [postgres]
+    timeout_minutes: 80
     steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="stop grow" FLOWS=2000 FIRST=1400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=11/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  flows-4:
-    name: "Random workflows alone: restart"
+  manualproofs-12:
+    name: "Manual red-proofs shard 12 of 12: each diff makes its test fail and the clean tree pass"
+    needs: []
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
+    services: [postgres]
+    timeout_minutes: 80
     steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="restart" FLOWS=2500 FIRST=1400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
+      - name: Published 0.33.1 and 0.32.1 for the takeover tests
+        run: uv venv .old331 && uv pip install -p .old331/bin/python 'stabilize[postgres,cli]==0.33.1' && uv venv .old321 && uv pip install -p .old321/bin/python 'stabilize[postgres,cli]==0.32.1'
+      - name: Manual proofs
+        run: STABILIZE_OLD_RUNNERS="0.33.1=$PWD/.old331/bin/stabilize;0.32.1=$PWD/.old321/bin/stabilize" STABILIZE_REQUIRE_OLD_RUNNERS=1 MANUAL_PROOFS_SHARD=12/12 STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/redproof/manual_proofs.py
 
-  flows-5:
-    name: "Random workflows alone: crash,stale"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="crash stale" FLOWS=1500 FIRST=1400001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py

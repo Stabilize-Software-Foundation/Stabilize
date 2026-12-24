@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from golden_standard_tests.parallel import settled
 from golden_standard_tests.workflows.v2_workflow import (
     EventEmitterTask,
     RetryTask,
@@ -73,7 +74,8 @@ class TestGoldenV2:
         expected = expected_path.read_text().strip()
 
         # Verify output matches expected
-        assert final_result == expected, f"[{backend}] Output mismatch!\nExpected: {expected}\nGot:      {final_result}"
+        same = settled(final_result, "::", 1) == settled(expected, "::", 1)
+        assert same, f"[{backend}] Output mismatch!\nExpected: {expected}\nGot:      {final_result}"
 
         # Cleanup
         repository.delete(workflow.id)

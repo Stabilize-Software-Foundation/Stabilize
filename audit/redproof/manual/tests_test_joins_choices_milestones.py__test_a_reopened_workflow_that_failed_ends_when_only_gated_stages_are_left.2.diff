@@ -1,0 +1,14 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[sqlite-one]
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[sqlite-two]
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[postgres-one]
+test-id: tests/test_joins_choices_milestones.py::test_a_reopened_workflow_that_failed_ends_when_only_gated_stages_are_left[postgres-two]
+--- a/src/stabilize/dag/startable.py
++++ b/src/stabilize/dag/startable.py
+@@ -74,6 +74,6 @@
+     return not any(
+         stage.status in IN_PROGRESS
+         or fires_again(stage, known)
+-        or (start_would_act(stage, known) and not (is_gated(stage) and gate_of(stage, stages)[0] == Gate.WAIT))
++        or (start_would_act(stage, known))
+         for stage in stages
+     )

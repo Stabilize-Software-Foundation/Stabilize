@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.graph import StageGraphBuilder
+from stabilize.dag.merge import outputs_read
 from stabilize.models.stage.engine_keys import HYDRATED_KEYS
 from stabilize.models.stage.planned_digests import PLANNED_DIGESTS, planned_digests
 from stabilize.stages.builder import (
@@ -47,7 +48,8 @@ class StartStagePlannerMixin:
             from stabilize.reducers import apply_output_reducers
 
             upstreams = self.repository.get_upstream_stages(stage.execution.id, stage.ref_id) or []
-            branch_outputs = [u.outputs for u in upstreams if u.outputs]
+            read = [outputs_read(upstream, stage) for upstream in upstreams]
+            branch_outputs = [outputs for outputs in read if outputs]
             ancestor_outputs.update(apply_output_reducers(reducers, branch_outputs))
 
         ancestor_keys = set(ancestor_outputs)

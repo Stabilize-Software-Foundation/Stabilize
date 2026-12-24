@@ -21,6 +21,8 @@ tests/test_lost_choices.py
 tests/test_model_calls.py
 tests/test_monitor_command.py
 tests/test_nested_loops.py
+tests/test_restarted_winners.py
+tests/test_runs_that_do_not_finish.py
 tests/test_script_processes.py
 tests/test_shell_placeholders.py
 tests/test_slot_and_mutex_release.py
@@ -29,3 +31,4 @@ tests/test_stage_reentry.py
 tests/test_stage_start_conflicts.py
 tests/test_stopped_branches.py
 tests/test_task_error_storage.py
+tests/test_workflow_row_taken_last.py

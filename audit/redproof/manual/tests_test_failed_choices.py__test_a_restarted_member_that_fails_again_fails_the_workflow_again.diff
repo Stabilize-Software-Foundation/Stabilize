@@ -2,7 +2,16 @@ test-id: tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_
 test-id: tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[postgres]
 --- a/src/stabilize/handlers/deferred_choice.py
 +++ b/src/stabilize/handlers/deferred_choice.py
-@@ -131,4 +131,7 @@
+@@ -138,7 +138,7 @@
+     others = other_members(repository, execution.id, stage)
+     owner = txn.claim_owner(execution.id, key)
+     failed_again = owner == stage.id and status not in CONTINUABLE_STATUSES
+-    if owner is not None and (owner == FAILED_OWNER or failed_again):
++    if owner is not None and (owner == "" or failed_again):
+         txn.release_claims(execution.id, owner)
+         owner = None
+     txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
+@@ -151,4 +151,7 @@
          return Settlement("winner", [m for m in others if not m.status.is_complete])
      if status == WorkflowStatus.CANCELED and (execution.is_canceled or execution.status.is_complete):
          return Settlement("canceled")
@@ -11,14 +20,3 @@ test-id: tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_
 +        return Settlement("failed_loser")
 +    txn.acquire_claim(execution.id, key, FAILED_OWNER)
 +    return Settlement("last_failed")
---- a/src/stabilize/handlers/deferred_choice.py
-+++ b/src/stabilize/handlers/deferred_choice.py
-@@ -119,7 +119,7 @@
-     others = other_members(repository, execution.id, stage)
-     txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
-     owner = txn.claim_owner(execution.id, key)
--    if owner == FAILED_OWNER:
-+    if owner == "":
-         txn.release_claims(execution.id, FAILED_OWNER)
-         owner = None
-     if owner == stage.id:

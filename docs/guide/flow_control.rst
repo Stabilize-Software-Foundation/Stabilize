@@ -166,7 +166,8 @@ is pruned too, rather than firing on a path no token reached.
    split's condition rather than reached around it.
 
 The conditions of a split are not evaluated when the splitting stage is itself skipped, by
-``stageEnabled`` or because its milestone has passed. All stages behind it then start.
+``stageEnabled`` or because its milestone has passed. All stages behind it then start. They are not
+evaluated either when the stage fails, stops or is canceled, and the stages behind it then do not start.
 
 ``stageEnabled`` is deliberately **not** a prune. A stage disabled that way still
 lets its successor run, so a skipped optional step in a linear pipeline behaves
@@ -331,7 +332,8 @@ others.
 
 When a member of a group that nobody won is restarted, or run again by a jump, its new result decides the
 choice. It wins if it completes, and the group fails again if it does not. After a member has won, a
-restarted loser is pruned again.
+restarted loser is pruned again. The winner keeps its win while a restart runs it again, and a sibling that
+is still running cannot take it. If the winner fails, is skipped or is canceled in that run, nobody has won.
 
 .. code-block:: python
 
@@ -362,6 +364,10 @@ When the gated stage is ready before its milestone, it stays ``NOT_STARTED``. Th
 the gate again when the milestone starts and when it completes, and also every
 ``STABILIZE_HANDLER_RETRY_DELAY_S`` seconds (15 by default). A milestone that sits behind a halted
 stage can no longer be reached, and the gated stage is then skipped.
+
+When a stage fails and the workflow is about to end as ``TERMINAL``, a gated stage is not skipped and stays
+``NOT_STARTED``. After a restart of the failed stage it starts when its milestone is reached. A gated
+stage that was skipped before the restart stays skipped. Restart it as well if you want it to run.
 
 ``Workflow.create`` raises ``ValueError`` for a ``milestone_status`` that is not a status name, and
 for a milestone that cannot be reached before the stage it gates has run. Up to 0.40.0 a stage whose
@@ -460,7 +466,8 @@ canceled. The context of the stage can change that:
 
 A workflow with a ``STOPPED`` or ``CANCELED`` stage ends when no other stage can run. A branch that is
 suspended, paused or buffered counts as one that can. A join that waits for a stage behind the halted
-one does not. The result is ``CANCELED`` if a stage was canceled and ``SUCCEEDED`` otherwise.
+one does not. The result is ``CANCELED`` if a stage was canceled and ``SUCCEEDED`` otherwise, unless a
+``STOPPED`` stage has ``completeOtherBranchesThenFail``.
 
 Up to 0.40.0 such a join kept the workflow ``RUNNING`` when the last branch to complete led into it. A
 ``STOPPED`` stage ended the workflow while another branch was suspended.
@@ -704,7 +711,7 @@ it, carrying ``loop_exhausted: True`` downstream and recording
 ``FAILED_CONTINUE`` on the loop's terminating stage. The workflow carries on, and a
 stage behind the loop can branch on ``loop_exhausted``. The body runs at most
 ``max_iterations`` times in both kinds of loop. Up to 0.40.0 a ``repeat_until`` loop ran it once
-more.
+more. ``max_iterations=0`` sets no limit, and the loop then ends only by its condition.
 
 ``max_iterations`` is the only limit on a loop made by ``LoopBuilder``. Each pass is a jump that
 starts the jump count again, and ``_max_jumps`` does not end such a loop. The log line of a pass

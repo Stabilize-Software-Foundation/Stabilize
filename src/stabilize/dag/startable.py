@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from stabilize.dag.milestone import held_by
+from stabilize.dag.milestone import Gate, gate_of, held_by, is_failing, is_gated
 from stabilize.dag.readiness import PredicatePhase, evaluate_readiness, multi_merge_candidates
 from stabilize.models.stage.enums import JoinType
 from stabilize.models.status import WorkflowStatus
@@ -64,3 +64,16 @@ def is_dead_end(ref_id: str, stages: Sequence[StageExecution]) -> bool:
     if ref_id not in held_by(halted, stages) or can_go_on(stages):
         return False
     return not any(fires_again(stage, known) for stage in stages)
+
+
+def fails_at_its_gates(stages: Sequence[StageExecution]) -> bool:
+    """True when the workflow is about to fail and none but stages that wait for a milestone are left to run."""
+    if not is_failing(stages):
+        return False
+    known = by_ref_id(stages)
+    return not any(
+        stage.status in IN_PROGRESS
+        or fires_again(stage, known)
+        or (start_would_act(stage, known) and not (is_gated(stage) and gate_of(stage, stages)[0] == Gate.WAIT))
+        for stage in stages
+    )

@@ -9,7 +9,7 @@ from stabilize.dag.concurrency import WAITING, mutex_claim
 from stabilize.dag.deferred_choice import ON_START, claim_mode
 from stabilize.dag.milestone import Gate, gate_of, is_gated, register_waiter
 from stabilize.dag.readiness import MM_CONSUMED, MM_TRIGGER, multi_merge_candidates
-from stabilize.dag.startable import JUMP_BYPASS, by_ref_id, fires_again
+from stabilize.dag.startable import JUMP_BYPASS, by_ref_id, fails_at_its_gates, fires_again
 from stabilize.errors import ConcurrencyError
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.jump_to_stage.reset import reset_tasks
@@ -131,9 +131,18 @@ class StartStageStarting(
         """WCP-18: skip a stage whose milestone has passed, and keep one whose milestone is still to come waiting."""
         if not is_gated(stage):
             return False
-        gate, milestone = gate_of(stage, self.repository.retrieve(stage.execution.id).stages)
+        workflow = self.repository.retrieve(stage.execution.id)
+        gate, milestone = gate_of(stage, workflow.stages)
         if gate == Gate.OPEN:
             return False
+        if gate == Gate.WAIT and stage.parent_stage_id is None and fails_at_its_gates(workflow.top_level_stages()):
+            logger.info("Stage %s waits for a milestone, and the workflow has failed", stage.name)
+            self.push_marked(
+                message,
+                "StartStage",
+                CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id),
+            )
+            return True
         if gate == Gate.DEADLOCK:
             logger.warning(
                 "Starting stage %s: its milestone %s cannot be reached before it ends",
