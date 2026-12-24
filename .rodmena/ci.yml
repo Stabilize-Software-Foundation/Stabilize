@@ -60,6 +60,34 @@ jobs:
       - name: Probe harness
         run: STABILIZE_PROBE_SCHEMA=orchestration PROBE_SET=sqlite AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" PYTHON=.venv/bin/python bash audit/evaluations/run_all.sh
 
+  pgprobes:
+    name: "PostgreSQL audit probes that no other job names"
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    needs: [lint]
+    resources: { cpu: 1, memory_mb: 2048 }
+    services: [postgres]
+    timeout_minutes: 60
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install
+        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+      - name: Engine tables in a non-default schema for probe_schema_and_exists
+        run: .venv/bin/stabilize mg-up --db-url "$DATABASE_URL?schema=orchestration"
+      - name: PostgreSQL probe harness without the probes that a job of this file runs by name
+        run: |
+          set -eu
+          export PATH="$PWD/.venv/bin:$PATH"
+          grep -E 'for probe in|evaluations/probe_' .rodmena/ci.yml | grep -oE 'probe_[a-z0-9_]+' | sort -u | sed 's/$/.py|run by name in another job/' > named.probes
+          test -s named.probes
+          STABILIZE_PROBE_SCHEMA=orchestration PROBE_SET=postgres PROBE_REQUIRE_PG=1 PROBE_EXCLUDE_FILE=named.probes AUDIT_ALLOW_DESTRUCTIVE=1 STABILIZE_PROBE_DSN="$DATABASE_URL" PYTHON=.venv/bin/python bash audit/evaluations/run_all.sh
+
   py311:
     name: "Tests on Python 3.11 (declared floor)"
     needs: [lint]

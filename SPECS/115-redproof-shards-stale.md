@@ -86,3 +86,6 @@ project the director then said to do what the release needs. The four jobs are r
 REQ-05). The eight `manualproofs` jobs run on tags `rc-*` only. The three EARS lines above are WITHDRAWN with the
 jobs. `audit/redproof/run.py` stays in the repository for use by hand. A new test still has to fail on the
 previous release or on a stored engine fault before it counts.
+
+All 756 manual proofs made their test fail on the release tree of 0.41.0 (pipeline 10711). A test without a stored
+fault is not proven by CI any more, and no job lists such tests.
