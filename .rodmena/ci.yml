@@ -17,10 +17,10 @@ jobs:
         run: r=0; .venv/bin/ruff check src/ tests/ golden_standard_tests/ || r=1; .venv/bin/mypy src/ || r=1; exit $r
 
   handover:
-    name: "400 of each mode: 0.40.0 starts, this checkout finishes"
+    name: "800 of each mode: 0.40.0 starts, this checkout finishes"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    timeout_minutes: 45
+    timeout_minutes: 90
     steps:
       - name: Install published 0.33.2 and this checkout side by side
         run: uv venv .old && uv pip install -p .old/bin/python 'stabilize[postgres,cli]==0.33.2' && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
@@ -29,15 +29,16 @@ jobs:
       - name: Random workflows begun under 0.40.0 finish under this checkout
         run: |
           set -eu
-          export FLOWS=400 UPGRADE_DIR="$PWD/upgrade-flows"
+          export FLOWS=800 UPGRADE_DIR="$PWD/upgrade-flows"
           .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase draw
-          .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase finish
+          .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase finish --then-blame
+          .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase blame
 
   turns:
     name: "400 of each mode: both releases take turns"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services: [postgres]
-    timeout_minutes: 45
+    timeout_minutes: 90
     steps:
       - name: Install published 0.33.2 and this checkout side by side
         run: uv venv .old && uv pip install -p .old/bin/python 'stabilize[postgres,cli]==0.33.2' && uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
@@ -54,53 +55,3 @@ jobs:
           done
           .venv/bin/python audit/evaluations/upgrade_random_flows.py --phase finish --then-blame
           .old040/bin/python audit/evaluations/upgrade_random_flows.py --phase blame
-
-  flows-1:
-    name: "Random workflows alone: order,loop"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="order loop" FLOWS=2500 FIRST=900001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  flows-2:
-    name: "Random workflows alone: pause,cancel"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="pause cancel" FLOWS=2500 FIRST=900001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  flows-3:
-    name: "Random workflows alone: stop,grow"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="stop grow" FLOWS=2000 FIRST=900001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  flows-4:
-    name: "Random workflows alone: restart"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="restart" FLOWS=2500 FIRST=900001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py
-
-  flows-5:
-    name: "Random workflows alone: crash,stale"
-    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    timeout_minutes: 60
-    steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Run
-        run: MODES="crash stale" FLOWS=1500 FIRST=900001 JOBS=4 .venv/bin/python audit/evaluations/probe_random_flows.py

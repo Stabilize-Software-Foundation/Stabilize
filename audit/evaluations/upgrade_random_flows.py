@@ -4,7 +4,8 @@ The workflows are those of probe_random_flows.py, without milestone gates and ca
 SQLite file of its own in UPGRADE_DIR. A phase runs under the interpreter that starts it:
 
   --phase draw    (the older release) keep the workflows that this release alone ends as the model expects in
-                  three delivery orders, start each again and handle a part of its messages
+                  three delivery orders, start each again and handle a part of its messages. That part can be all
+                  of them, because delays and the clock change the order
   --phase some    handle 1 to 6 more messages of each workflow
   --phase finish  (this checkout) handle the rest, then compare statuses, runs per stage and inputs. A workflow
                   that ends only because its retries run out differs too, in this phase and in draw. With
@@ -19,7 +20,7 @@ SQLite file of its own in UPGRADE_DIR. A phase runs under the interpreter that s
   CONTROL  a model that expects one more run of the first stage is refuted, and an invented difference is one that
            the older release does not make
 
-draw, finish                     work in flight at an upgrade
+draw, finish, blame              work in flight at an upgrade
 draw, some, ..., finish, blame   both releases beside each other, when `some` runs under each of them in turn
 
 FLOWS is the number of seeds of each mode (default 150), FIRST the first one, JOBS the number of processes.
@@ -181,9 +182,10 @@ def go_on(job: tuple[str, int | None]) -> tuple[str, list[str], State]:
     return name, wrong, state
 
 
-def blame(name: str) -> tuple[str, list[str], int | None, bool]:
+def blame(name: str) -> tuple[str, State, int | None, bool]:
     """The order in which the release at work makes the same differences alone, and whether it made an invented one."""
-    differences = json.loads((FOLDER / name / "state.json").read_text())["wrong"]
+    state = json.loads((FOLDER / name / "state.json").read_text())
+    differences = state["wrong"]
     invented = [*differences, "s0 ran 99 times"]
     refuted = True
     for order in range(BLAME_ORDERS):
@@ -191,17 +193,18 @@ def blame(name: str) -> tuple[str, list[str], int | None, bool]:
             wrong = handle(Path(folder), name, {}, random.Random(f"{name} blame {order}"), None)
         refuted = refuted and wrong != invented
         if wrong == differences:
-            return name, differences, order, refuted
-    return name, differences, None, refuted
+            return name, state, order, refuted
+    return name, state, None, refuted
 
 
 def blamed(pool: Any, names: list[str]) -> int:
     differing = [name for name in names if json.loads((FOLDER / name / "state.json").read_text())["wrong"]]
     bad = 0
-    for name, differences, order, refuted in pool.imap_unordered(blame, differing):
+    for name, state, order, refuted in pool.imap_unordered(blame, differing):
         alone = f"makes the same in order {order}" if order is not None else f"does not in {BLAME_ORDERS} orders"
         bad += order is None or not refuted
-        print(f"[{'FAIL' if order is None else 'PASS'}] {name}: {'; '.join(differences[:4])}: {RELEASE} alone {alone}")
+        found = f"{'; '.join(state['wrong'][:4])} (messages handled: {state['handled']})"
+        print(f"[{'FAIL' if order is None else 'PASS'}] {name}: {found}: {RELEASE} alone {alone}")
         if not refuted:
             print(f"[FAIL] CONTROL {name}: an invented difference was found")
     verdict = "FAIL" if bad or not names else "PASS"

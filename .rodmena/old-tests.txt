@@ -1,1 +1,9 @@
-tests/test_held_deliveries.py
+tests/http_task/test_http_restart_request.py
+tests/test_bulkhead_claim.py
+tests/test_deferred_choice_loser_outputs.py
+tests/test_dynamic_multi_instance_edges.py
+tests/test_loop_dynamic_instances.py
+tests/test_signal_transactions.py
+tests/test_stage_slots.py
+tests/test_start_stage_concurrency.py
+tests/test_workflow_status_guard.py
