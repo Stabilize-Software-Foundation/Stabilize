@@ -59,6 +59,7 @@ def env_for(tree: Path) -> dict[str, str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(tree / "src")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["COLUMNS"] = "600"
     env.pop("VIRTUAL_ENV", None)
     return env
 

@@ -6,21 +6,22 @@ concurrency:
 
 jobs:
   load:
-    name: "The lock test 200 times under load, as it was and as it is now"
+    name: "The lock test 204 times under load, as it was and as it is now"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     timeout_minutes: 60
     steps:
       - name: Install
         run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Both versions of the test in batches of 40 processes
+      - name: Both versions of the test in batches of 12 processes
         run: |
           set -u
           nproc
           cp .rodmena/old_lock_test.py tests/test_old_lock_margin.py
           T=test_a_lock_whose_renewals_never_land_ends_and_the_message_is_delivered_again
           mkdir -p out
-          for round in $(seq 1 10); do
-            for i in $(seq 1 20); do
+          export COLUMNS=600
+          for round in $(seq 1 34); do
+            for i in $(seq 1 6); do
               for v in old_lock_margin lock_heartbeat_margin; do
                 .venv/bin/python -m pytest "tests/test_$v.py::$T" -q -p no:cacheprovider -p no:logging -rf > "out/$v.$round.$i" 2>&1 &
               done
@@ -29,9 +30,10 @@ jobs:
           done
           for v in old_lock_margin lock_heartbeat_margin; do
             echo "RESULT $v: $(grep -l '1 passed' out/$v.* | wc -l) passed, $(grep -l '1 failed' out/$v.* | wc -l) failed of $(ls out/$v.* | wc -l)"
-            grep -h '^FAILED' out/$v.* | sed 's/.* - //' | sort | uniq -c | sort -rn | head -12
+            for f in out/$v.*; do grep -q '1 passed\|1 failed' $f || tail -1 $f; done | sort | uniq -c | head -4
+            grep -h '^FAILED' out/$v.* | sed 's/.* - //; s/[0-9]*\.[0-9]*/N/g; s/\[N, N.*\]/[...]/' | sort | uniq -c | sort -rn | head -12
           done
-          test "$(grep -l '1 passed' out/lock_heartbeat_margin.* | wc -l)" = 200
+          test "$(grep -l '1 passed' out/lock_heartbeat_margin.* | wc -l)" = 204
   proofs:
     name: "The mutants of the lock tests, and what the runner prints for a red clean tree"
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
