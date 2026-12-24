@@ -1,0 +1,11 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_an_orchestration_is_validated_like_a_pipeline
+--- a/src/stabilize/models/workflow.py
++++ b/src/stabilize/models/workflow.py
+@@ -373,7 +373,6 @@
+         Returns:
+             A new Workflow with type ORCHESTRATION
+         """
+-        validate_stages(stages)
+         return cls(
+             type=WorkflowType.ORCHESTRATION,
+             application=application,

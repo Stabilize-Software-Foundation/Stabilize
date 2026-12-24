@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import itertools
-import logging
 import threading
 from typing import Any
 
@@ -77,9 +76,8 @@ def test_a_milestone_status_name_is_checked_when_the_workflow_is_built(status: s
 
 
 @pytest.mark.parametrize("ref", ["present", "missing"])
-def test_a_milestone_reference_to_a_missing_stage(repository: Any, queue: Any, ref: str, caplog: Any) -> None:
+def test_a_milestone_reference_to_a_missing_stage(repository: Any, queue: Any, ref: str) -> None:
     eng = Engine(repository, queue, {})
-    caplog.set_level(logging.WARNING)
     milestone = "a" if ref == "present" else "zz"
     gated = stage("g", "mark", {"a"}, milestone_ref_id=milestone, milestone_status="SUCCEEDED")
     wf = eng.run([stage("a", "mark"), gated])

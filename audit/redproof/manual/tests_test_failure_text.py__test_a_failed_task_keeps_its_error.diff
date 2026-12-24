@@ -1,0 +1,15 @@
+test-id: tests/test_failure_text.py::test_a_failed_task_keeps_its_error[sqlite-Raises]
+test-id: tests/test_failure_text.py::test_a_failed_task_keeps_its_error[sqlite-Returns]
+test-id: tests/test_failure_text.py::test_a_failed_task_keeps_its_error[postgres-Raises]
+test-id: tests/test_failure_text.py::test_a_failed_task_keeps_its_error[postgres-Returns]
+--- a/src/stabilize/handlers/complete_task.py
++++ b/src/stabilize/handlers/complete_task.py
+@@ -133,7 +133,7 @@
+                     self.event_recorder.record_task_failed(
+                         task,
+                         workflow_id=workflow_id,
+-                        error=error_in(task.task_exception_details) or "Task failed",
++                        error="Task failed",
+                         source_handler="CompleteTaskHandler",
+                     )
+                 elif message.status == WorkflowStatus.SKIPPED:

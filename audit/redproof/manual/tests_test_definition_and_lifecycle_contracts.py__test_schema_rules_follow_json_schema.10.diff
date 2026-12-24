@@ -1,0 +1,12 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_schema_rules_follow_json_schema[schema3-True-False]
+--- a/src/stabilize/validation/validator.py
++++ b/src/stabilize/validation/validator.py
+@@ -214,7 +214,7 @@
+ 
+     def _check_type(self, value: Any, type_name: str) -> bool:
+         """Check if value matches the JSON Schema type."""
+-        if type_name in ("integer", "number") and isinstance(value, bool):
++        if type_name == "integer" and isinstance(value, bool):
+             return False
+         expected: type | tuple[type, ...] | None = self.TYPE_MAP.get(type_name)
+         if expected is None:

@@ -10,12 +10,12 @@ from typing import Any, cast
 
 import pytest
 
-from stabilize import Orchestrator, StageExecution, Task, TaskResult, Workflow
+from stabilize import StageExecution, Task, TaskResult, Workflow
 from stabilize.events import EventReplayer, EventType
 from stabilize.hitl import ApprovalTask, approve
 from stabilize.models.stage import JoinType, SplitType, SyntheticStageOwner
 from stabilize.models.status import WorkflowStatus as S
-from stabilize.queue.messages import ContinueParentStage, RestartStage
+from stabilize.queue.messages import CancelStage, CompleteWorkflow, ContinueParentStage, RestartStage
 from tests.event_stack import Stack, events_of, open_stack
 from tests.flow_engine import Engine, by_ref, show, stage
 from tests.test_stopped_branches import Fails, Until
@@ -88,12 +88,16 @@ def _armed_merge(stack: Stack) -> Workflow:
     return _handled_until(engine, wid, armed)
 
 
-def _canceled_before_its_start(stack: Stack) -> Workflow:
+def _canceled_at_the_end(stack: Stack) -> Workflow:
     engine = _engine(stack)
-    wid = engine.start([stage("first", "approval"), stage("never", "mark", {"first"})])
-    wf = _handled_until(engine, wid, lambda wf: by_ref(wf, "first").status == S.SUSPENDED)
-    Orchestrator(stack.queue, store=stack.store).cancel(wf, "ops", "not needed")
-    return engine.drive(wid)
+    wf = Workflow.create(application="repro", name="repro", stages=[stage("other", "mark"), stage("late", "mark")])
+    wf.status = S.RUNNING
+    stack.store.store(wf)
+    stack.store.cancel(wf.id, "ops", "not needed")
+    kind = wf.type.value
+    stack.queue.push(CancelStage(execution_type=kind, execution_id=wf.id, stage_id=by_ref(wf, "other").id))
+    stack.queue.push(CompleteWorkflow(execution_type=kind, execution_id=wf.id))
+    return engine.drive(wf.id)
 
 
 def _choice(ref: str, task: str, needs: set[str] | None = None, **context: Any) -> StageExecution:
@@ -134,7 +138,7 @@ ENDS: dict[str, tuple[Flow, str, S, EventType, str | None]] = {
     "refused jump": (_refused_jump, "source", S.TERMINAL, EventType.STAGE_FAILED, "Max jump count exceeded: 0/0"),
     "source of a jump": (_forward_jump, "source", S.SUCCEEDED, EventType.STAGE_COMPLETED, None),
     "passed by a jump": (_forward_jump, "passed", S.SKIPPED, EventType.STAGE_SKIPPED, None),
-    "canceled": (_canceled_before_its_start, "never", S.CANCELED, EventType.STAGE_CANCELED, None),
+    "canceled": (_canceled_at_the_end, "late", S.CANCELED, EventType.STAGE_CANCELED, None),
     "choice": (_choice_nobody_can_win, "one", S.TERMINAL, EventType.STAGE_FAILED, "meant to fail"),
     "skipped choice": (
         _choice_whose_last_member_is_skipped,

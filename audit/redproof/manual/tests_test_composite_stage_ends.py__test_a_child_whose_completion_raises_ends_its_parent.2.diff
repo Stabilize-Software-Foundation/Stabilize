@@ -1,0 +1,15 @@
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[sqlite-False-before]
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[sqlite-False-after]
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[postgres-False-before]
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[postgres-False-after]
+--- a/src/stabilize/handlers/complete_stage/fan_out.py
++++ b/src/stabilize/handlers/complete_stage/fan_out.py
+@@ -133,7 +133,7 @@
+                     parent_id,
+                     stage.name,
+                 )
+-                if parent_id:
++                if parent_id and phase is None:
+                     txn.push_message(
+                         ContinueParentStage(
+                             execution_type=execution.type.value,

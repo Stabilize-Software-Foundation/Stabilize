@@ -1,0 +1,11 @@
+test-id: tests/test_cost_by_workflow_size.py::test_joining_two_long_lists_compares_each_item_a_few_times
+--- a/src/stabilize/dag/merge.py
++++ b/src/stabilize/dag/merge.py
+@@ -118,6 +118,7 @@
+ 
+     def join(self, more: list[Any]) -> None:
+         try:
++            hash(self.items)
+             held = self._held if self._held is not None else set(map(_comparable, self.items))
+             candidates = [(item, _comparable(item)) for item in more]
+         except TypeError:

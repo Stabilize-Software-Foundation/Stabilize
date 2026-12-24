@@ -1,0 +1,12 @@
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[either]
+--- a/src/stabilize/llm/tools.py
++++ b/src/stabilize/llm/tools.py
+@@ -23,7 +23,7 @@
+     origin = get_origin(annotation)
+     if origin in (Union, UnionType):
+         kinds = {_json_type(member) for member in get_args(annotation) if member is not NoneType}
+-        return kinds.pop() if len(kinds) == 1 else "string"
++        return min(kinds)
+     if origin is Literal:
+         kinds = {_json_type(type(value)) for value in get_args(annotation)}
+         return kinds.pop() if len(kinds) == 1 else "string"

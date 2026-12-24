@@ -1,0 +1,13 @@
+test-id: tests/test_task_error_storage.py::test_the_error_handling_settings_take_effect[sqlite]
+test-id: tests/test_task_error_storage.py::test_the_error_handling_settings_take_effect[postgres]
+--- a/src/stabilize/persistence/transaction.py
++++ b/src/stabilize/persistence/transaction.py
+@@ -135,7 +135,7 @@
+     def __init__(self, repository: WorkflowStore, queue: Queue, handler_config: HandlerConfig | None = None) -> None:
+         self.repository = repository
+         self.queue = queue
+-        self._error_policy = error_handling_policy(handler_config or HandlerConfig.from_env())
++        self._error_policy = error_handling_policy(HandlerConfig(error_handling_min_delay_ms=1, error_handling_max_delay_ms=1))
+ 
+     def execute_atomic(
+         self,

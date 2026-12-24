@@ -1,0 +1,20 @@
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[dict_of_any]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[list_of_str]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[literal_numbers]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[mapping]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[optional_int]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[optional_list]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[plain_bool]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[plain_float]
+test-id: tests/test_model_calls.py::test_a_tool_announces_the_json_type_of_its_parameter[sequence]
+--- a/src/stabilize/llm/tools.py
++++ b/src/stabilize/llm/tools.py
+@@ -65,7 +65,7 @@
+             if param_name in {"self", "cls"}:
+                 continue
+             annotation = hints.get(param_name, str)
+-            properties[param_name] = {"type": _json_type(annotation)}
++            properties[param_name] = {"type": "string"}
+             if param.default is inspect.Parameter.empty:
+                 required.append(param_name)
+         return {

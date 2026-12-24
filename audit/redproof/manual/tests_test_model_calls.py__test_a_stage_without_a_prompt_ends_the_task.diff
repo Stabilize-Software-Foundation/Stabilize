@@ -1,0 +1,13 @@
+test-id: tests/test_model_calls.py::test_a_stage_without_a_prompt_ends_the_task
+--- a/src/stabilize/llm/tasks.py
++++ b/src/stabilize/llm/tasks.py
+@@ -71,8 +71,7 @@
+         if system:
+             messages.append(ChatMessage(role="system", content=system))
+         prompt = stage.context.get("prompt")
+-        if not prompt:
+-            raise ValueError("LLMTask needs 'prompt' or 'messages' in context")
++        prompt = prompt or ""
+         messages.append(ChatMessage(role="user", content=prompt))
+         return messages
+ 

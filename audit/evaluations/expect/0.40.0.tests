@@ -60,6 +60,7 @@ tests/test_events_match_state.py::test_a_replay_shows_a_stage_that_waits_for_its
 tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-refused jump]|{'source': 'RUNNING'} != {'source': 'TERMINAL'}
 tests/test_events_match_state.py::test_a_save_that_waited_for_a_lock_keeps_its_events[sqlite]|assert [] == [['asked'], ['answer']]
 tests/test_events_match_state.py::test_an_event_names_the_workflow_and_the_person_of_its_own_message[sqlite]|== {'SignalStageHandler'}
+tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-children]|0 events stage.failed for parent
 tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-passed by a jump]|0 events stage.skipped for passed
 tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-refused jump]|0 events stage.failed for source
 tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-source of a jump]|0 events stage.completed for source
@@ -161,8 +162,10 @@ tests/test_shell_placeholders.py::test_text_that_is_not_a_placeholder_is_left_al
 tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-fails]|live=NOT_STARTED
 tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-runs]|live=NOT_STARTED
 tests/test_slot_and_mutex_release.py::test_a_merge_that_waits_for_its_next_firing_holds_no_mutex[sqlite-merge]|RUNNING a=SUCCEEDED b=NOT_STARTED merge=NOT_STARTED
+tests/test_slot_and_mutex_release.py::test_a_processed_start_message_is_not_counted_as_one_that_is_still_to_come[sqlite]|(True, True) == (False, False)
 tests/test_slot_and_mutex_release.py::test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once[postgres]|, 'SUCCEEDED'] == ['RUNNING', 'SUCCEEDED']
 tests/test_slot_and_mutex_release.py::test_a_stage_that_waited_for_a_slot_is_recorded_as_started_once[sqlite]|RUNNING before=SUCCEEDED holder=NOT_STARTED waits=NOT_STARTED
+tests/test_slot_and_mutex_release.py::test_a_start_message_delivered_twice_does_not_strand_a_stage_that_waits_for_a_slot[sqlite]|RUNNING before=SUCCEEDED holder=SUCCEEDED waits=NOT_STARTED
 tests/test_slot_and_mutex_release.py::test_recovery_ends_a_workflow_whose_waiting_instance_can_never_start[sqlite]|plan=CANCELED plan_instance_0=NOT_STARTED plan_mi_join=NOT_STARTED
 tests/test_sqlite_maintenance.py::test_a_file_of_an_older_release_is_told_how_to_upgrade|Regex pattern did not match
 tests/test_sqlite_maintenance.py::test_events_are_purged_after_the_workflows_of_their_tenant_are_gone[postgres]|No tenant has rows; nothing to do

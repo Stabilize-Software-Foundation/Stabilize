@@ -1,0 +1,13 @@
+test-id: tests/test_failure_text.py::test_a_text_under_the_exception_key_does_not_stop_the_stage[sqlite]
+test-id: tests/test_failure_text.py::test_a_text_under_the_exception_key_does_not_stop_the_stage[postgres]
+--- a/src/stabilize/models/failure.py
++++ b/src/stabilize/models/failure.py
+@@ -18,7 +18,7 @@
+     if details is None or details == "":
+         return None
+     if not isinstance(details, dict):
+-        return str(details)
++        return None
+     for key in ("message", "error"):
+         if details.get(key):
+             return str(details[key])

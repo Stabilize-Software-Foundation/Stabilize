@@ -1,0 +1,12 @@
+test-id: tests/test_event_delivery_and_replay.py::test_an_event_goes_to_the_subscriber_it_was_published_to
+--- a/src/stabilize/events/bus.py
++++ b/src/stabilize/events/bus.py
+@@ -229,7 +229,7 @@
+                         return
+                     receiver, next_event = pending.popleft()
+                 try:
+-                    receiver.handler(next_event)
++                    subscription.handler(next_event)
+                     with self._lock:
+                         self._stats.events_delivered += 1
+                 except Exception as e:

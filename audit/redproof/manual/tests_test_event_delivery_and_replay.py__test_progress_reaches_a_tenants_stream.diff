@@ -1,0 +1,13 @@
+test-id: tests/test_event_delivery_and_replay.py::test_progress_reaches_a_tenants_stream[sqlite]
+test-id: tests/test_event_delivery_and_replay.py::test_progress_reaches_a_tenants_stream[postgres]
+--- a/src/stabilize/streaming.py
++++ b/src/stabilize/streaming.py
+@@ -95,7 +95,7 @@
+         # Recorder handles bus publication (deferred inside a txn scope).
+         recorder._record(event)
+     else:
+-        get_event_bus().publish(replace(event, tenant=current_tenant() or stage.execution.tenant))
++        get_event_bus().publish(replace(event, tenant=stage.execution.tenant))
+ 
+ 
+ class WorkflowStream:

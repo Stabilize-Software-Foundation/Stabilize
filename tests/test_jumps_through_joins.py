@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from stabilize import StageExecution, Task, TaskResult, Workflow
+from stabilize.handlers.jump_to_stage import handler as jump_handler
 from stabilize.handlers.jump_to_stage.traversal import get_downstream_stages
 from stabilize.models.stage import JoinType, SplitType
 from stabilize.models.status import WorkflowStatus as S
@@ -231,15 +232,16 @@ def test_the_jump_history_does_not_grow_without_a_bound(repository: Any, queue: 
 
 
 @pytest.mark.parametrize("kind", ["loop", "plain"])
-def test_the_log_names_the_limit_that_applies(repository: Any, queue: Any, caplog: Any, kind: str) -> None:
+def test_the_log_names_the_limit_that_applies(repository: Any, queue: Any, monkeypatch: Any, kind: str) -> None:
     eng = Engine(repository, queue, {"jump": Jump("a")})
     if kind == "loop":
         stages = LoopBuilder.while_loop("iteration_count < 2", [stage("a", "mark")], "L", 5)
     else:
         stages = [stage("a", "mark"), stage("check", "jump", {"a"})]
-    with caplog.at_level("INFO"):
-        eng.run(stages)
-    jumps = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Jumping from stage")]
+    logged: list[str] = []
+    monkeypatch.setattr(jump_handler.logger, "info", lambda text, *values: logged.append(text % values))
+    eng.run(stages)
+    jumps = [line for line in logged if line.startswith("Jumping from stage")]
     assert jumps
     if kind == "plain":
         assert all("jump #1/10" in line for line in jumps), jumps

@@ -1,0 +1,12 @@
+test-id: tests/test_identifier_line_breaks.py::test_a_name_that_ends_in_a_line_break_is_refused[cli-schema]
+--- a/src/stabilize/cli/config.py
++++ b/src/stabilize/cli/config.py
+@@ -15,7 +15,7 @@
+     from typing import Any
+ 
+ # Plain PostgreSQL identifier: interpolated into DDL, so nothing else is legal.
+-_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
++_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+ 
+ 
+ def validate_schema_name(schema: str) -> str:

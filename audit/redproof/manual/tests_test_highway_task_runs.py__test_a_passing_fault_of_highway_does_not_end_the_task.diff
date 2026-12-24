@@ -1,0 +1,17 @@
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[GET-408]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[GET-429]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[GET-503]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[POST-408]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[POST-429]
+test-id: tests/test_highway_task_runs.py::test_a_passing_fault_of_highway_does_not_end_the_task[POST-503]
+--- a/src/stabilize/tasks/highway/task.py
++++ b/src/stabilize/tasks/highway/task.py
+@@ -52,7 +52,7 @@
+ 
+ def is_retryable_status(code: int) -> bool:
+     """Whether Highway may answer the same request later: a timeout, a rate limit or a server error."""
+-    return code in (408, 429) or code >= 500
++    return code == 504
+ 
+ 
+ class HighwayTask(RetryableTask):
