@@ -1,0 +1,13 @@
+test-id: tests/test_late_upstreams.py::test_a_workflow_does_not_complete_before_an_outstanding_firing[sqlite-False]
+test-id: tests/test_late_upstreams.py::test_a_workflow_does_not_complete_before_an_outstanding_firing[postgres-False]
+--- a/src/stabilize/dag/startable.py
++++ b/src/stabilize/dag/startable.py
+@@ -18,7 +18,7 @@
+ IN_PROGRESS = frozenset(
+     {WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED}
+ )
+-_FIRED = frozenset({WorkflowStatus.SUCCEEDED, WorkflowStatus.FAILED_CONTINUE})
++_FIRED = frozenset({WorkflowStatus.FAILED_CONTINUE})
+ 
+ 
+ def by_ref_id(stages: Iterable[StageExecution]) -> dict[str, StageExecution]:

@@ -1,0 +1,14 @@
+test-id: tests/test_script_processes.py::test_a_script_may_begin_with_a_future_import[alone]
+test-id: tests/test_script_processes.py::test_a_script_may_begin_with_a_future_import[behind_a_docstring]
+test-id: tests/test_script_processes.py::test_a_script_may_begin_with_a_future_import[over_several_lines]
+--- a/src/stabilize/tasks/python.py
++++ b/src/stabilize/tasks/python.py
+@@ -66,7 +66,7 @@
+ 
+     Python accepts such an import only at the start of a file. The lines of the script keep their numbers.
+     """
+-    if "__future__" not in script:
++    if script:
+         return "", script
+     script = script.replace("\r\n", "\n").replace("\r", "\n")
+     try:

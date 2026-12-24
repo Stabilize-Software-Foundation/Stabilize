@@ -1,0 +1,13 @@
+test-id: tests/test_jumps_through_joins.py::test_the_jump_history_does_not_grow_without_a_bound[sqlite]
+test-id: tests/test_jumps_through_joins.py::test_the_jump_history_does_not_grow_without_a_bound[postgres]
+--- a/src/stabilize/handlers/jump_to_stage/handler.py
++++ b/src/stabilize/handlers/jump_to_stage/handler.py
+@@ -290,7 +290,7 @@
+                     "context_keys": (list(message.jump_context.keys()) if message.jump_context else []),
+                 }
+             )
+-            jump_history = jump_history[-JUMP_HISTORY_LIMIT:]
++            jump_history = jump_history[:]
+ 
+             if JUMP_COUNT in message.jump_context:
+                 counted = f"loop iteration {message.jump_context.get(LOOP_ITERATION)}, bounded by max_iterations"

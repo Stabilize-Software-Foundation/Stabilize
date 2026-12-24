@@ -1,0 +1,11 @@
+test-id: tests/test_cost_by_workflow_size.py::test_joined_lists_keep_order_and_equal_items_once[hashable]
+--- a/src/stabilize/dag/merge.py
++++ b/src/stabilize/dag/merge.py
+@@ -126,7 +126,6 @@
+             return
+         for item, known_as in candidates:
+             if known_as not in held:
+-                held.add(known_as)
+                 self.items.append(item)
+         self._held = held
+ 

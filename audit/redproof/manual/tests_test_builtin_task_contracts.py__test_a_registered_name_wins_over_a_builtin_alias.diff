@@ -1,0 +1,13 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_registered_name_wins_over_a_builtin_alias[noop]
+test-id: tests/test_builtin_task_contracts.py::test_a_registered_name_wins_over_a_builtin_alias[timer]
+test-id: tests/test_builtin_task_contracts.py::test_a_registered_name_wins_over_a_builtin_alias[wait]
+--- a/src/stabilize/tasks/registry.py
++++ b/src/stabilize/tasks/registry.py
+@@ -121,7 +121,6 @@
+         self._builtin_names.discard(name)
+         self._warn_if_stage_type(name)
+ 
+-        self._aliases.pop(name, None)
+         self._tasks[name] = task
+ 
+         # Register aliases

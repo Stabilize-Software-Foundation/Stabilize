@@ -1,0 +1,15 @@
+test-id: tests/test_nested_loops.py::test_an_inner_loop_starts_from_its_declared_variables_on_every_outer_pass[sqlite-while]
+test-id: tests/test_nested_loops.py::test_an_inner_loop_starts_from_its_declared_variables_on_every_outer_pass[sqlite-repeat_until]
+test-id: tests/test_nested_loops.py::test_an_inner_loop_starts_from_its_declared_variables_on_every_outer_pass[postgres-while]
+test-id: tests/test_nested_loops.py::test_an_inner_loop_starts_from_its_declared_variables_on_every_outer_pass[postgres-repeat_until]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -92,7 +92,7 @@
+     initial = stage.context.get(LOOP_INITIAL)
+     if stage.context.get(LOOP_NONCE) or not isinstance(initial, dict):
+         return stage.context
+-    return {**stage.context, **initial}
++    return stage.context
+ 
+ 
+ def _exit_ref(stage: StageExecution) -> str:

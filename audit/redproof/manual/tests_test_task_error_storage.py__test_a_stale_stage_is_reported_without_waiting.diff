@@ -1,0 +1,15 @@
+test-id: tests/test_task_error_storage.py::test_a_stale_stage_is_reported_without_waiting[sqlite-False]
+test-id: tests/test_task_error_storage.py::test_a_stale_stage_is_reported_without_waiting[sqlite-True]
+test-id: tests/test_task_error_storage.py::test_a_stale_stage_is_reported_without_waiting[postgres-False]
+test-id: tests/test_task_error_storage.py::test_a_stale_stage_is_reported_without_waiting[postgres-True]
+--- a/src/stabilize/persistence/transaction.py
++++ b/src/stabilize/persistence/transaction.py
+@@ -94,7 +94,7 @@
+     A ConcurrencyError is excluded: the transaction carries the version its stage
+     was read at, so only a caller that reads the stage again can store it.
+     """
+-    return is_deadlock_error(error) and not isinstance(error, ConcurrencyError)
++    return is_deadlock_error(error)
+ 
+ 
+ # Deadlock retry policy

@@ -28,6 +28,11 @@ processor (``start()``) also polls once per chain of messages, not once per
 message, which the synchronous count on this page does not show (see
 :doc:`processor`).
 
+From 0.41.0 a jump or a restart marks the messages that a worker holds for the stages
+it resets. Each message for a stage that has been reset is therefore looked up once,
+which adds one SELECT per message in the later passes of a loop. A stage that runs for
+the first time is not affected.
+
 Round trips (0.40.0)
 --------------------
 

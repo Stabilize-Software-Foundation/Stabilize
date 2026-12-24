@@ -1,0 +1,12 @@
+test-id: tests/test_task_error_storage.py::test_an_exception_that_cannot_describe_itself_is_named_by_its_type
+--- a/src/stabilize/errors/utils.py
++++ b/src/stabilize/errors/utils.py
+@@ -114,7 +114,7 @@
+     try:
+         return str(error)
+     except Exception as unreadable:
+-        return f"{type(error).__name__} (str() of it raised {type(unreadable).__name__})"
++        return type(unreadable).__name__
+ 
+ 
+ def truncate_error(message: str, max_bytes: int = 102_400) -> str:

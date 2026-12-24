@@ -1,0 +1,17 @@
+test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-N_OF_M]
+test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-DISCRIMINATOR]
+test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[sqlite-MULTI_MERGE]
+test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[postgres-N_OF_M]
+test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[postgres-DISCRIMINATOR]
+test-id: tests/test_stopped_branches.py::test_a_join_of_a_blocked_branch_and_the_loser_of_a_choice_does_not_keep_the_workflow_open[postgres-MULTI_MERGE]
+--- a/src/stabilize/dag/milestone.py
++++ b/src/stabilize/dag/milestone.py
+@@ -124,7 +124,7 @@
+     if _waits_on_milestone(stage) and stage.milestone_ref_id in held:
+         return True
+     upstreams = [known[ref_id] for ref_id in stage.requisite_stage_ref_ids if ref_id in known]
+-    live = [upstream.ref_id for upstream in upstreams if not is_dead_edge(stage, upstream)]
++    live = [upstream.ref_id for upstream in upstreams if not (is_dead_edge(stage, upstream) and upstream.ref_id in stage.context)]
+     stuck = sum(ref_id in held for ref_id in live)
+     if not stuck:
+         return False

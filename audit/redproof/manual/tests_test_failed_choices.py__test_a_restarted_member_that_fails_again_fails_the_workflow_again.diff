@@ -1,0 +1,24 @@
+test-id: tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[sqlite]
+test-id: tests/test_failed_choices.py::test_a_restarted_member_that_fails_again_fails_the_workflow_again[postgres]
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -131,4 +131,7 @@
+         return Settlement("winner", [m for m in others if not m.status.is_complete])
+     if status == WorkflowStatus.CANCELED and (execution.is_canceled or execution.status.is_complete):
+         return Settlement("canceled")
+-    return Settlement("last_failed" if all(m.status.is_complete for m in others) else "failed_loser")
++    if not all(m.status.is_complete for m in others):
++        return Settlement("failed_loser")
++    txn.acquire_claim(execution.id, key, FAILED_OWNER)
++    return Settlement("last_failed")
+--- a/src/stabilize/handlers/deferred_choice.py
++++ b/src/stabilize/handlers/deferred_choice.py
+@@ -119,7 +119,7 @@
+     others = other_members(repository, execution.id, stage)
+     txn.acquire_claim(execution.id, settle_row_key(group, stage.id), stage.id)
+     owner = txn.claim_owner(execution.id, key)
+-    if owner == FAILED_OWNER:
++    if owner == "":
+         txn.release_claims(execution.id, FAILED_OWNER)
+         owner = None
+     if owner == stage.id:

@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_python_task_keeps_its_result_when_stdout_is_truncated
+--- a/src/stabilize/tasks/python.py
++++ b/src/stabilize/tasks/python.py
+@@ -294,7 +294,7 @@
+             exit_code = result.returncode
+             truncated = False
+ 
+-            script_result = self._extract_result(stdout)
++            script_result = self._extract_result(stdout[:max_output_size])
+             clean_stdout = self._clean_stdout(stdout)
+ 
+             if len(clean_stdout) > max_output_size:

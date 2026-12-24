@@ -1,0 +1,13 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_numeric_reducer_accepts_branches_without_a_value[sqlite-min]
+test-id: tests/test_builtin_task_contracts.py::test_a_numeric_reducer_accepts_branches_without_a_value[postgres-min]
+--- a/src/stabilize/reducers.py
++++ b/src/stabilize/reducers.py
+@@ -84,7 +84,7 @@
+     "extend": _extend,
+     "sum": _sum,
+     "max": lambda values: max((v for v in values if v is not None), default=None),
+-    "min": lambda values: min((v for v in values if v is not None), default=None),
++    "min": lambda values: min(values, default=None),
+     "merge": _merge,
+     "first": lambda values: values[0] if values else None,
+     "last": lambda values: values[-1] if values else None,

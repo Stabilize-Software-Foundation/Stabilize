@@ -131,6 +131,9 @@ A URL without a user or port leaves them to libpq's defaults (``PGUSER``,
 to libpq. ``MG_SCHEMA`` and ``MG_HISTORY_SCHEMA`` apply only when the URL names
 neither.
 
+``monitor``, ``prune-signals``, ``prune-processed``, ``purge-workflows`` and ``purge-events`` read
+``?schema=`` and ``MG_SCHEMA`` in the same way and work on the tables of that schema.
+
 Sharing a schema with your own migretti history
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -407,7 +410,9 @@ processes again only after ``mg-up`` prints OK.
     stabilize mg-check-grants --role "$RUNTIME_ROLE" --db-url "$DSN"
 
 ``mg-up`` adds the tenant column and the mode record and keeps the schema in single-tenant
-mode. Grant the runtime role ``SELECT ON stabilize_tenancy``. Nothing in the workflow
+mode. Grant the runtime role ``SELECT ON stabilize_tenancy``. A grant ``ON ALL TABLES`` covers the
+tables that existed when it ran. If yours ran before ``mg-up`` created this table, the engine refuses
+each statement with ``TenancyModeError`` until you grant it. Nothing in the workflow
 code changes. A row-level security setup of your own keeps working, and
 ``PoolOptions(tenant_setting=...)`` is available when you want the engine to set your
 setting on each transaction.
@@ -472,7 +477,8 @@ raises ``TenantMismatchError``.
 The runtime role needs ``SELECT`` on ``stabilize_tenancy``, and ``mg-check-grants``
 reports whether it has it. Never put a row-level security policy on that table. The
 monitor takes ``--tenant NAME`` or ``--all-tenants``. In tenancy mode one of them is
-required.
+required. With ``--all-tenants`` the monitor lists the workflows of every tenant and does not
+open or change them. Start it with ``--tenant NAME`` for that.
 
 The fence
 ~~~~~~~~~

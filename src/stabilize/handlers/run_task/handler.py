@@ -97,7 +97,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
     ) -> None:
         super().__init__(queue, repository, retry_delay, handler_config, event_recorder=event_recorder)
         self.task_registry = task_registry
-        self.txn_helper = TransactionHelper(repository, queue)
+        self.txn_helper = TransactionHelper(repository, queue, self.handler_config)
         self.timeout_manager = TimeoutManager(self.handler_config.default_task_timeout_seconds)
 
         # Create backoff calculator from config
@@ -181,7 +181,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
                     str(e),
                     self.repository,
                     self.txn_helper,
-                    self.retry_on_concurrency_error,
+                    self.retry_error_save,
                 )
                 return
 
@@ -193,7 +193,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
                     message,
                     self.repository,
                     self.txn_helper,
-                    self.retry_on_concurrency_error,
+                    self.retry_error_save,
                 )
                 return
 
@@ -259,7 +259,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
                         f"Stage exceeded timeout ({stage_elapsed_ms}ms > {stage_timeout_ms}ms)",
                         self.repository,
                         self.txn_helper,
-                        self.retry_on_concurrency_error,
+                        self.retry_error_save,
                     )
                     return
 
@@ -392,7 +392,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
                     self.repository,
                     self.txn_helper,
                     self._get_backoff_period,
-                    self.retry_on_concurrency_error,
+                    self.retry_error_save,
                 )
             except VerificationError as e:
                 logger.error("Verification failed for task %s: %s", task_model.name, e)
@@ -403,7 +403,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
                     str(e),
                     self.repository,
                     self.txn_helper,
-                    self.retry_on_concurrency_error,
+                    self.retry_error_save,
                 )
             except (TenancyModeChanged, TenantMismatchError, TenantContextError):
                 raise
@@ -425,7 +425,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
                     self.repository,
                     self.txn_helper,
                     self._get_backoff_period,
-                    self.retry_on_concurrency_error,
+                    self.retry_error_save,
                 )
             except CONVERTED_BASE_EXCEPTIONS as e:
                 logger.error("Task %s raised %s", task_model.name, type(e).__name__)
@@ -438,7 +438,7 @@ class RunTaskHandler(StabilizeHandler[RunTask], RunTaskSavingMixin):
                     self.repository,
                     self.txn_helper,
                     self._get_backoff_period,
-                    self.retry_on_concurrency_error,
+                    self.retry_error_save,
                 )
             else:
                 self._save_result(task_model, result, message)

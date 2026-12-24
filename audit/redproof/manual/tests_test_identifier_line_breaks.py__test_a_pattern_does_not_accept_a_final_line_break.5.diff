@@ -1,0 +1,12 @@
+test-id: tests/test_identifier_line_breaks.py::test_a_pattern_does_not_accept_a_final_line_break[queue-table]
+--- a/src/stabilize/cli/queue_table_cli.py
++++ b/src/stabilize/cli/queue_table_cli.py
+@@ -15,7 +15,7 @@
+ if TYPE_CHECKING:
+     from pathlib import Path
+ 
+-NAME_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}\Z")
++NAME_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+ 
+ 
+ def _fence(conn: Any, schema: str, table: str) -> None:

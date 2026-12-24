@@ -10,6 +10,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.models.failure import error_in
 from stabilize.models.stage.completion_records import clear_completion
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import (
@@ -129,13 +130,10 @@ class CompleteTaskHandler(StabilizeHandler[CompleteTask]):
                 workflow_id = stage.execution.id
                 self.set_event_context(workflow_id)
                 if message.status.is_failure:
-                    error = "Task failed"
-                    if task.task_exception_details:
-                        error = task.task_exception_details.get("exception", str(task.task_exception_details))
                     self.event_recorder.record_task_failed(
                         task,
                         workflow_id=workflow_id,
-                        error=error,
+                        error=error_in(task.task_exception_details) or "Task failed",
                         source_handler="CompleteTaskHandler",
                     )
                 elif message.status == WorkflowStatus.SKIPPED:

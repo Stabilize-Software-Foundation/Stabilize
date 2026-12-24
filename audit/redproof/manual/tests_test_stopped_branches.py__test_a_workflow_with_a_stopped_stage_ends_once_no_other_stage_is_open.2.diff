@@ -1,0 +1,27 @@
+test-id: tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_ends_once_no_other_stage_is_open[postgres-NOT_STARTED-False]
+test-id: tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_ends_once_no_other_stage_is_open[postgres-RUNNING-False]
+test-id: tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_ends_once_no_other_stage_is_open[postgres-SUSPENDED-False]
+test-id: tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_ends_once_no_other_stage_is_open[postgres-PAUSED-False]
+test-id: tests/test_stopped_branches.py::test_a_workflow_with_a_stopped_stage_ends_once_no_other_stage_is_open[postgres-BUFFERED-False]
+--- a/src/stabilize/persistence/postgres/decisions.py
++++ b/src/stabilize/persistence/postgres/decisions.py
+@@ -115,7 +115,7 @@
+     }
+     rows = rows_of(conn, _WORKFLOW_STATEMENTS, key)
+     workflow_rows, stage_rows, task_rows = rows
+-    if workflow_rows and workflow_rows[0]["waits"]:
++    if False:
+         return None
+     if workflow_rows and not (stage_rows and task_rows):
+         return load_workflow(conn, execution_id, tenant)
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -228,7 +228,7 @@
+             self._fire_again(due, message)
+             return None
+ 
+-        goes_on = can_go_on(stages)
++        goes_on = False
+         if WorkflowStatus.STOPPED in statuses and not goes_on:
+             if self._should_override_success(execution):
+                 return WorkflowStatus.TERMINAL

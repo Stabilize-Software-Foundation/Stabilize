@@ -130,7 +130,9 @@ condition was false.
 Supported expression syntax:
 
 - Comparisons: ``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``, ``in``, ``not in``
-- Boolean: ``and``, ``or``, ``not``
+- Boolean: ``and``, ``or``, ``not``. ``and`` and ``or`` stop at the first operand that decides
+  the result, as they do in Python, and ``a is not None and a.size > 1`` is safe for a missing
+  ``a`` (from 0.41.0)
 - Literals: strings, numbers, ``True``, ``False``, ``None``
 - Context lookups: ``key_name``, ``nested.key``, ``dict["key"]``
 
@@ -163,6 +165,9 @@ is pruned too, rather than firing on a path no token reached.
    If you were relying on that, the branch you want should be selected by the
    split's condition rather than reached around it.
 
+The conditions of a split are not evaluated when the splitting stage is itself skipped, by
+``stageEnabled`` or because its milestone has passed. All stages behind it then start.
+
 ``stageEnabled`` is deliberately **not** a prune. A stage disabled that way still
 lets its successor run, so a skipped optional step in a linear pipeline behaves
 as it always has. Use ``split_type=SplitType.OR`` with ``split_conditions`` when
@@ -171,9 +176,7 @@ you want the whole branch gated.
 OR-Join / Structured Synchronizing Merge (WCP-7)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Wait only for **activated** branches from a paired OR-split. Set
-``join_type=JoinType.OR``. The OR-split records activated branch ref_ids in
-the join stage's context under ``_activated_branches``:
+Wait only for the branches that a paired OR-split chose. Set ``join_type=JoinType.OR``:
 
 .. code-block:: python
 
@@ -186,8 +189,11 @@ the join stage's context under ``_activated_branches``:
         ...
     )
 
-The merge stage fires as soon as all **activated** upstreams complete. Skipped
-branches are ignored.
+The split marks the branches it did not choose as pruned (see `Branch pruning`_), and the join
+takes no account of an edge from a pruned branch. The merge stage starts when the remaining
+upstreams have completed. An ``AND`` join behind the same split ignores pruned edges too. A join
+whose context holds a list of ref_ids under ``_activated_branches`` waits for those upstreams
+only. The engine reads that key and does not write it.
 
 Multi-Merge (WCP-8)
 ~~~~~~~~~~~~~~~~~~~~
@@ -205,7 +211,20 @@ synchronization. Three upstreams means the merge stage runs three times:
     )
 
 Each firing can tell which branch triggered it via
-``stage.context["_mm_trigger"]``.
+``stage.context["_mm_trigger"]``. An upstream that an OR-split did not choose starts no firing. A
+jump to a multi-merge stage runs it once, without a trigger. Up to 0.40.0 a jump back to it ran it once
+for each upstream.
+
+An upstream may complete after the merge stage has. The merge stage then runs once more, and the
+workflow does not complete before it has. Each firing also runs the before-stages and after-stages of
+the merge stage. Up to 0.40.0 an upstream that was slower than a whole firing started none. A workflow
+that is canceled before the last firing has run ends ``CANCELED``.
+
+When a backward jump resets the merge stage, the merge stage runs for each upstream that completes
+again after the jump. An upstream outside the path of the jump does not complete again. It starts a
+firing only if the jump interrupted the one it had started before. When no upstream completes again,
+for example because a split now leaves the merge stage out, the merge stage runs once, without a
+trigger.
 
 Three limits, stated rather than implied:
 
@@ -252,6 +271,10 @@ A discriminator or an N-of-M join starts once. An upstream that completes after 
 started runs to its end and does not start the join again. The workflow completes when the
 stages after the join and the remaining upstreams have all completed.
 
+When a branch has reached the join and too few others are left for the threshold, the join ends
+TERMINAL. A join that all branches have left out is SKIPPED. Up to 0.40.0 it waited for
+``max_stage_wait_retries`` deliveries of its ``StartStage``, one hour with the default settings.
+
 Until 0.39.0 a join that had completed left its workflow RUNNING after the last upstream
 completed. A join that was still running at that moment was marked TERMINAL after
 ``max_stage_wait_retries`` deliveries of its ``StartStage``.
@@ -297,10 +320,18 @@ give it. This group therefore decides on completion.
   are pruned (a running task is cancelled and its ``on_cancel`` hook runs). Use it for a
   timer against a signal wait: the timer only wins if it fires before the signal arrives.
   A member that fails while a sibling is still live is pruned, marked
-  ``_deferred_choice_failed`` and keeps its ``exception``. When every member has failed,
-  the group fails once.
+  ``_deferred_choice_failed`` and keeps its ``exception``. When no other member can win any more,
+  because it failed, was skipped or canceled, or waits behind a halted stage, the group fails: the
+  member that failed last ends TERMINAL. If all members are skipped, nothing has failed and the
+  workflow goes on. A member that is running when the workflow is canceled ends CANCELED.
 
-All members of a group must name the same mode. ``Workflow.create`` refuses a mix.
+All members of a group must name the same mode. ``Workflow.create`` refuses a mix. A member that
+was skipped, for example by ``stageEnabled``, has not decided the choice and leaves it open for the
+others.
+
+When a member of a group that nobody won is restarted, or run again by a jump, its new result decides the
+choice. It wins if it completes, and the group fails again if it does not. After a member has won, a
+restarted loser is pruned again.
 
 .. code-block:: python
 
@@ -314,8 +345,8 @@ All members of a group must name the same mode. ``Workflow.create`` refuses a mi
 Milestone Gating (WCP-18)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-An activity is only enabled when a milestone stage is in a required status. If
-the milestone has already passed, the activity is skipped:
+A gated stage starts only while its milestone stage is in the required status. If the milestone
+has already passed, the gated stage is skipped:
 
 .. code-block:: python
 
@@ -326,6 +357,15 @@ the milestone has already passed, the activity is skipped:
         milestone_status="RUNNING",
         ...
     ),
+
+When the gated stage is ready before its milestone, it stays ``NOT_STARTED``. The engine looks at
+the gate again when the milestone starts and when it completes, and also every
+``STABILIZE_HANDLER_RETRY_DELAY_S`` seconds (15 by default). A milestone that sits behind a halted
+stage can no longer be reached, and the gated stage is then skipped.
+
+``Workflow.create`` raises ``ValueError`` for a ``milestone_status`` that is not a status name, and
+for a milestone that cannot be reached before the stage it gates has run. Up to 0.40.0 a stage whose
+milestone had not started yet was started at once.
 
 Mutual Exclusion / Critical Section (WCP-17, 39, 40)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -354,6 +394,8 @@ SKIPPED: the engine brings its queued start forward in a transaction that follow
 the holder's commit. After a holder that ends TERMINAL, CANCELED or STOPPED the
 blocked stage is looked at on its next check, and it starts only if the workflow is
 still running.
+
+A multi-merge stage holds its mutex while it runs. Between two runs another stage can take it.
 
 A mutex admits one stage. To admit N stages at a time, give them a
 ``concurrency_key`` (see `Stage Concurrency Limits`_).
@@ -394,6 +436,34 @@ Cancel all stages in a named region at once. Tag stages with
         execution_id=workflow.id,
         region="evidence_access",
     ))
+
+The other branches go on, and the stages behind a canceled one stay ``NOT_STARTED``.
+
+When a Branch Halts
+~~~~~~~~~~~~~~~~~~~
+
+A stage that ends ``TERMINAL`` ends the workflow as ``TERMINAL``, and the stages that still run are
+canceled. The context of the stage can change that:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Context of the stage
+     - After a failure
+   * - ``continuePipelineOnFailure: True``
+     - The stage ends ``FAILED_CONTINUE``, and the stages behind it run.
+   * - ``failPipeline: False``
+     - The stage ends ``STOPPED``. The stages behind it do not run, and the other branches do.
+   * - ``failPipeline: False`` and ``completeOtherBranchesThenFail: True``
+     - As above, and the workflow ends ``TERMINAL`` after the other branches.
+
+A workflow with a ``STOPPED`` or ``CANCELED`` stage ends when no other stage can run. A branch that is
+suspended, paused or buffered counts as one that can. A join that waits for a stage behind the halted
+one does not. The result is ``CANCELED`` if a stage was canceled and ``SUCCEEDED`` otherwise.
+
+Up to 0.40.0 such a join kept the workflow ``RUNNING`` when the last branch to complete led into it. A
+``STOPPED`` stage ended the workflow while another branch was suspended.
 
 
 Trigger Patterns (Signals)
@@ -490,7 +560,10 @@ enters ``SUSPENDED`` status:
     ))
 
 Signal data is available in the resumed task via ``stage.context["_signal_name"]``
-and ``stage.context["_signal_data"]``.
+and ``stage.context["_signal_data"]``. Both keys are removed when the next task of the stage starts.
+Two approval tasks in one stage therefore need two signals. Up to 0.40.0 the second one read the
+first one's signal. A later task that needs the data should take it from an output of the task that
+received it.
 
 .. warning::
 
@@ -580,6 +653,10 @@ Use ``LoopBuilder`` for structured while and repeat-until patterns:
         loop_ref_prefix="test_loop",
     )
 
+A body stage that names requisites among the other body stages keeps them, and the body can hold
+parallel branches. A body stage without one follows the stage before it in the list. Up to 0.40.0
+the builder replaced the requisites by a chain.
+
 **Loop state.** The condition publishes the loop's variables as outputs, and the
 loop-back carries them forward on the jump. A body stage therefore reads the
 current values from ``stage.context`` and returns updated ones as
@@ -597,6 +674,26 @@ Return loop state as **outputs**. Mutating ``stage.context`` in place does not
 persist: the stage is reloaded from the store before a task's result is
 processed.
 
+**Working through a list.** Move a position and leave the list as it is:
+
+.. code-block:: python
+
+    class ProcessItem(Task):
+        def execute(self, stage):
+            position = stage.context["position"]
+            handle(stage.context["items"][position])
+            return TaskResult.success(outputs={"position": position + 1})
+
+    stages = LoopBuilder.while_loop(
+        condition="position < total",
+        body_stages=[process_item],
+        context={"items": items, "position": 0, "total": len(items)},
+    )
+
+A body that returns ``{"items": items[1:]}`` does not shorten the list. The outputs of the condition
+and of the body are merged, and the merge joins lists (see :doc:`data_flow`). A loop that waits for
+such a list to become empty ends at ``max_iterations``.
+
 **The condition's identifiers must exist.** A condition naming something nothing
 publishes fails the stage and names the identifier, rather than evaluating to
 ``False`` and spinning silently to the bound. In the ``repeat_until`` example
@@ -604,12 +701,22 @@ above, the body must publish ``tests_passed``.
 
 **Reaching max_iterations** exits the loop and lets the workflow continue past
 it, carrying ``loop_exhausted: True`` downstream and recording
-``FAILED_CONTINUE`` on the loop's terminating stage. A ``while`` loop that never
-satisfies its guard is a bug, so it is visible — but it does not halt the
-workflow, and a post-loop stage can branch on ``loop_exhausted`` to compensate.
+``FAILED_CONTINUE`` on the loop's terminating stage. The workflow carries on, and a
+stage behind the loop can branch on ``loop_exhausted``. The body runs at most
+``max_iterations`` times in both kinds of loop. Up to 0.40.0 a ``repeat_until`` loop ran it once
+more.
 
-**Nesting works.** An inner loop gets a full, independent budget on every pass of
-the outer loop.
+``max_iterations`` is the only limit on a loop made by ``LoopBuilder``. Each pass is a jump that
+starts the jump count again, and ``_max_jumps`` does not end such a loop. The log line of a pass
+reads ``loop iteration 3, bounded by max_iterations``.
+
+**Nested loops.** On each pass of the outer loop the inner loop starts with its full
+``max_iterations`` and with the ``context`` its builder was given. ``loop_iteration`` in a condition
+is the count of that loop in its current pass. Up to 0.40.0 the inner loop overwrote the count of
+the outer one, and a nest of two loops could run without end.
+
+A body stage that skips itself through ``stageEnabled`` or fails with ``continueOnFailure`` does not
+end the loop.
 
 Recursion / Sub-Workflows (WCP-22)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -636,7 +743,15 @@ Use ``SubWorkflowTask`` to start a child workflow and wait for its completion:
         ...
     )
 
-Recursion depth is tracked via ``_recursion_depth`` (default max: 10). The ``stages``
+``_recursion_depth`` in the workflow context counts how deep a workflow is nested. The default
+maximum is 10. Running the same stage again in a loop does not add to it.
+
+The task returns ``sub_workflow_id``, ``sub_workflow_status`` and ``sub_workflow_outputs``.
+``sub_workflow_outputs`` holds the outputs of the child's stages, merged in the order the stages
+ran, and the keys of an ``outputs`` map in the child's context when it has one. Up to 0.40.0 it
+held only that map and was empty for most children.
+
+The ``stages``
 list holds plain dictionaries, because the configuration lives in the stage context and is
 stored as JSON; ``stabilize.models.stage.definition.stage_to_definition`` produces one from a
 ``StageExecution``.
@@ -775,11 +890,14 @@ requisite, as ``report`` does above. With no instance added, the join runs when 
 completes. Until 0.37.0 ``create_dynamic(initial_count=0)`` returned an empty list, and a join
 built for initial instances did not wait for added ones.
 
-An added instance starts when it is added, while the parent is still RUNNING. An initial
-instance starts when the parent completes, as the instances of ``create_fixed`` do. The parent
-has not finished when an added instance starts, and its final outputs are not available to that
-instance. Pass what the instance needs in its context. An instance added before the parent has
-started runs when the parent completes.
+An added instance starts when it is added, provided that the parent has started. It also starts
+while the parent is ``SUSPENDED`` or ``PAUSED``, and a parent can therefore wait for the instances it
+has added. Up to 0.40.0 an instance whose parent was suspended or paused started only when the
+parent had completed. The parent has not finished when an added instance starts, and its final
+outputs are not available to that instance. Pass what the instance needs in its context. An instance
+added before the parent has started runs when the parent completes.
+
+An initial instance starts when the parent completes, as the instances of ``create_fixed`` do.
 
 Instances are accepted until the parent completes. ``add_multi_instance`` runs in the calling
 thread and returns the instance once it is stored, together with its place in the join and its
@@ -1018,6 +1136,14 @@ Execution Order
 
 The ``ContinueParentStageHandler`` manages transitions between synthetic stages and notifies the parent when all children complete.
 
+``graph.append(stage)`` adds a stage that waits for the one appended before it, and ``graph.add(stage)`` adds one that waits for
+nothing. Up to 0.40.0 the second ``append`` on a graph raised ``ValueError``.
+
+A stage that is entered again by a jump, a loop or ``Orchestrator.restart()`` runs the before-stages and after-stages it already
+has, and their own synthetic stages, once more. ``before_stages()`` is not called a second time. On-failure stages of the earlier
+run are removed. Up to 0.40.0 each pass planned the before-stages again: with a fixed ``ref_id`` the workflow stopped there, and
+without one the second pass ran the setup twice and the third pass three times.
+
 Stage Concurrency Limits
 ------------------------
 
@@ -1054,6 +1180,10 @@ reset to NOT_STARTED by a jump, or by being removed. Two cases start nothing:
   NOT_STARTED;
 * when the workflow is canceled, the stages that waited are CANCELED without
   starting.
+
+A stage can lose its readiness while it waits, for example when a stage it requires is canceled or
+restarted. It then leaves the line and the slot goes to the next stage. When the stage it requires has
+completed again, it joins the line at the end.
 
 Each waiting stage also keeps one queued ``StartStage`` that looks at the slots
 again. Its delay starts at ``STABILIZE_HANDLER_RETRY_DELAY_S`` (15 s), grows to the
@@ -1139,6 +1269,16 @@ Use ``TaskResult.jump_to()`` to redirect execution to another stage:
 
 The target stage is reset to ``NOT_STARTED`` and re-executed with the merged context.
 
+The target starts at once and does not wait for its upstreams.
+
+A jump back also resets the stages on the paths between the target and the jumping stage, joins
+included, and the stages behind them. A branch that is not on such a path keeps its result.
+
+A jump forward marks the stages it passes over as ``SKIPPED`` and the jumping stage as
+``SUCCEEDED``. A stage beside the jump path that was waiting for one of them is then evaluated. Up
+to 0.40.0 such a stage, for example a join behind the jumping stage, stayed ``NOT_STARTED`` and the
+workflow did not end.
+
 Jump Count Limiting
 ~~~~~~~~~~~~~~~~~~~
 
@@ -1152,7 +1292,8 @@ To prevent infinite loops, jump count is tracked and limited:
 - A jump issued by an instance that was added at run time, back to its parent or to a stage
   before it, is counted on the parent in ``_mi_instance_jumps``. Each pass adds new instances,
   and a count kept on the instance would start at zero every time.
-- Jump history recorded in ``_jump_history`` for debugging
+- ``_jump_history`` in the stage context holds the last 100 jumps, for debugging
+- Loops made by ``LoopBuilder`` are limited by ``max_iterations`` and not by ``_max_jumps``
 
 .. code-block:: python
 
@@ -1186,6 +1327,36 @@ Stateful Retries
                 )
 
 The ``context_update`` dict is merged into ``stage.context`` before the retry, allowing tasks to resume from where they left off.
+
+``retry_after`` is a number of seconds up to one year. Zero, a negative number, infinity and NaN are
+ignored, and the engine's own backoff applies. A ``context_update`` that cannot be stored as JSON
+ends the task with an error that names it.
+
+Restarting a stage
+~~~~~~~~~~~~~~~~~~
+
+``Orchestrator.restart(execution, stage_id)`` runs a completed stage again. It resets the stage and its
+synthetic children, and it returns a workflow that had ended to ``RUNNING``. A restart of a stage in
+a canceled workflow is refused.
+
+Stages behind the restarted one that are ``NOT_STARTED`` start when it completes. When the restart
+reopens a workflow, the other stages that were ready to start when it ended start as well. Stages that have
+completed keep their status and their outputs and do not run again. To run them on the new outputs,
+restart them one after the other in the order of the graph, or let a task in the first of them use
+``TaskResult.jump_to()``.
+
+A stage that requires the restarted one waits for its new outputs. A stage further behind, whose own
+upstreams have all completed, can start while the restarted stage is still running. It gets the outputs
+of the last complete run, which the stage between them has used as well. The same applies to the stages
+that a backward jump runs again and to a multi-merge stage between two firings. Up to 0.40.0 such a stage
+started without these outputs.
+
+A restarted stage does not start when a stage it requires has not run and cannot run any more. The
+engine then logs a warning, and a workflow that the restart had reopened ends again. Restart the missing
+upstream first.
+
+A join that is restarted still leaves out the branches that a split did not choose. A stage that was
+skipped because a split did not choose it runs when it is restarted.
 
 
 StageExecution Control-Flow Fields Reference
@@ -1251,6 +1422,30 @@ All fields added to ``StageExecution`` for advanced control-flow patterns:
      - Named region for group cancellation
 
 
+Flow Control in a Launcher Definition
+-------------------------------------
+
+``WorkflowLauncher`` reads workflows from dictionaries, for example from a JSON file. A stage names its
+flow control in camelCase beside ``refId`` and ``requisiteStageRefIds``:
+
+.. code-block:: python
+
+    {
+        "refId": "merge",
+        "type": "deploy",
+        "requisiteStageRefIds": ["eu", "us", "asia"],
+        "joinType": "n_of_m",
+        "joinThreshold": 2,
+        "mutexKey": "production",
+    }
+
+The keys are ``joinType``, ``joinThreshold``, ``splitType``, ``splitConditions``, ``mutexKey``,
+``concurrencyKey``, ``concurrencyLimit``, ``deferredChoiceGroup``, ``milestoneRefId``,
+``milestoneStatus``, ``cancelRegion`` and ``outputReducers``. Each sets the ``StageExecution`` field of
+the same name in snake_case. A join or split type may be written in any letter case, and an unknown one
+raises ``ValueError``. Up to 0.40.0 the launcher put these keys into the stage context, where they had no
+effect.
+
 Key Files
 ---------
 
@@ -1258,7 +1453,7 @@ Key Files
 *   ``src/stabilize/dag/graph.py`` - StageGraphBuilder
 *   ``src/stabilize/dag/readiness.py`` - Readiness evaluation with join type dispatch
 *   ``src/stabilize/expressions.py`` - Safe expression evaluator for conditions
-*   ``src/stabilize/models/stage.py`` - JoinType, SplitType enums, all control-flow fields
+*   ``src/stabilize/models/stage/`` - JoinType, SplitType enums, all control-flow fields
 *   ``src/stabilize/models/multi_instance.py`` - MultiInstanceConfig dataclass
 *   ``src/stabilize/stages/multi_instance_builder.py`` - MultiInstanceBuilder
 *   ``src/stabilize/stages/loop_builder.py`` - LoopBuilder for structured loops
@@ -1268,5 +1463,5 @@ Key Files
 *   ``src/stabilize/handlers/cancel_region.py`` - CancelRegionHandler
 *   ``src/stabilize/handlers/add_multi_instance.py`` - AddMultiInstanceHandler
 *   ``src/stabilize/handlers/continue_parent_stage.py`` - ContinueParentStageHandler
-*   ``src/stabilize/handlers/jump_to_stage.py`` - JumpToStageHandler for dynamic routing
-*   ``src/stabilize/errors.py`` - TransientError with context_update parameter
+*   ``src/stabilize/handlers/jump_to_stage/`` - JumpToStageHandler for dynamic routing
+*   ``src/stabilize/errors/`` - TransientError with context_update parameter

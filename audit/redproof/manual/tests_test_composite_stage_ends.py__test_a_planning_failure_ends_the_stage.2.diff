@@ -1,0 +1,15 @@
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[sqlite-False-none]
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[sqlite-True-none]
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[postgres-False-none]
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[postgres-True-none]
+--- a/src/stabilize/handlers/start_stage/starting.py
++++ b/src/stabilize/handlers/start_stage/starting.py
+@@ -399,7 +399,7 @@
+ 
+         # Atomic: store planned stage + push all start messages together
+         stage.context.pop(CLAIM_MESSAGE, None)
+-        stage.context.pop(PLANNING_FAILED, None)
++        stage.context[PLANNING_FAILED] = True
+         with self.repository.transaction(self.queue) as txn:
+             txn.store_stage(stage)
+             for synthetic in planned:

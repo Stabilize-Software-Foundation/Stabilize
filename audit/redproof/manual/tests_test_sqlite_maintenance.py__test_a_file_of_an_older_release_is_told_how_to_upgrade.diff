@@ -1,0 +1,12 @@
+test-id: tests/test_sqlite_maintenance.py::test_a_file_of_an_older_release_is_told_how_to_upgrade
+--- a/src/stabilize/persistence/schema_check.py
++++ b/src/stabilize/persistence/schema_check.py
+@@ -19,7 +19,7 @@
+ ACTIVITY_TRIGGER = "stabilize_activity"
+ _UPGRADE = {
+     "postgres": "run stabilize mg-up",
+-    "sqlite": "open the file once with SqliteWorkflowStore(..., create_tables=True), which applies the migrations",
++    "sqlite": "run stabilize mg-up",
+ }
+ ACTIVITY_TABLES = ("pipeline_executions", "stage_executions", "task_executions")
+ 

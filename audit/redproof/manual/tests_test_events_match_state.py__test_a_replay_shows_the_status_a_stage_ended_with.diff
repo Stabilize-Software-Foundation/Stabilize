@@ -1,0 +1,24 @@
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[sqlite-threshold]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_the_status_a_stage_ended_with[postgres-threshold]
+--- a/src/stabilize/events/replay.py
++++ b/src/stabilize/events/replay.py
+@@ -337,8 +337,7 @@
+             stage["status"] = "CANCELED"
+ 
+         elif event.event_type == EventType.STATUS_CHANGED and event.data.get("new_status"):
+-            stage["status"] = event.data["new_status"]
+-            if stage["status"] == "NOT_STARTED":
++            if event.data["new_status"] == "NOT_STARTED":
+                 for key in _OF_ONE_RUN:
+                     stage.pop(key, None)
+ 
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -257,7 +257,6 @@
+         stage.context["exception"] = {"details": {"error": reason}}
+         with self.repository.transaction(self.queue) as txn:
+             txn.store_stage(stage)
+-            self.record_stage_end(stage)
+             self.mark_in(txn, message, "StartStage")
+             txn.push_message(self._complete_stage(message))
+ 

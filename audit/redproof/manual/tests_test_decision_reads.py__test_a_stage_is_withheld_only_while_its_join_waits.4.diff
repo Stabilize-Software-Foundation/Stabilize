@@ -1,0 +1,25 @@
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-AND-jump]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-AND-pruned_from]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-AND-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-AND-slot]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-OR-none]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-OR-jump]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-OR-pruned_from]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-OR-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-OR-slot]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-DISCRIMINATOR-none]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-DISCRIMINATOR-jump]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-DISCRIMINATOR-pruned_from]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-DISCRIMINATOR-dynamic]
+test-id: tests/test_decision_reads.py::test_a_stage_is_withheld_only_while_its_join_waits[postgres-DISCRIMINATOR-slot]
+--- a/src/stabilize/persistence/postgres/decisions.py
++++ b/src/stabilize/persistence/postgres/decisions.py
+@@ -95,7 +95,7 @@
+         "halted": list(HALTED),
+     }
+     rows = rows_of(conn, _STAGE_STATEMENTS, key)
+-    if rows[0] and rows[0][0]["waits"]:
++    if rows[0]:
+         return None
+     stage: StageExecution = assemble_stage(stage_id, rows)
+     return stage

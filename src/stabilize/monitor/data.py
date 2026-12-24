@@ -6,6 +6,7 @@ import contextlib
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from stabilize.models.failure import error_in
 from stabilize.models.status import WorkflowStatus
 from stabilize.monitor.models import (
     MonitorData,
@@ -290,7 +291,7 @@ class MonitorDataFetcher:
                     status=task.status,
                     start_time=task.start_time,
                     end_time=task.end_time,
-                    error=self._task_error(task.task_exception_details),
+                    error=error_in(task.task_exception_details),
                 )
                 for task in sorted(stage.tasks, key=lambda t: (t.start_time is None, t.start_time or 0))
             ]
@@ -315,15 +316,6 @@ class MonitorDataFetcher:
             end_time=workflow.end_time,
             stages=stages,
         )
-
-    @staticmethod
-    def _task_error(details: Any) -> str | None:
-        if not isinstance(details, dict):
-            return None
-        message = details.get("message")
-        if message is None and isinstance(details.get("exception"), dict):
-            message = details["exception"].get("message")
-        return str(message) if message is not None else None
 
     def _build_workflow_query(self, app: str | None, limit: int, status: str, dialect: str) -> tuple[str, Any]:
         """Build the SQL query for fetching workflows."""
@@ -414,8 +406,7 @@ class MonitorDataFetcher:
                     import json
 
                     details = json.loads(details)
-                if isinstance(details, dict):
-                    error = details.get("message")
+                error = error_in(details)
 
         return TaskView(
             name=row["name"],

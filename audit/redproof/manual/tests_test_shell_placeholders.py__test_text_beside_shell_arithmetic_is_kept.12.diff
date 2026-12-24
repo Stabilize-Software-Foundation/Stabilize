@@ -1,0 +1,12 @@
+test-id: tests/test_shell_placeholders.py::test_text_beside_shell_arithmetic_is_kept[the_word_let]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -47,7 +47,7 @@
+ _SUBSCRIPT_START = re.compile(r"(?:^|[\s;&|(])\w*\[[^\]]*\Z")
+ _SUBSCRIPT_END = re.compile(r"[^\]]*\]+\+?=")
+ _ARITHMETIC_COMMAND = re.compile(
+-    r"(?:^|[;&|(\n]|\b(?:do|then|else))[ \t]*"
++    r"(?:^|[ ;&|(\n]|\b(?:do|then|else))[ \t]*"
+     r"(?:let|(?:declare|typeset|local|readonly|export)[ \t]+-[A-Za-z]*i[A-Za-z]*)[ \t][^;&|\n]*\Z"
+ )
+ _COMPARED_BEFORE = re.compile(r"\s-(?:eq|ne|lt|le|gt|ge)\s+\S*\Z")

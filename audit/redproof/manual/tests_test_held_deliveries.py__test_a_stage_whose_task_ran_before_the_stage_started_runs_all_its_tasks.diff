@@ -1,0 +1,14 @@
+test-id: tests/test_held_deliveries.py::test_a_stage_whose_task_ran_before_the_stage_started_runs_all_its_tasks[postgres-RUNNING]
+test-id: tests/test_held_deliveries.py::test_a_stage_whose_task_ran_before_the_stage_started_runs_all_its_tasks[postgres-SUCCEEDED]
+test-id: tests/test_held_deliveries.py::test_a_stage_whose_task_ran_before_the_stage_started_runs_all_its_tasks[sqlite-RUNNING]
+test-id: tests/test_held_deliveries.py::test_a_stage_whose_task_ran_before_the_stage_started_runs_all_its_tasks[sqlite-SUCCEEDED]
+--- a/src/stabilize/handlers/start_stage/starting.py
++++ b/src/stabilize/handlers/start_stage/starting.py
+@@ -57,7 +57,6 @@
+         if any(task.status != WorkflowStatus.NOT_STARTED for task in stage.tasks):
+             logger.warning("A task of stage %s (%s) ran before the stage started. Resetting it.", stage.name, stage.id)
+             stage.outputs = {}
+-            reset_tasks(stage, self.task_registry)
+ 
+     def _claimed_and_never_planned(self, stage: StageExecution, message: StartStage) -> bool:
+         """Whether this delivery may plan a RUNNING stage: it is the claiming message, or that message is gone.

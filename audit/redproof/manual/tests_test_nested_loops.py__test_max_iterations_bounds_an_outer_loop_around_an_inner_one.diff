@@ -1,0 +1,13 @@
+test-id: tests/test_nested_loops.py::test_max_iterations_bounds_an_outer_loop_around_an_inner_one[sqlite]
+test-id: tests/test_nested_loops.py::test_max_iterations_bounds_an_outer_loop_around_an_inner_one[postgres]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -248,7 +248,7 @@
+             target,
+             context={
+                 **_loop_variables(stage.context),
+-                LOOP_ITERATION: _iteration_of(context, target) + 1,
++                LOOP_ITERATION: _iteration_of(context, target) + 3,
+                 LOOP_NONCE: uuid4().hex,
+                 JUMP_COUNT: 0,
+             },

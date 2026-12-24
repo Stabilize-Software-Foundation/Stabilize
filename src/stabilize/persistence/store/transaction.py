@@ -111,12 +111,23 @@ class StoreTransaction(ABC):
         raise NotImplementedError(f"{type(self).__name__} cannot store workflows")
 
     def purge_stage_messages(self, stage_id: str, *, except_message_id: str | None = None) -> int:
-        """Delete the queued messages that target *stage_id* or its tasks, keeping the in-flight one."""
+        """Delete the queued messages that target *stage_id* or its tasks, except *except_message_id*.
+
+        A deleted message that has been delivered counts as processed. A worker that still holds it gets
+        DuplicateDeliveryError before it acts on the stage, or when it marks the message.
+
+        Returns:
+            The number of messages deleted
+        """
         return 0
 
     def release_claims(self, execution_id: str, stage_id: str) -> int:
         """Delete the stage_claims rows owned by *stage_id*."""
         return 0
+
+    def release_claim(self, execution_id: str, claim_key: str, stage_id: str) -> bool:
+        """Delete the claim *claim_key* if *stage_id* owns it. True when it did."""
+        return False
 
     def count_claims(self, execution_id: str, prefix: str) -> int:
         """How many claims of *execution_id* have a key starting with *prefix*."""
@@ -126,8 +137,8 @@ class StoreTransaction(ABC):
         """The stage that holds *claim_key* in *execution_id*, or None."""
         return None
 
-    def remove_stage(self, stage_id: str) -> None:
-        """Delete a synthetic stage, its tasks, its claims and its queued messages."""
+    def remove_stage(self, stage_id: str, *, except_message_id: str | None = None) -> None:
+        """Delete a synthetic stage, its tasks, its claims and its queued messages, except *except_message_id*."""
         raise NotImplementedError(f"{type(self).__name__} cannot remove stages")
 
     def lock_stage(self, stage_id: str) -> str | None:
@@ -200,11 +211,11 @@ class StoreTransaction(ABC):
         return []
 
     def expedite_stage_start(self, stage_id: str) -> bool:
-        """Make a delayed, unclaimed StartStage of *stage_id* deliverable now; False when there is none."""
+        """Make a delayed, unclaimed, unprocessed StartStage of *stage_id* deliverable now; False when there is none."""
         return False
 
     def has_queued_stage_start(self, stage_id: str, *, except_message_id: str | None = None) -> bool:
-        """Whether a deliverable StartStage of *stage_id* is queued, apart from the delivery *except_message_id*."""
+        """Whether an unprocessed StartStage of *stage_id* is queued, apart from the delivery *except_message_id*."""
         return False
 
     def push_outside_delivery(self, message: Message) -> None:

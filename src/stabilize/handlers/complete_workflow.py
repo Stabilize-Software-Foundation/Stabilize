@@ -11,11 +11,15 @@ from typing import TYPE_CHECKING
 
 from stabilize import metrics
 from stabilize.dag.concurrency import waits_for_slot
+from stabilize.dag.milestone import held_by
+from stabilize.dag.startable import IN_PROGRESS, by_ref_id, can_go_on, fires_again
 from stabilize.handlers.base import StabilizeHandler
+from stabilize.handlers.deferred_choice import fail_member, lost_choices
 from stabilize.models.status import CONTINUABLE_STATUSES, WorkflowStatus
 from stabilize.queue.messages import (
     CancelStage,
     CompleteWorkflow,
+    StartStage,
     StartWaitingWorkflows,
 )
 
@@ -27,17 +31,12 @@ if TYPE_CHECKING:
     from stabilize.models.workflow import Workflow
     from stabilize.persistence.store import WorkflowStore
     from stabilize.queue import Queue
+    from stabilize.resilience.circuits import WorkflowCircuitFactory
     from stabilize.resilience.config import HandlerConfig
 
 logger = logging.getLogger(__name__)
 
-_LIVE_STAGE_STATUSES = frozenset(
-    {WorkflowStatus.RUNNING, WorkflowStatus.SUSPENDED, WorkflowStatus.PAUSED, WorkflowStatus.BUFFERED}
-)
-
-_ACTIVE_STAGE_STATUSES = frozenset(
-    {WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED}
-)
+_WITHOUT_FAILURE = frozenset({WorkflowStatus.NOT_STARTED, WorkflowStatus.SUCCEEDED, WorkflowStatus.SKIPPED})
 
 
 class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
@@ -58,8 +57,10 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         retry_delay: timedelta | None = None,
         handler_config: HandlerConfig | None = None,
         event_recorder: EventRecorder | None = None,
+        circuit_factory: WorkflowCircuitFactory | None = None,
     ) -> None:
         super().__init__(queue, repository, retry_delay, handler_config, event_recorder)
+        self.circuit_factory = circuit_factory
 
     @property
     def message_type(self) -> type[CompleteWorkflow]:
@@ -93,6 +94,10 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                 logger.info("Execution %s is PAUSED; completion waits for unpause", execution.id)
                 return
 
+            lost = [] if execution.is_canceled else lost_choices(execution.top_level_stages())
+            for stage in lost:
+                fail_member(stage)
+
             # Determine final status
             status = self._determine_final_status(execution, message)
             if status is None:
@@ -105,11 +110,11 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
             # Collect running stages to cancel if not successful
             running_stages = []
             if status != WorkflowStatus.SUCCEEDED:
-                running_stages = [s for s in execution.top_level_stages() if s.status in _LIVE_STAGE_STATUSES]
+                running_stages = [s for s in execution.top_level_stages() if s.status in IN_PROGRESS]
 
             never_started: list[StageExecution] = []
             if status == WorkflowStatus.CANCELED and execution.is_canceled:
-                never_started = [s for s in execution.top_level_stages() if s.status == WorkflowStatus.NOT_STARTED]
+                never_started = [s for s in execution.stages if s.status == WorkflowStatus.NOT_STARTED]
 
             # Save pipeline_config_id before cleanup
             pipeline_config_id = execution.pipeline_config_id
@@ -123,6 +128,11 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                     self.set_stage_status(stage, WorkflowStatus.CANCELED)
                     stage.end_time = end_time
                     txn.store_stage(stage)
+                    self.record_stage_end(stage)
+                for stage in lost:
+                    logger.info("Deferred choice %s failed with its member %s", stage.deferred_choice_group, stage.name)
+                    txn.store_stage(stage)
+                    self.record_stage_change(stage, WorkflowStatus.SKIPPED)
 
                 # Message deduplication
                 if message.message_id:
@@ -161,12 +171,32 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
                     status=status.name,
                 )
             logger.info("Execution %s completed with status %s", execution.id, status)
+            self._clear_circuits(execution)
 
             # Clean up memory references after workflow completes
             # This breaks circular references to help garbage collection
             execution.cleanup()
 
-        self.with_execution(message, on_execution)
+        self.with_execution(message, on_execution, self.repository.retrieve_to_complete)
+
+    def _clear_circuits(self, execution: Workflow) -> None:
+        """Drop the circuit breakers of a completed workflow, stored ones included.
+
+        A breaker is stored from its first failure on. The task that failed has a failure status, or a
+        jump or a restart has reset it and raised its generation.
+        """
+        if self.circuit_factory is None:
+            return
+        failed = {
+            task.implementing_class
+            for stage in execution.stages
+            for task in stage.tasks
+            if task.generation or task.status not in _WITHOUT_FAILURE
+        }
+        try:
+            self.circuit_factory.clear_workflow_circuits(execution.id, failed)
+        except Exception:
+            logger.warning("The circuit breaker state of workflow %s was not deleted", execution.id, exc_info=True)
 
     def _determine_final_status(
         self,
@@ -180,25 +210,41 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         stages = execution.top_level_stages()
         statuses = [s.status for s in stages]
 
+        known = by_ref_id(stages)
+        due = [s for s in stages if fires_again(s, known)]
+
         # All succeeded/skipped/failed_continue -> SUCCEEDED
         if all(s in CONTINUABLE_STATUSES for s in statuses):
-            return WorkflowStatus.SUCCEEDED
+            if not due:
+                return WorkflowStatus.SUCCEEDED
+            if execution.is_canceled:
+                return WorkflowStatus.CANCELED
 
         # Any TERMINAL -> TERMINAL
         if WorkflowStatus.TERMINAL in statuses:
             return WorkflowStatus.TERMINAL
 
-        if WorkflowStatus.STOPPED in statuses and not self._other_branches_incomplete(stages):
+        if due and not execution.is_canceled:
+            self._fire_again(due, message)
+            return None
+
+        goes_on = can_go_on(stages)
+        if WorkflowStatus.STOPPED in statuses and not goes_on:
             if self._should_override_success(execution):
                 return WorkflowStatus.TERMINAL
+            cut_short = execution.is_canceled and (due or WorkflowStatus.NOT_STARTED in statuses)
+            if cut_short or WorkflowStatus.CANCELED in statuses:
+                return WorkflowStatus.CANCELED
             return WorkflowStatus.SUCCEEDED
 
-        active = [s for s in stages if s.status in _ACTIVE_STAGE_STATUSES]
-        waiting = [s for s in stages if waits_for_slot(s)]
+        active = [s for s in stages if s.status in IN_PROGRESS]
+        held = held_by({s.ref_id for s in stages if s.status.is_halt}, stages)
+        waiting = [s for s in stages if waits_for_slot(s) and s.ref_id not in held]
         if (active or waiting) and not execution.is_canceled:
             return None
 
-        if WorkflowStatus.CANCELED in statuses or (waiting and not active):
+        sibling_can_run = not execution.is_canceled and goes_on
+        if (WorkflowStatus.CANCELED in statuses and not sibling_can_run) or (waiting and not active):
             return WorkflowStatus.CANCELED
 
         if active:
@@ -238,14 +284,13 @@ class CompleteWorkflowHandler(StabilizeHandler[CompleteWorkflow]):
         self.push_marked(message, "CompleteWorkflow", (new_message, self.retry_delay))
         return None
 
-    def _other_branches_incomplete(self, stages: list[StageExecution]) -> bool:
-        """Check if any other branches are incomplete."""
-        for stage in stages:
-            if stage.status == WorkflowStatus.RUNNING:
-                return True
-            if stage.status == WorkflowStatus.NOT_STARTED and stage.all_upstream_stages_complete():
-                return True
-        return False
+    def _fire_again(self, due: list[StageExecution], message: CompleteWorkflow) -> None:
+        """Start each completed multi-merge stage that has an upstream it has not fired for."""
+        starts = [
+            StartStage(execution_type=message.execution_type, execution_id=message.execution_id, stage_id=stage.id)
+            for stage in due
+        ]
+        self.push_marked(message, "CompleteWorkflow", *starts)
 
     def _should_override_success(self, execution: Workflow) -> bool:
         """Check if success should be overridden to failure."""

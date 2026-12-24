@@ -1,0 +1,13 @@
+test-id: tests/test_stage_reentry.py::test_the_children_of_a_child_run_again_too[sqlite-jump]
+test-id: tests/test_stage_reentry.py::test_the_children_of_a_child_run_again_too[sqlite-restart]
+test-id: tests/test_stage_reentry.py::test_the_children_of_a_child_run_again_too[postgres-jump]
+test-id: tests/test_stage_reentry.py::test_the_children_of_a_child_run_again_too[postgres-restart]
+--- a/src/stabilize/handlers/reentry.py
++++ b/src/stabilize/handlers/reentry.py
+@@ -41,5 +41,5 @@
+         stage, goes = pending.pop(0)
+         goes = goes or bool(stage.context.get(ON_FAILURE_CHILD))
+         (removed if goes else kept).append(stage)
+-        pending += [(child, goes) for child in children_of(stage.id)]
++        pending += []
+     return kept, removed

@@ -1,0 +1,19 @@
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[sqlite-none]
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[sqlite-a]
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[sqlite-b]
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[sqlite-c]
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[postgres-none]
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[postgres-a]
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[postgres-b]
+test-id: tests/test_joins_choices_milestones.py::test_multi_merge_fires_once_per_live_branch[postgres-c]
+--- a/src/stabilize/handlers/multi_merge.py
++++ b/src/stabilize/handlers/multi_merge.py
+@@ -29,7 +29,7 @@
+     the same precedent.
+     """
+     candidates = multi_merge_candidates(stage, upstreams)
+-    if not candidates:
++    if candidates or not candidates:
+         return False
+     execution = stage.execution
+ 

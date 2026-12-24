@@ -17,7 +17,10 @@ from typing import TYPE_CHECKING
 from resilient_circuit import ExponentialDelay, RetryWithBackoffPolicy
 from resilient_circuit.exceptions import RetryLimitReached
 
+from stabilize.errors import ConcurrencyError
+from stabilize.events.txn_scope import held_snapshot, restore_held
 from stabilize.models.stage.completion_records import record_completion
+from stabilize.resilience.config import HandlerConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -82,16 +85,16 @@ def is_deadlock_error(error: Exception) -> bool:
     if any(pattern in error_msg for pattern in deadlock_patterns):
         return True
 
-    # Check for stabilize ConcurrencyError (import locally to avoid circular import)
-    try:
-        from stabilize.errors import ConcurrencyError
+    return isinstance(error, ConcurrencyError)
 
-        if isinstance(error, ConcurrencyError):
-            return True
-    except ImportError:
-        pass
 
-    return False
+def is_lock_contention(error: Exception) -> bool:
+    """Whether running the same transaction again can succeed.
+
+    A ConcurrencyError is excluded: the transaction carries the version its stage
+    was read at, so only a caller that reads the stage again can store it.
+    """
+    return is_deadlock_error(error) and not isinstance(error, ConcurrencyError)
 
 
 # Deadlock retry policy
@@ -100,36 +103,39 @@ DEADLOCK_MAX_RETRIES = 5
 DEADLOCK_RETRY_POLICY = RetryWithBackoffPolicy(
     max_retries=DEADLOCK_MAX_RETRIES,
     backoff=DEADLOCK_BACKOFF,
-    should_handle=is_deadlock_error,
+    should_handle=is_lock_contention,
 )
 
-# More aggressive retry policy for critical error handling paths.
-# Error recording is critical - we should try harder to persist errors
-# even under high contention (e.g., multiple tasks failing simultaneously).
-ERROR_HANDLING_BACKOFF = ExponentialDelay(
-    min_delay=timedelta(milliseconds=25),  # Start faster
-    max_delay=timedelta(seconds=10),  # Allow longer max delay
-    factor=2,
-    jitter=0.3,  # More jitter to reduce thundering herd
-)
 
-ERROR_HANDLING_RETRY_POLICY = RetryWithBackoffPolicy(
-    max_retries=10,  # 2x normal retries for critical error paths
-    backoff=ERROR_HANDLING_BACKOFF,
-    should_handle=is_deadlock_error,
-)
+def error_handling_policy(config: HandlerConfig) -> RetryWithBackoffPolicy:
+    """The retry policy for storing a task's error, from the ``error_handling_*`` settings."""
+    settings = config.get_error_handling_backoff_config()
+    return RetryWithBackoffPolicy(
+        max_retries=max(0, config.error_handling_max_retries),
+        backoff=ExponentialDelay(
+            min_delay=timedelta(milliseconds=settings.min_delay_ms),
+            max_delay=timedelta(milliseconds=settings.max_delay_ms),
+            factor=int(settings.factor),
+            jitter=settings.jitter,
+        ),
+        should_handle=is_lock_contention,
+    )
+
+
+ERROR_HANDLING_RETRY_POLICY = error_handling_policy(HandlerConfig())
 
 
 class TransactionHelper:
     """Helper for executing atomic transactions with common patterns.
 
-    Includes automatic retry on deadlock/lock contention errors using
-    exponential backoff.
+    Retries deadlocks and lock contention with exponential backoff. A
+    ConcurrencyError is raised at once, for the caller to read the stage again.
     """
 
-    def __init__(self, repository: WorkflowStore, queue: Queue) -> None:
+    def __init__(self, repository: WorkflowStore, queue: Queue, handler_config: HandlerConfig | None = None) -> None:
         self.repository = repository
         self.queue = queue
+        self._error_policy = error_handling_policy(handler_config or HandlerConfig.from_env())
 
     def execute_atomic(
         self,
@@ -169,9 +175,11 @@ class TransactionHelper:
             Exception: If the transaction fails after all retries
         """
         messages_to_push = messages_to_push or []
+        held = held_snapshot()
 
         @DEADLOCK_RETRY_POLICY
         def _execute() -> None:
+            restore_held(held)
             with self.repository.transaction(self.queue) as txn:
                 # Validate atomicity if required
                 if require_atomic and not txn.is_atomic:
@@ -230,8 +238,8 @@ class TransactionHelper:
         persist state could leave the system in an inconsistent state or lose
         important error information.
 
-        Uses ERROR_HANDLING_RETRY_POLICY with 10 retries (vs 5 for normal operations)
-        and more aggressive backoff settings.
+        Retries and backoff come from the ``error_handling_*`` settings of the
+        handler configuration (``STABILIZE_ERROR_*``), 10 retries by default.
 
         Args:
             stage: Optional stage to store/update
@@ -246,9 +254,11 @@ class TransactionHelper:
             Exception: If the transaction fails after all retries
         """
         messages_to_push = messages_to_push or []
+        held = held_snapshot()
 
-        @ERROR_HANDLING_RETRY_POLICY
+        @self._error_policy
         def _execute() -> None:
+            restore_held(held)
             with self.repository.transaction(self.queue) as txn:
                 if require_atomic and not txn.is_atomic:
                     raise RuntimeError(

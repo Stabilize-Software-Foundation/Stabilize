@@ -127,7 +127,7 @@ def _identity(callback: Callable[[Any], None] | None) -> int | None:
 DEFAULT_POOL_OPTIONS = PoolOptions()
 
 
-_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
 
 _KV_OPTIONS_RE = re.compile(r"(?i)(?:^|\s)options\s*=")
 

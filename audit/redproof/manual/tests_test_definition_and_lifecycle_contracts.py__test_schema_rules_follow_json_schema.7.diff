@@ -1,0 +1,12 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_schema_rules_follow_json_schema[schema0-None-True]
+--- a/src/stabilize/validation/validator.py
++++ b/src/stabilize/validation/validator.py
+@@ -137,7 +137,7 @@
+         # Handle null/None
+         if value is None:
+             allowed = schema.get("type", "null")
+-            if "null" not in (allowed if isinstance(allowed, list) else [allowed]):
++            if "null" not in [allowed]:
+                 errors.append(ValidationError(path, "value cannot be null", value))
+                 return errors
+ 

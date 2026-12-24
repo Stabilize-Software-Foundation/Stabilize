@@ -462,3 +462,53 @@ shard 3 (job 45480) timed out after 82 minutes with 128 ids proven and none fail
 f22f706, whose `src/` equals the tagged commit's: 394 of 394 manual proofs red on their mutant (132 in job
 45555, 131 in 45556, 131 in 45557), 3,637 and 3,626 tests passed, 31 tests and 1 probe red on published 0.39.0
 (job 45544). The four tests changed for #148 are among the proven ids.
+
+
+2026-12-24, before 0.41.0 (#149 to #155). `expect/0.40.0.tests` names 201 tests. Pipeline 10589 at fa78009
+(scratch branch, PR 19) ran 200 of them on published 0.40.0 (falsify job 51889) and pipeline 10592 at cd81062
+the newest one (51914). Each went red for its stated reason. `probe_random_flows.py` and
+`probe_guide_examples.py` went red in 10589 too. In that pipeline the suite passed on Python 3.14 (4,643
+passed, job 51885) and 3.11 (4,632 passed, 51887), the suite of 0.40.0 passed on 0.40.0 (51888), and the safe
+and the destructive probes passed (51886). The new test files as a whole were run on 0.40.0 in pipeline 10584:
+661 tests failed, 1 could not start and 234 passed (jobs 51864, 51865 and 51866). A test that passes on both
+releases there guards behaviour that must not change, and has a mutant of its own.
+
+Mutants. 728 manual red-proof diffs, 334 of them new and 48 re-made for the changed source. Two survived in
+pipeline 10584 (job of shard 2) and were replaced, because the tests reached another line than the one the
+diff changed. The corrected ones went red in job 51895, and the newest one in job 51915.
+
+Random workflows. `probe_random_flows.py` compares statuses, runs per stage and inputs with a model of the
+documented rules, in nine modes. Pipeline 10590 at 9c47a19: 0 of 2,500 workflows differ in each of order,
+loop, pause, cancel and restart, 0 of 2,000 in stop and grow, 0 of 1,500 in crash and stale (jobs 51902 to
+51906). In that pipeline a workflow differs too when a start or a completion is sent again more than 100
+times. A model that expects one more run is refuted in each job.
+
+Upgrade. Pipeline 10592: work begun under 0.33.2 and under 0.40.0 finished under the checkout (6 of 6 each).
+One processor of each release ran 200 of 200 one-stage workflows on SQLite and 200 of 200 on PostgreSQL with 0
+effects repeated and 0 missing (job 51911). `upgrade_random_flows.py` handed 2,204 random workflows from
+0.40.0 to the checkout, and 1 differed from the model (51912). It handed 1,070 others back and forth six
+times, and 3 differed (51913). Published 0.40.0 makes each of the four differences alone, and an invented
+difference was not found.
+
+Three faults of the checks themselves were found on the way. The guide probe had printed a failure in jobs
+51638, 51678 and 51713 behind a step that ended with `|| echo`, and the jobs were green. A test that logged
+half of a surrogate pair ended pytest-xdist with an internal error at 88 % in pipeline 10584. The first
+version of the upgrade check gave its tasks 60 s from their start under 0.40.0, and 58 of 299 workflows timed
+out.
+
+The upgrade check also found one more fault. When 0.40.0 cannot plan a stage it leaves the stage RUNNING, and
+its recovery then runs the tasks of that stage. `StageGraphBuilder.append` raises at the second child it did
+not create through `create_synthetic`, so in three of 1,572 handed over workflows (job 51908) such a stage was
+still open after the upgrade. Recovery of the checkout ends it
+(`test_recovery_ends_a_stage_whose_planning_failed`), and step D of `upgrade_inflight.py` has the published
+release leave such a stage behind.
+
+Pull request 20 at fb465ff, pipeline 10593: the suite passed on Python 3.14 (4,645 passed, job 51918) and 3.11
+(4,634 passed, 51920), 201 of 201 tests went red on published 0.40.0 (51922), and the baseline, the probes,
+the upgrade (1 of 437 and 0 of 394 random workflows differ, the one also under 0.40.0 alone), the soak, the
+bench and the fleet jobs succeeded. 727 of 728 manual proofs succeeded (51933 to 51940). The other one,
+`test_a_lock_whose_renewals_never_land_ends_and_the_message_is_delivered_again`, was red on the unchanged code
+because it measured the lock from the start of the handler. Under load that test failed 32 of 204 times (job
+51973), and the version that measures from the claim passed 204 of 204 (#156). A second diff for it makes 729.
+The four red-proof shards failed or timed out as before (#115): 1,579, 1,515 and 1,588 proven in shards 2 to
+4, none of the 32 new test files among the unproven.

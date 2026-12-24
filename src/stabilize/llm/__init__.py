@@ -13,7 +13,14 @@ workflows that do not use it.
 
 from __future__ import annotations
 
-from stabilize.llm.client import ChatMessage, ChatResponse, LLMClient, LLMError
+from stabilize.llm.client import (
+    ChatMessage,
+    ChatResponse,
+    LLMClient,
+    LLMError,
+    LLMRequestError,
+    LLMUnavailableError,
+)
 from stabilize.llm.tasks import AgentLoopTask, LLMTask
 from stabilize.llm.tools import ToolRegistry, ToolSpec, tool
 
@@ -23,7 +30,9 @@ __all__ = [
     "ChatResponse",
     "LLMClient",
     "LLMError",
+    "LLMRequestError",
     "LLMTask",
+    "LLMUnavailableError",
     "ToolRegistry",
     "ToolSpec",
     "tool",

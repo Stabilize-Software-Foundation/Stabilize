@@ -1,0 +1,12 @@
+test-id: tests/test_highway_task_runs.py::test_the_idempotency_key_follows_the_pass[0]
+--- a/src/stabilize/tasks/highway/task.py
++++ b/src/stabilize/tasks/highway/task.py
+@@ -194,7 +194,7 @@
+             return TaskResult.terminal(error="highway_workflow_definition not provided in stage context")
+ 
+         exec_id = stage.execution.id if stage.has_execution() else "unknown"
+-        idempotency_key = f"stabilize-{exec_id}-{stage.id}"
++        idempotency_key = f"stabilize-{exec_id}-{stage.id}-{__import__('uuid').uuid4()}"
+         generation = max((task.generation for task in stage.tasks), default=0)
+         if generation > 0:
+             idempotency_key += f"-g{generation}"

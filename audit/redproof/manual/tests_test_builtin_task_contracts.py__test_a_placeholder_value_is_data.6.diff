@@ -1,0 +1,13 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_placeholder_value_is_data[benign_double_quoted]
+test-id: tests/test_builtin_task_contracts.py::test_a_placeholder_value_is_data[benign_spaces_double_quoted]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -322,7 +322,7 @@
+         elif quoted == _ANSI:
+             text = "'" + shlex.quote(value) + "$'"
+         elif quoted == _DOUBLE:
+-            text = re.sub(r'([\\$`"])', r"\\\1", value)
++            text = shlex.quote("")
+         elif quoted == _HEREDOC:
+             text = re.sub(r"([\\$`])", r"\\\1", value)
+         else:

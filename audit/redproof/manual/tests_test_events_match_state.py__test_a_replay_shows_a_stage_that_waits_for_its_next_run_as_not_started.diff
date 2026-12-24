@@ -1,0 +1,13 @@
+test-id: tests/test_events_match_state.py::test_a_replay_shows_a_stage_that_waits_for_its_next_run_as_not_started[sqlite-restarted]
+test-id: tests/test_events_match_state.py::test_a_replay_shows_a_stage_that_waits_for_its_next_run_as_not_started[postgres-restarted]
+--- a/src/stabilize/handlers/workflow_control.py
++++ b/src/stabilize/handlers/workflow_control.py
+@@ -228,7 +228,7 @@
+                 for child in kept:
+                     txn.store_stage(child)
+                 for reset in (stage, *kept):
+-                    self.record_stage_change(reset, ended_with[reset.id])
++                    logger.debug("%s", ended_with[reset.id])
+                 for child in dropped:
+                     txn.remove_stage(child.id)
+                 for stage_id in (stage.id, *(child.id for child in children)):

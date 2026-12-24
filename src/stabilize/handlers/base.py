@@ -12,11 +12,10 @@ from abc import ABC, abstractmethod
 from datetime import timedelta
 from typing import TYPE_CHECKING, Generic, TypeVar
 
-from resilient_circuit import ExponentialDelay, RetryWithBackoffPolicy
-from resilient_circuit.exceptions import RetryLimitReached
-
+from stabilize.dag.merge import LAST_OUTPUTS
 from stabilize.errors import ConcurrencyError
-from stabilize.events.txn_scope import held_snapshot, restore_held
+from stabilize.errors.delivery import DuplicateDeliveryError
+from stabilize.handlers.conflict_retry import retry_conflicts
 from stabilize.handlers.event_recording import EventRecordingMixin
 from stabilize.models.status import WorkflowStatus, validate_transition
 from stabilize.persistence.store import WorkflowNotFoundError
@@ -124,15 +123,17 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
         self,
         message: WorkflowLevel,
         block: Callable[[Workflow], None],
+        load: Callable[[str], Workflow | None] | None = None,
     ) -> None:
         """Execute a block with the execution for a message.
 
         Args:
             message: Message containing execution ID
             block: Function to call with the execution
+            load: Reads the execution; ``retrieve`` by default. The block is not called when it returns None.
         """
         try:
-            execution = self.repository.retrieve(message.execution_id)
+            execution = (load or self.repository.retrieve)(message.execution_id)
         except WorkflowNotFoundError:
             logger.error("Execution not found: %s", message.execution_id)
             # Use atomic transaction with deduplication to prevent infinite retries
@@ -154,21 +155,24 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
             logger.error("Failed to retrieve execution %s: %s", message.execution_id, e)
             raise
 
-        block(execution)
+        if execution is not None:
+            block(execution)
 
     def with_stage(
         self,
         message: StageLevel,
         block: Callable[[StageExecution], None],
+        load: Callable[[str], StageExecution | None] | None = None,
     ) -> None:
         """Execute a block with the stage for a message.
 
         Args:
             message: Message containing stage ID
             block: Function to call with the stage
+            load: Reads the stage; ``retrieve_stage`` by default. The block is not called when it returns None.
         """
         try:
-            stage = self.repository.retrieve_stage(message.stage_id)
+            stage = (load or self.repository.retrieve_stage)(message.stage_id)
         except ValueError:
             logger.error("Stage not found: %s", message.stage_id)
             # Use atomic transaction with deduplication to prevent infinite retries
@@ -191,10 +195,22 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
             logger.error("Failed to retrieve stage %s: %s", message.stage_id, e)
             raise
 
-        if not self._stage_belongs_to_message(stage, message):
+        if stage is None or not self._stage_belongs_to_message(stage, message):
             return
 
+        self._refuse_discarded(stage, message)
         block(stage)
+
+    def _refuse_discarded(self, stage: StageExecution, message: StageLevel) -> None:
+        """Raise DuplicateDeliveryError for a message that a jump or a restart of *stage* has discarded.
+
+        *stage* must have been read before: a reset that commits after this check changes the version that
+        the handler stores the stage against.
+        """
+        message_id = getattr(message, "message_id", None)
+        may_be_reset = any(task.generation for task in stage.tasks) if stage.tasks else stage.version > 0
+        if message_id and may_be_reset and self.repository.is_message_processed(message_id):
+            raise DuplicateDeliveryError(message_id)
 
     def _stage_belongs_to_message(
         self,
@@ -328,47 +344,8 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
         Raises:
             ConcurrencyError: If max retries exceeded
         """
-        max_retries = self.handler_config.concurrency_max_retries
-
-        # If retries disabled, just run once
-        if max_retries == 0:
-            func()
-            return
-
-        # Create backoff configuration from handler_config
-        concurrency_backoff = ExponentialDelay(
-            min_delay=timedelta(milliseconds=self.handler_config.concurrency_min_delay_ms),
-            max_delay=timedelta(milliseconds=self.handler_config.concurrency_max_delay_ms),
-            factor=int(self.handler_config.concurrency_backoff_factor),
-            jitter=self.handler_config.concurrency_jitter,
-        )
-
-        # Create retry policy with ConcurrencyError handling
-        retry_policy = RetryWithBackoffPolicy(
-            max_retries=max_retries,
-            backoff=concurrency_backoff,
-            should_handle=lambda e: isinstance(e, ConcurrencyError),
-        )
-
-        base = held_snapshot()
-
-        @retry_policy
-        def with_retry() -> None:
-            restore_held(base)
-            func()
-
-        try:
-            with_retry()
-        except RetryLimitReached as e:
-            logger.error(
-                "Failed %s after %d attempts due to contention",
-                context,
-                max_retries,
-            )
-            # Re-raise the original ConcurrencyError
-            if e.__cause__ and isinstance(e.__cause__, ConcurrencyError):
-                raise e.__cause__ from e
-            raise ConcurrencyError(f"Max retries exceeded for {context}") from e
+        config = self.handler_config
+        retry_conflicts(func, context, config.concurrency_max_retries, config.get_backoff_config())
 
     # ========== State Transition Helpers ==========
 
@@ -397,6 +374,7 @@ class StabilizeHandler(EventRecordingMixin, MessageHandler[M], ABC):
         )
         stage.status = new_status
         if new_status.is_complete:
+            stage.context.pop(LAST_OUTPUTS, None)
             drop_context_signals(stage, new_status)
         self.record_status_transition("stage", stage.id, _workflow_id_of(stage), old_status, new_status, stage.version)
 

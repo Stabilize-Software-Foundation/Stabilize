@@ -1,0 +1,12 @@
+test-id: tests/test_identifier_line_breaks.py::test_a_pattern_does_not_accept_a_final_line_break[table-name]
+--- a/src/stabilize/queue/postgres.py
++++ b/src/stabilize/queue/postgres.py
+@@ -40,7 +40,7 @@
+ if TYPE_CHECKING:
+     from collections.abc import Callable, Iterator
+ 
+-_VALID_TABLE_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*\Z")
++_VALID_TABLE_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+ 
+ logger = logging.getLogger(__name__)
+ 

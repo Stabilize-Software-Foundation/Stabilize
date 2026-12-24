@@ -1,0 +1,12 @@
+test-id: tests/test_slot_and_mutex_release.py::test_a_start_message_delivered_twice_does_not_strand_a_stage_that_waits_for_a_slot[sqlite]
+--- a/src/stabilize/persistence/sqlite/transaction_slots.py
++++ b/src/stabilize/persistence/sqlite/transaction_slots.py
+@@ -91,7 +91,7 @@
+             f"SELECT 1 FROM {self._queue_table} AS q "
+             "WHERE json_extract(payload, '$.stage_id') = :stage_id AND message_type = :type "
+             "AND stabilize_tenant = :tenant AND attempts < :max_attempts "
+-            f"AND (:keep IS NULL OR id <> :keep) AND {_UNPROCESSED} LIMIT 1",
++            f"AND (:keep IS NULL OR id <> :keep) AND ({_UNPROCESSED} OR 1 = 1) LIMIT 1",
+             {
+                 "stage_id": stage_id,
+                 "type": START_STAGE,

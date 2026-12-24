@@ -1,0 +1,12 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_the_exit_waits_for_a_shutdown[not_begun]
+--- a/src/stabilize/lifecycle.py
++++ b/src/stabilize/lifecycle.py
+@@ -177,7 +177,7 @@
+             self._original_sigint = signal.signal(signal.SIGINT, self._handle_signal)
+ 
+             # Register atexit handler
+-            atexit.register(self._shutdown_at_exit)
++            pass
+ 
+             self._handlers_installed = True
+             logger.info("Lifecycle handlers installed (SIGTERM, SIGINT, atexit)")

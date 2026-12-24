@@ -10,7 +10,7 @@ from stabilize.errors.delivery import DuplicateDeliveryError
 from stabilize.persistence.postgres.transaction_signals import PostgresSignalTransactionMixin
 from stabilize.persistence.postgres.transaction_slots import PostgresSlotTransactionMixin
 from stabilize.persistence.store import StoreTransaction
-from stabilize.persistence.store.slot_wake import note_stored
+from stabilize.persistence.store.slot_wake import note_milestone, note_stored
 from stabilize.persistence.task_state import Captured, capture, commit_captured, versions
 from stabilize.persistence.tenancy import refuse_foreign_row
 
@@ -139,6 +139,7 @@ class PostgresTransaction(PostgresSignalTransactionMixin, PostgresSlotTransactio
             stage: Stage to store
             expected_phase: If provided, passed to store.store_stage() for CAS.
         """
+        note_milestone(self.freed, stage)
         original_version = stage.version
         task_versions = versions(stage.tasks)
         self._store.store_stage(stage, expected_phase=expected_phase, connection=self._conn)
@@ -350,14 +351,22 @@ class PostgresTransaction(PostgresSignalTransactionMixin, PostgresSlotTransactio
         return str(getattr(self._queue, "table_name", None) or "queue_messages")
 
     def purge_stage_messages(self, stage_id: str, *, except_message_id: str | None = None) -> int:
+        from stabilize.queue.message_ids import delivery_key
+
         keep = _queue_row_id(except_message_id)
         with self._conn.cursor() as cur:
             cur.execute(
                 f"DELETE FROM {self._queue_table()} WHERE payload ->> 'stage_id' = %(stage_id)s "
-                "AND stabilize_tenant = %(tenant)s AND (%(keep)s::bigint IS NULL OR id <> %(keep)s::bigint)",
+                "AND stabilize_tenant = %(tenant)s AND (%(keep)s::bigint IS NULL OR id <> %(keep)s::bigint) "
+                "RETURNING id, attempts, payload ->> 'execution_id' AS execution_id",
                 {"stage_id": stage_id, "tenant": self._tenant, "keep": keep},
             )
-            return int(cur.rowcount or 0)
+            purged = cur.fetchall()
+            for row in purged:
+                if row["attempts"]:
+                    mark = {"message_id": delivery_key(self._queue_table(), row["id"]), "handler_type": "purged"}
+                    cur.execute(_MARK_SQL, {**mark, "execution_id": row["execution_id"], "tenant": self._tenant})
+            return len(purged)
 
     def release_claims(self, execution_id: str, stage_id: str) -> int:
         with self._conn.cursor() as cur:
@@ -388,8 +397,8 @@ class PostgresTransaction(PostgresSignalTransactionMixin, PostgresSlotTransactio
             row = cur.fetchone()
         return str(row["stage_id"]) if row else None
 
-    def remove_stage(self, stage_id: str) -> None:
-        self.purge_stage_messages(stage_id)
+    def remove_stage(self, stage_id: str, *, except_message_id: str | None = None) -> None:
+        self.purge_stage_messages(stage_id, except_message_id=except_message_id)
         with self._conn.cursor() as cur:
             params = {"stage_id": stage_id, "tenant": self._tenant}
             cur.execute(

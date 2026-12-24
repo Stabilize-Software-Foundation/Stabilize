@@ -1,0 +1,12 @@
+test-id: tests/test_shell_placeholders.py::test_text_beside_shell_arithmetic_is_kept[after_a_comparison]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -297,7 +297,7 @@
+         if _ARITHMETIC_COMMAND.search(before):
+             return _NUMERIC
+         _, opened, test = before.rpartition("[[")
+-        if not opened or "]]" in test:
++        if not opened:
+             return None
+         if _COMPARED_BEFORE.search(test) or _COMPARED_AFTER.match(after):
+             return _NUMERIC if value.strip() else None

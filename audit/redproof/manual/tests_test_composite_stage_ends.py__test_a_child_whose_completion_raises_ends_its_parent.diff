@@ -1,0 +1,14 @@
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[sqlite-True-before]
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[sqlite-True-after]
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[postgres-True-before]
+test-id: tests/test_composite_stage_ends.py::test_a_child_whose_completion_raises_ends_its_parent[postgres-True-after]
+--- a/src/stabilize/handlers/complete_stage/handler.py
++++ b/src/stabilize/handlers/complete_stage/handler.py
+@@ -320,5 +320,6 @@
+         self.set_stage_status(stage, WorkflowStatus.TERMINAL)
+         stage.end_time = self.current_time_millis()
+         with self.repository.transaction(self.queue) as txn:
+-            self._halt_in(txn, stage, WorkflowStatus.TERMINAL, message)
++            txn.store_stage(stage)
++            self.mark_in(txn, message, "CompleteStage")
+         settled["stage"] = stage

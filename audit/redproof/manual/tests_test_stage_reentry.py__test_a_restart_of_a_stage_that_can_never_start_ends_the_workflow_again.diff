@@ -1,0 +1,25 @@
+test-id: tests/test_stage_reentry.py::test_a_restart_of_a_stage_that_can_never_start_ends_the_workflow_again[sqlite-CANCELED]
+test-id: tests/test_stage_reentry.py::test_a_restart_of_a_stage_that_can_never_start_ends_the_workflow_again[sqlite-TERMINAL]
+test-id: tests/test_stage_reentry.py::test_a_restart_of_a_stage_that_can_never_start_ends_the_workflow_again[postgres-CANCELED]
+test-id: tests/test_stage_reentry.py::test_a_restart_of_a_stage_that_can_never_start_ends_the_workflow_again[postgres-TERMINAL]
+--- a/src/stabilize/handlers/workflow_control.py
++++ b/src/stabilize/handlers/workflow_control.py
+@@ -253,7 +253,7 @@
+                             stage_id=stage_id,
+                         )
+                     )
+-                if not (startable or can_start):
++                if False:
+                     txn.push_message(
+                         CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id)
+                     )
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -170,7 +170,6 @@
+ 
+                     if any_active:
+                         # Stop polling - wait for upstream trigger
+-                        self._end_at_a_dead_end(stage, upstream_stages, message)
+                         return
+ 
+                 # Upstream not complete and not active (stuck?) - check retry count before re-queuing

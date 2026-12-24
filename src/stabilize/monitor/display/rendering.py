@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import curses
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -36,19 +37,35 @@ def _local_time(epoch_ms: int) -> datetime:
 
 
 def init_colors() -> None:
-    """Initialize curses color pairs."""
+    """Initialize curses color pairs; a terminal without colors keeps its own."""
+    if not curses.has_colors():
+        return
     curses.start_color()
-    curses.use_default_colors()
-
+    background = -1
     try:
-        curses.init_pair(PAIR_SUCCEEDED, curses.COLOR_GREEN, -1)
-        curses.init_pair(PAIR_RUNNING, curses.COLOR_CYAN, -1)
-        curses.init_pair(PAIR_FAILED, curses.COLOR_RED, -1)
-        curses.init_pair(PAIR_PAUSED, curses.COLOR_YELLOW, -1)
-        curses.init_pair(PAIR_DIM, curses.COLOR_WHITE, -1)
-        curses.init_pair(PAIR_HEADER, curses.COLOR_BLACK, curses.COLOR_WHITE)
+        curses.use_default_colors()
     except curses.error:
-        pass
+        background = curses.COLOR_BLACK
+    for pair, foreground in (
+        (PAIR_SUCCEEDED, curses.COLOR_GREEN),
+        (PAIR_RUNNING, curses.COLOR_CYAN),
+        (PAIR_FAILED, curses.COLOR_RED),
+        (PAIR_PAUSED, curses.COLOR_YELLOW),
+        (PAIR_DIM, curses.COLOR_WHITE),
+    ):
+        curses.init_pair(pair, foreground, background)
+    curses.init_pair(PAIR_HEADER, curses.COLOR_BLACK, curses.COLOR_WHITE)
+
+
+def show_cursor(visible: bool) -> None:
+    """Show or hide the cursor where the terminal can do it."""
+    with contextlib.suppress(curses.error):
+        curses.curs_set(int(visible))
+
+
+def header_attr() -> int:
+    """The attribute of the header, the footer and a prompt."""
+    return (curses.color_pair(PAIR_HEADER) if curses.has_colors() else curses.A_REVERSE) | curses.A_BOLD
 
 
 def get_status_attr(status: WorkflowStatus) -> int:
@@ -90,7 +107,7 @@ def render_header(stdscr: Any, width: int, app_filter: str | None, refresh_inter
     padding = width - len(left) - len(right)
     header = left + " " * max(0, padding) + right
 
-    addstr(stdscr, 0, 0, header[: width - 1], curses.color_pair(PAIR_HEADER) | curses.A_BOLD)
+    addstr(stdscr, 0, 0, header[: width - 1], header_attr())
 
 
 def render_footer(stdscr: Any, data: MonitorData, height: int, width: int) -> None:
@@ -118,7 +135,7 @@ def render_footer(stdscr: Any, data: MonitorData, height: int, width: int) -> No
         height - 1,
         0,
         full_footer[: width - 1],
-        curses.color_pair(PAIR_HEADER) | curses.A_BOLD,
+        header_attr(),
     )
 
 

@@ -1,0 +1,12 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_schema_rules_follow_json_schema[schema9-value9-False]
+--- a/src/stabilize/validation/validator.py
++++ b/src/stabilize/validation/validator.py
+@@ -352,7 +352,7 @@
+                 )
+             )
+ 
+-        if schema.get("uniqueItems") and len(set(map(_as_json, value))) != len(value):
++        if schema.get("uniqueItems") and len(set(map(_as_json, value))) < len(value) - 1:
+             errors.append(
+                 ValidationError(
+                     path,

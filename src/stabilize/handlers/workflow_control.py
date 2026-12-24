@@ -12,8 +12,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from stabilize.dag.readiness import PRUNED, PRUNED_FROM
+from stabilize.dag.startable import by_ref_id, has_begun, start_would_act
 from stabilize.handlers.base import StabilizeHandler
-from stabilize.handlers.jump_to_stage.reset import reset_stage_for_retry
+from stabilize.handlers.jump_to_stage.reset import last_outputs, reset_stage_for_retry
+from stabilize.handlers.reentry import kept_and_removed, stored
 from stabilize.models.status import WorkflowStatus
 from stabilize.persistence.store.transaction import workflow_control_key
 from stabilize.queue.messages import (
@@ -200,19 +203,32 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
                 self._mark_processed_only(message, "RestartStage")
                 return
 
+            left_out = [] if stage.context.get(PRUNED) else list(stage.context.get(PRUNED_FROM) or ())
+            whole = self.repository.retrieve(execution.id)
+            known = by_ref_id(whole.stages)
+            behind = [s for s in whole.stages if stage.ref_id in s.requisite_stage_ref_ids]
+            last = last_outputs(stage, {s.ref_id for s in behind if has_begun(s, known)})
+            ended_with = {stage.id: stage.status}
             reset_stage_for_retry(stage, task_registry=self.task_registry)
-            children = stage.synthetic_stages()
-            dropped = [s for s in children if s.context.get("_on_failure_child")]
-            kept = [s for s in children if not s.context.get("_on_failure_child")]
+            stage.context.update(last)
+            if left_out:
+                stage.context[PRUNED_FROM] = left_out
+            kept, dropped = kept_and_removed(stored(self.repository, execution.id), stage.id)
+            children = [*kept, *dropped]
             for child in kept:
+                child.execution = execution
+                ended_with[child.id] = child.status
                 reset_stage_for_retry(child, task_registry=self.task_registry)
             dropped_ids = {s.id for s in dropped}
             execution.stages[:] = [s for s in execution.stages if s.id not in dropped_ids]
             reopen = execution.status.is_complete
+            startable, can_start = self._after_reopening(stage, whole) if reopen else ([], True)
             with self.repository.transaction(self.queue) as txn:
                 txn.store_stage(stage)
                 for child in kept:
                     txn.store_stage(child)
+                for reset in (stage, *kept):
+                    self.record_stage_change(reset, ended_with[reset.id])
                 for child in dropped:
                     txn.remove_stage(child.id)
                 for stage_id in (stage.id, *(child.id for child in children)):
@@ -229,17 +245,38 @@ class RestartStageHandler(StabilizeHandler[RestartStage], _ControlHandler):
                         handler_type="RestartStage",
                         execution_id=message.execution_id,
                     )
-                txn.push_message(
-                    StartStage(
-                        execution_type=message.execution_type,
-                        execution_id=message.execution_id,
-                        stage_id=stage.id,
+                for stage_id in (stage.id, *startable):
+                    txn.push_message(
+                        StartStage(
+                            execution_type=message.execution_type,
+                            execution_id=message.execution_id,
+                            stage_id=stage_id,
+                        )
                     )
-                )
+                if not (startable or can_start):
+                    txn.push_message(
+                        CompleteWorkflow(execution_type=message.execution_type, execution_id=message.execution_id)
+                    )
 
             logger.info("Restarted stage %s (%s)", stage.name, stage.id)
+            if not (startable or can_start):
+                logger.warning(
+                    "Stage %s cannot start: a stage it requires has not run and cannot. Workflow %s ends again",
+                    stage.name,
+                    execution.id,
+                )
 
         self.with_stage(message, on_stage)
+
+    def _after_reopening(self, stage: StageExecution, whole: Workflow) -> tuple[list[str], bool]:
+        """The other stages of the ended workflow that can start, and whether *stage*, which is reset, can.
+
+        The StartStage messages of the other stages were dropped when the workflow ended.
+        """
+        stages = whole.top_level_stages()
+        known = {**by_ref_id(stages), stage.ref_id: stage}
+        others = [other.id for other in stages if other.id != stage.id and start_would_act(other, known)]
+        return others, start_would_act(stage, known)
 
 
 class ResumeStageHandler(StabilizeHandler[ResumeStage], _ControlHandler):

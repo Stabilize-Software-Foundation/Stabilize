@@ -1,0 +1,12 @@
+test-id: tests/test_identifier_line_breaks.py::test_an_ssh_name_does_not_start_like_an_option[host]
+--- a/src/stabilize/tasks/ssh.py
++++ b/src/stabilize/tasks/ssh.py
+@@ -27,7 +27,7 @@
+ logger = logging.getLogger(__name__)
+ 
+ # Validation regexes for SSH parameters
+-_VALID_HOST_RE = re.compile(r"^[a-zA-Z0-9._][a-zA-Z0-9._-]*\Z")
++_VALID_HOST_RE = re.compile(r"^[a-zA-Z0-9._-]+\Z")
+ _VALID_USER_RE = re.compile(r"^[a-zA-Z0-9._][a-zA-Z0-9._-]*\Z")
+ 
+ 

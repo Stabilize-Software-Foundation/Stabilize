@@ -1,0 +1,12 @@
+test-id: tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[sqlite-canceled]
+test-id: tests/test_events_match_state.py::test_the_end_of_a_stage_is_an_event_with_its_reason[postgres-canceled]
+--- a/src/stabilize/handlers/complete_workflow.py
++++ b/src/stabilize/handlers/complete_workflow.py
+@@ -128,7 +128,6 @@
+                     self.set_stage_status(stage, WorkflowStatus.CANCELED)
+                     stage.end_time = end_time
+                     txn.store_stage(stage)
+-                    self.record_stage_end(stage)
+                 for stage in lost:
+                     logger.info("Deferred choice %s failed with its member %s", stage.deferred_choice_group, stage.name)
+                     txn.store_stage(stage)

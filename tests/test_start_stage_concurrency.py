@@ -5,7 +5,8 @@ when multiple StartStage messages arrive for the same stage simultaneously
 (e.g., when multiple upstream stages complete around the same time).
 """
 
-from unittest.mock import MagicMock, patch
+from typing import Any
+from unittest.mock import patch
 
 from stabilize import (
     StageExecution,
@@ -14,7 +15,6 @@ from stabilize import (
     Workflow,
     WorkflowStatus,
 )
-from stabilize.errors import ConcurrencyError
 from stabilize.persistence.sqlite import SqliteWorkflowStore
 from stabilize.queue.messages import StartStage
 from stabilize.queue.sqlite import SqliteQueue
@@ -116,24 +116,21 @@ class TestStartStageConcurrencyHandling:
             stage_id=stage_d.id,
         )
 
-        # Mock the transaction to raise ConcurrencyError (simulating another
-        # handler already updated the stage)
-        def mock_transaction_raises_concurrency_error(queue: SqliteQueue) -> MagicMock:
-            mock_txn = MagicMock()
-            mock_txn.__enter__ = MagicMock(return_value=mock_txn)
-            mock_txn.__exit__ = MagicMock(return_value=False)
-            mock_txn.store_stage = MagicMock(
-                side_effect=ConcurrencyError("Optimistic lock failed for stage (version 0)")
-            )
-            return mock_txn
+        original = repository.transaction
+        others: list[StartStageHandler] = []
 
-        with patch.object(repository, "transaction", mock_transaction_raises_concurrency_error):
-            # This should NOT raise an exception - it should handle gracefully
+        def another_handler_wins(bound_queue: SqliteQueue) -> Any:
+            if not others:
+                others.append(StartStageHandler(queue, repository))
+                others[0].handle(message)
+            return original(bound_queue)
+
+        with patch.object(repository, "transaction", another_handler_wins):
             handler.handle(message)
 
-        # Verify no exception was raised and handler completed
-        # The stage should still be NOT_STARTED since the mock prevented the update
-        # (in real scenario, another handler would have updated it)
+        assert len(others) == 1
+        assert repository.retrieve_stage(stage_d.id).status == WorkflowStatus.RUNNING
+        assert queue.size() == 1
 
     def test_start_stage_skips_already_running_stage(self) -> None:
         """Test that StartStage is skipped if stage is already running.

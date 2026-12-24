@@ -1,0 +1,13 @@
+test-id: tests/test_held_deliveries.py::test_a_stage_starts_beside_a_shell_command_that_is_being_retried[sqlite]
+test-id: tests/test_held_deliveries.py::test_a_stage_starts_beside_a_shell_command_that_is_being_retried[postgres]
+--- a/src/stabilize/dag/merge.py
++++ b/src/stabilize/dag/merge.py
+@@ -29,7 +29,7 @@
+ 
+ STRICT_ENV = "STABILIZE_MERGE_STRICT"
+ LOOP_ITERATIONS = "_loop_iterations"
+-LAST_OUTPUTS = "_last_complete_run"
++LAST_OUTPUTS = "_last_outputs"
+ 
+ 
+ class AmbiguousOutputMergeError(Exception):

@@ -1,0 +1,12 @@
+test-id: tests/test_nested_loops.py::test_a_loop_body_without_declared_requisites_runs_in_list_order
+--- a/src/stabilize/stages/loop_builder.py
++++ b/src/stabilize/stages/loop_builder.py
+@@ -57,7 +57,7 @@
+     previous = first_ref
+     for body_stage in body_stages:
+         ref = body_stage.ref_id
+-        if not requisites[ref]:
++        if not ref:
+             requisites[ref] = {first_ref if _reaches(requisites, previous, ref) else previous}
+         body_stage.requisite_stage_ref_ids = requisites[ref]
+         body_stage.context["_loop_scope"] = scope

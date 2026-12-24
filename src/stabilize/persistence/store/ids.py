@@ -8,7 +8,7 @@ from typing import Any
 MAX_ID_LENGTH = 26
 
 
-ULID_RE = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
+ULID_RE = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Z]{25}\Z")
 
 
 def check_ids(execution: Any, tenant: str = "") -> None:

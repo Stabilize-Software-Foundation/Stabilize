@@ -1,0 +1,12 @@
+test-id: tests/test_cli_schema_selection.py::test_the_host_of_a_url_is_the_one_before_its_path[postgres://u:p@h1:5432/db?application_name=a@h2/x-expected2]
+--- a/src/stabilize/cli/config.py
++++ b/src/stabilize/cli/config.py
+@@ -212,7 +212,7 @@
+     """Parse a database URL into connection parameters."""
+     # postgres://user:pass@host:port/dbname?schema=name
+     pattern = (
+-        r"postgres(?:ql)?://(?:(?P<user>[^:/?#@]+)(?::(?P<password>(?!\d+/)[^@]+))?@)?"
++        r"postgres(?:ql)?://(?:(?P<user>[^:/?#@]+)(?::(?P<password>(?!\d+/).+))?@)?"
+         r"(?P<host>[^:/@]+)(?::(?P<port>\d+))?/(?P<dbname>[^?]+)(?:\?(?P<query>.*))?$"
+     )
+     match = re.match(pattern, url)

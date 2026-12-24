@@ -15,7 +15,7 @@ from stabilize.redaction import redact_text
 if TYPE_CHECKING:
     from pathlib import Path
 
-NAME_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+NAME_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}\Z")
 
 
 def _fence(conn: Any, schema: str, table: str) -> None:

@@ -1,0 +1,19 @@
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[sqlite-linear]
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[sqlite-join_all_in_scope]
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[sqlite-join_with_outside_branch]
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[sqlite-deep_join_with_outside_branch]
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[postgres-linear]
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[postgres-join_all_in_scope]
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[postgres-join_with_outside_branch]
+test-id: tests/test_jumps_through_joins.py::test_a_backward_jump_through_a_join_finishes[postgres-deep_join_with_outside_branch]
+--- a/src/stabilize/handlers/jump_to_stage/traversal.py
++++ b/src/stabilize/handlers/jump_to_stage/traversal.py
+@@ -131,7 +131,7 @@
+         List of downstream stages to reset (excludes the target itself)
+     """
+     path = _path_between(execution, target_ref_id, source_ref_id) if source_ref_id is not None else []
+-    return [*path, *_enclosed_by(execution, {target_ref_id, *(stage.ref_id for stage in path)})]
++    return []
+ 
+ 
+ def get_skippable_downstream_stages(

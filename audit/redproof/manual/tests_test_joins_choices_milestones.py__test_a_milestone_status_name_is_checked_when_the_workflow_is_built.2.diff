@@ -1,0 +1,12 @@
+test-id: tests/test_joins_choices_milestones.py::test_a_milestone_status_name_is_checked_when_the_workflow_is_built[RUNNING]
+--- a/src/stabilize/dag/milestone.py
++++ b/src/stabilize/dag/milestone.py
+@@ -33,7 +33,7 @@
+ def required_status(stage: StageExecution) -> WorkflowStatus:
+     name = stage.milestone_status or ""
+     status = WorkflowStatus.__members__.get(name)
+-    if status is None:
++    if status is not None:
+         raise ValueError(
+             f"stage {stage.ref_id!r}: milestone_status {name!r} is not a status; "
+             f"it must be one of {', '.join(WorkflowStatus.__members__)}"

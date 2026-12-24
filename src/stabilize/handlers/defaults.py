@@ -43,10 +43,18 @@ def default_handlers(
         StartWorkflowHandler,
     )
 
+    run_task = RunTaskHandler(
+        queue,
+        store,
+        task_registry,
+        bulkhead_manager=bulkhead_manager,
+        circuit_factory=circuit_factory,
+        handler_config=handler_config,
+    )
     return [
         StartWorkflowHandler(queue, store, handler_config=handler_config),
         StartWaitingWorkflowsHandler(queue, store, handler_config=handler_config),
-        StartStageHandler(queue, store, handler_config=handler_config),
+        StartStageHandler(queue, store, handler_config=handler_config, task_registry=task_registry),
         SkipStageHandler(queue, store, handler_config=handler_config, task_registry=task_registry),
         CancelStageHandler(queue, store, task_registry=task_registry, handler_config=handler_config),
         ContinueParentStageHandler(queue, store, handler_config=handler_config),
@@ -55,17 +63,10 @@ def default_handlers(
         CancelRegionHandler(queue, store, handler_config=handler_config),
         AddMultiInstanceHandler(queue, store, handler_config=handler_config),
         StartTaskHandler(queue, store, task_registry, handler_config=handler_config),
-        RunTaskHandler(
-            queue,
-            store,
-            task_registry,
-            bulkhead_manager=bulkhead_manager,
-            circuit_factory=circuit_factory,
-            handler_config=handler_config,
-        ),
+        run_task,
         CompleteTaskHandler(queue, store, handler_config=handler_config),
         CompleteStageHandler(queue, store, task_registry=task_registry, handler_config=handler_config),
-        CompleteWorkflowHandler(queue, store, handler_config=handler_config),
+        CompleteWorkflowHandler(queue, store, handler_config=handler_config, circuit_factory=run_task.circuit_factory),
         CancelWorkflowHandler(queue, store, handler_config=handler_config),
         RestartStageHandler(queue, store, handler_config=handler_config, task_registry=task_registry),
         ResumeStageHandler(queue, store, handler_config=handler_config),

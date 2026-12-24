@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from stabilize.models.stage import StageExecution
+from stabilize.models.stage import JoinType, SplitType, StageExecution
 from stabilize.models.workflow import (
     Trigger,
     Workflow,
@@ -16,11 +16,26 @@ from stabilize.models.workflow import (
 from stabilize.stages.builder import StageDefinitionBuilderFactory
 
 if TYPE_CHECKING:
+    from enum import Enum
+
     from stabilize.orchestrator import Orchestrator
     from stabilize.persistence.store import WorkflowStore
     from stabilize.tasks.registry import TaskRegistry
 
 logger = logging.getLogger(__name__)
+
+_FLOW_FIELDS = {
+    "joinThreshold": "join_threshold",
+    "splitConditions": "split_conditions",
+    "mutexKey": "mutex_key",
+    "concurrencyKey": "concurrency_key",
+    "concurrencyLimit": "concurrency_limit",
+    "deferredChoiceGroup": "deferred_choice_group",
+    "milestoneRefId": "milestone_ref_id",
+    "milestoneStatus": "milestone_status",
+    "cancelRegion": "cancel_region",
+    "outputReducers": "output_reducers",
+}
 
 
 class WorkflowLauncher:
@@ -178,6 +193,7 @@ class WorkflowLauncher:
             context=context,
             requisite_stage_ref_ids=requisite_ids,
         )
+        self._read_flow_fields(stage, config)
 
         # Build tasks using stage definition builder
         builder = self.stage_builder_factory.get(stage.type)
@@ -189,6 +205,29 @@ class WorkflowLauncher:
             stage.tasks[-1].stage_end = True
 
         return stage
+
+    @staticmethod
+    def _read_flow_fields(stage: StageExecution, config: dict[str, Any]) -> None:
+        """Set the stage's flow control from the camelCase fields of its definition.
+
+        Raises:
+            ValueError: a join or split type that does not exist
+        """
+        for key, field in _FLOW_FIELDS.items():
+            if config.get(key) is not None:
+                setattr(stage, field, config[key])
+        kinds: tuple[tuple[str, str, type[Enum]], ...] = (
+            ("joinType", "join_type", JoinType),
+            ("splitType", "split_type", SplitType),
+        )
+        for key, field, kind in kinds:
+            name = config.get(key)
+            if name is None:
+                continue
+            if str(name).upper() not in kind.__members__:
+                known = ", ".join(kind.__members__)
+                raise ValueError(f"stage {stage.ref_id!r} has {key} {name!r}, which is not one of {known}")
+            setattr(stage, field, kind[str(name).upper()])
 
     def create_orchestration(
         self,

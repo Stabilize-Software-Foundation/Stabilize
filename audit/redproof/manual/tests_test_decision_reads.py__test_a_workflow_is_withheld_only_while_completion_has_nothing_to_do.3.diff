@@ -1,0 +1,15 @@
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[postgres-TERMINAL-False]
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[postgres-TERMINAL-True]
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[postgres-PAUSED-False]
+test-id: tests/test_decision_reads.py::test_a_workflow_is_withheld_only_while_completion_has_nothing_to_do[postgres-RUNNING-False]
+--- a/src/stabilize/persistence/postgres/decisions.py
++++ b/src/stabilize/persistence/postgres/decisions.py
+@@ -115,7 +115,7 @@
+     }
+     rows = rows_of(conn, _WORKFLOW_STATEMENTS, key)
+     workflow_rows, stage_rows, task_rows = rows
+-    if workflow_rows and workflow_rows[0]["waits"]:
++    if False:
+         return None
+     if workflow_rows and not (stage_rows and task_rows):
+         return load_workflow(conn, execution_id, tenant)

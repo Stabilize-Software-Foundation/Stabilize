@@ -1,0 +1,13 @@
+test-id: tests/test_stage_reentry.py::test_a_restart_keeps_the_choice_of_the_split_before_a_merge[sqlite-left_out]
+test-id: tests/test_stage_reentry.py::test_a_restart_keeps_the_choice_of_the_split_before_a_merge[postgres-left_out]
+--- a/src/stabilize/handlers/workflow_control.py
++++ b/src/stabilize/handlers/workflow_control.py
+@@ -203,7 +203,7 @@
+                 self._mark_processed_only(message, "RestartStage")
+                 return
+ 
+-            left_out = [] if stage.context.get(PRUNED) else list(stage.context.get(PRUNED_FROM) or ())
++            left_out = [] if stage.context.get("") else list(stage.context.get(PRUNED_FROM) or ())
+             whole = self.repository.retrieve(execution.id)
+             known = by_ref_id(whole.stages)
+             behind = [s for s in whole.stages if stage.ref_id in s.requisite_stage_ref_ids]

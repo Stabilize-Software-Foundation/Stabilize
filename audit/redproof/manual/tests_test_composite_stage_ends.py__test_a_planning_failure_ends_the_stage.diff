@@ -1,0 +1,14 @@
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[sqlite-False-builder]
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[sqlite-True-builder]
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[postgres-False-builder]
+test-id: tests/test_composite_stage_ends.py::test_a_planning_failure_ends_the_stage[postgres-True-builder]
+--- a/src/stabilize/handlers/start_stage/handler.py
++++ b/src/stabilize/handlers/start_stage/handler.py
+@@ -272,7 +272,6 @@
+             self.set_stage_status(stage, WorkflowStatus.RUNNING)
+             stage.context.pop(JUMP_BYPASS, None)
+         stage.context["exception"] = {"details": {"error": error}}
+-        stage.context[PLANNING_FAILED] = True
+         stage.context.pop(CLAIM_MESSAGE, None)
+         with self.repository.transaction(self.queue) as txn:
+             txn.store_stage(stage)

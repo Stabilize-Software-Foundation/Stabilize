@@ -1,0 +1,11 @@
+test-id: tests/test_event_delivery_and_replay.py::test_a_failing_event_does_not_redeliver_the_events_before_it
+--- a/src/stabilize/events/subscriptions.py
++++ b/src/stabilize/events/subscriptions.py
+@@ -363,7 +363,6 @@
+                         e,
+                     )
+                     raise
+-                subscription.delivered.add(event.event_id)
+ 
+             processed_sequence = event.sequence
+ 

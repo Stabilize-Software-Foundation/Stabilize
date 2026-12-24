@@ -1,0 +1,13 @@
+test-id: tests/test_script_processes.py::test_a_loop_works_through_a_list_by_position[sqlite]
+test-id: tests/test_script_processes.py::test_a_loop_works_through_a_list_by_position[postgres]
+--- a/src/stabilize/tasks/loop.py
++++ b/src/stabilize/tasks/loop.py
+@@ -90,7 +90,7 @@
+ def _at_pass_start(stage: StageExecution) -> dict[str, Any]:
+     """The context of a loop's first stage; an entry from outside the loop restores its declared variables."""
+     initial = stage.context.get(LOOP_INITIAL)
+-    if stage.context.get(LOOP_NONCE) or not isinstance(initial, dict):
++    if not isinstance(initial, dict):
+         return stage.context
+     return {**stage.context, **initial}
+ 

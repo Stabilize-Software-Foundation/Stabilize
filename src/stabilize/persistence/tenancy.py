@@ -14,8 +14,8 @@ from stabilize.errors.base import StabilizeError
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-TENANT_RE = re.compile(r"^[A-Za-z0-9.:-]{1,64}$")
-TENANT_SETTING_RE = re.compile(r"^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$")
+TENANT_RE = re.compile(r"^[A-Za-z0-9.:-]{1,64}\Z")
+TENANT_SETTING_RE = re.compile(r"^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\Z")
 RESERVED_SETTING_CLASS = "stabilize."
 
 MODE_TABLE = "stabilize_tenancy"

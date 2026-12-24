@@ -1,0 +1,12 @@
+test-id: tests/test_event_delivery_and_replay.py::test_a_subscription_returns_to_its_poll_interval_after_an_outage
+--- a/src/stabilize/events/subscriptions.py
++++ b/src/stabilize/events/subscriptions.py
+@@ -372,7 +372,7 @@
+         if commit_ordered:
+             subscription.last_commit_cursor = next_cursor
+             subscription.last_commit_sequence = next_sequence
+-        subscription.error_count = 0
++        subscription.retry_at = time.monotonic() + self._retry_delay(subscription.error_count + 1)
+         subscription.delivered.clear()
+ 
+         self._persist_position(subscription)

@@ -1,0 +1,11 @@
+test-id: tests/test_composite_stage_ends.py::test_recovery_ends_a_stage_whose_planning_failed[postgres]
+test-id: tests/test_composite_stage_ends.py::test_recovery_ends_a_stage_whose_planning_failed[sqlite]
+--- a/src/stabilize/recovery_rules.py
++++ b/src/stabilize/recovery_rules.py
+@@ -81,6 +81,4 @@
+ 
+ def core_ended_in_failure(stage: StageExecution) -> bool:
+     """Whether planning, a before-stage or a task of *stage* halted, so none of its remaining tasks may start."""
+-    if stage.context.get(PLANNING_FAILED):
+-        return True
+     return any(status.is_halt for status in _core_statuses(stage))

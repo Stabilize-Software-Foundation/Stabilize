@@ -37,6 +37,26 @@ PLANNING_FAILED = "beforeStagePlanningFailed"
 CLAIM_MESSAGE = "_claim_message"
 """The id of the StartStage message that claimed the stage, from the claim until its plan commits."""
 
+_IN_PROGRESS = frozenset(
+    {
+        WorkflowStatus.NOT_STARTED,
+        WorkflowStatus.RUNNING,
+        WorkflowStatus.SUSPENDED,
+        WorkflowStatus.PAUSED,
+        WorkflowStatus.BUFFERED,
+    }
+)
+
+
+def _after_stage_outcome(statuses: list[WorkflowStatus]) -> WorkflowStatus | None:
+    """What the after-stages decide for their parent: a halt, RUNNING while one is in progress, else None."""
+    for halted in (WorkflowStatus.TERMINAL, WorkflowStatus.STOPPED, WorkflowStatus.CANCELED):
+        if halted in statuses:
+            return halted
+    if any(status in _IN_PROGRESS for status in statuses):
+        return WorkflowStatus.RUNNING
+    return None
+
 
 @dataclass
 class StageExecution(StageNavigationMixin):
@@ -271,24 +291,20 @@ class StageExecution(StageNavigationMixin):
         # Core statuses (before-stages + tasks) determine the main outcome
         core_statuses = before_stage_statuses + task_statuses
 
+        if self.status == WorkflowStatus.RUNNING and self.context.get(PLANNING_FAILED):
+            # Planning raised, so no task status carries the failure: the tasks
+            # that were declared never ran.
+            if any(s in _IN_PROGRESS for s in after_stage_statuses):
+                return WorkflowStatus.RUNNING
+            return self.failure_status()
+
         if not core_statuses:
             # No tasks and no before-stages: if the stage is already RUNNING
             # (claimed by StartStageHandler), treat as a no-op success rather
             # than NOT_STARTED which would incorrectly terminate the workflow.
-            if self.status == WorkflowStatus.RUNNING:
-                if after_stage_statuses:
-                    if any(s in {WorkflowStatus.NOT_STARTED, WorkflowStatus.RUNNING} for s in after_stage_statuses):
-                        return WorkflowStatus.RUNNING
-                    if WorkflowStatus.TERMINAL in after_stage_statuses:
-                        return WorkflowStatus.TERMINAL
-                if self.context.get(PLANNING_FAILED):
-                    # Planning raised before any task was built, so there is no
-                    # task status to carry the failure. Without this the stage
-                    # reports SUCCEEDED having run nothing, with the real error
-                    # sitting in context where nothing reads it.
-                    return self.failure_status()
-                return WorkflowStatus.SUCCEEDED
-            return WorkflowStatus.NOT_STARTED
+            if self.status != WorkflowStatus.RUNNING:
+                return WorkflowStatus.NOT_STARTED
+            return _after_stage_outcome(after_stage_statuses) or WorkflowStatus.SUCCEEDED
 
         # Check halt conditions first (highest priority)
         if WorkflowStatus.TERMINAL in core_statuses:
@@ -323,18 +339,9 @@ class StageExecution(StageNavigationMixin):
             return WorkflowStatus.RUNNING
 
         # Core work is done - now check after-stages
-        if after_stage_statuses:
-            # Check if after-stages have halted
-            if WorkflowStatus.TERMINAL in after_stage_statuses:
-                return WorkflowStatus.TERMINAL
-            if WorkflowStatus.STOPPED in after_stage_statuses:
-                return WorkflowStatus.STOPPED
-            if WorkflowStatus.CANCELED in after_stage_statuses:
-                return WorkflowStatus.CANCELED
-
-            # Check if after-stages are still in progress
-            if any(s in incomplete_statuses for s in after_stage_statuses):
-                return WorkflowStatus.RUNNING
+        after_outcome = _after_stage_outcome(after_stage_statuses)
+        if after_outcome is not None:
+            return after_outcome
 
         # All work complete - return final status
         if core_has_failure:

@@ -81,7 +81,7 @@ class SqliteDLQMixin:
                 store_retries, store_retry_since
             ) VALUES (
                 :original_id, :message_id, :message_type, :payload,
-                :attempts, :error, datetime('now', 'utc'), :created_at, :tenant,
+                :attempts, :error, datetime('now'), :created_at, :tenant,
                 :store_retries, :store_retry_since
             )
             """,

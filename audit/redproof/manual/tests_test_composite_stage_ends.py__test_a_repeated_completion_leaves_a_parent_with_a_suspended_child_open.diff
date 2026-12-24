@@ -1,0 +1,12 @@
+test-id: tests/test_composite_stage_ends.py::test_a_repeated_completion_leaves_a_parent_with_a_suspended_child_open[sqlite-hold]
+--- a/src/stabilize/handlers/complete_stage/handler.py
++++ b/src/stabilize/handlers/complete_stage/handler.py
+@@ -222,7 +222,7 @@
+                 # in-flight work's own completion messages — falling through
+                 # would misclassify the stage as failed and cancel a healthy
+                 # workflow.
+-                if not status.is_complete:
++                if status == WorkflowStatus.RUNNING:
+                     if message.message_id:
+                         with self.repository.transaction(self.queue) as txn:
+                             txn.mark_message_processed(

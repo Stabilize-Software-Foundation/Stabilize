@@ -8,12 +8,19 @@ OpenAI-compatible gateway.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import ssl
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
+
+from stabilize.errors.permanent import PermanentError
+from stabilize.errors.transient import TransientError
+
+_TRY_LATER = frozenset({408, 429})
 
 
 @dataclass
@@ -178,10 +185,34 @@ class LLMClient:
                 return parsed
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")
-            raise LLMError(f"LLM request failed ({e.code}): {detail}") from e
+            message = f"LLM request failed ({e.code}): {detail}"
+            if e.code in _TRY_LATER or e.code >= 500:
+                raise LLMUnavailableError(message, retry_after=_retry_after(e)) from e
+            raise LLMRequestError(message) from e
         except urllib.error.URLError as e:
-            raise LLMError(f"LLM request failed: {e.reason}") from e
+            message = f"LLM request failed: {e.reason}"
+            if isinstance(e.reason, ssl.SSLCertVerificationError):
+                raise LLMRequestError(message) from e
+            raise LLMUnavailableError(message) from e
+        except (OSError, http.client.HTTPException) as e:
+            raise LLMUnavailableError(f"LLM request failed: {type(e).__name__}: {e}") from e
+        except ValueError as e:
+            raise LLMRequestError(f"LLM answered with something other than JSON: {e}") from e
+
+
+def _retry_after(answer: urllib.error.HTTPError) -> float | None:
+    """The Retry-After header in seconds; None without one or when it holds a date."""
+    value = (answer.headers.get("Retry-After") or "").strip()
+    return float(value) if value.isascii() and value.isdigit() else None
 
 
 class LLMError(Exception):
     """Raised when an LLM chat request fails."""
+
+
+class LLMRequestError(PermanentError, LLMError):
+    """The endpoint refused the request or its answer cannot be read. Another run would fail the same way."""
+
+
+class LLMUnavailableError(TransientError, LLMError):
+    """The endpoint gave no answer, or answered 408, 429 or 5xx. The engine runs the task again."""

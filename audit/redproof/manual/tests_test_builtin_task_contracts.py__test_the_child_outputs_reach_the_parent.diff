@@ -1,0 +1,13 @@
+test-id: tests/test_builtin_task_contracts.py::test_the_child_outputs_reach_the_parent[sqlite]
+test-id: tests/test_builtin_task_contracts.py::test_the_child_outputs_reach_the_parent[postgres]
+--- a/src/stabilize/tasks/sub_workflow.py
++++ b/src/stabilize/tasks/sub_workflow.py
+@@ -41,7 +41,7 @@
+ def child_outputs(child: Workflow) -> dict[str, Any]:
+     """The merged outputs of the child's stages and its explicit ``outputs`` map, without engine keys."""
+     explicit = child.context.get("outputs")
+-    return {**caller_context(child.get_context()), **(explicit if isinstance(explicit, dict) else {})}
++    return {**(explicit if isinstance(explicit, dict) else {})}
+ 
+ 
+ class SubWorkflowTask(RetryableTask):

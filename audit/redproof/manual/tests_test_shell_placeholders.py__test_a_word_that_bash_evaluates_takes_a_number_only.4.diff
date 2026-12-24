@@ -1,0 +1,13 @@
+test-id: tests/test_shell_placeholders.py::test_a_word_that_bash_evaluates_takes_a_number_only[subscript]
+test-id: tests/test_shell_placeholders.py::test_a_word_that_bash_evaluates_takes_a_number_only[quoted_subscript]
+--- a/src/stabilize/tasks/shell_placeholders.py
++++ b/src/stabilize/tasks/shell_placeholders.py
+@@ -287,8 +287,6 @@
+         after = self.text[end:]
+         subscript = _INERT if _ASSOCIATIVE.search(self.text) else _NUMERIC
+         if self.stack[depth] == _PARAMETER:
+-            if _PARAMETER_SUBSCRIPT.match(before):
+-                return subscript
+             return _NUMERIC if _PARAMETER_OFFSET.match(before) else None
+         if self.stack[depth] == _HEREDOC:
+             return None

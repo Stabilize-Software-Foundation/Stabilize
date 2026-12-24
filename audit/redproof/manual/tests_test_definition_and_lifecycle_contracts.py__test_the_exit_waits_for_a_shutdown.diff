@@ -1,0 +1,11 @@
+test-id: tests/test_definition_and_lifecycle_contracts.py::test_the_exit_waits_for_a_shutdown[running]
+--- a/src/stabilize/lifecycle.py
++++ b/src/stabilize/lifecycle.py
+@@ -220,7 +220,6 @@
+     def _shutdown_at_exit(self) -> None:
+         """Shut down, or wait for the shutdown that runs already: its thread ends with the interpreter."""
+         self._shutdown()
+-        self._shutdown_complete.wait(self.shutdown_timeout)
+ 
+     @property
+     def is_shutdown_requested(self) -> bool:

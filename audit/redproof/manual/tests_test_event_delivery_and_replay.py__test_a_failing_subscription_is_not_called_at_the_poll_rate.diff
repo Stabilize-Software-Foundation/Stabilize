@@ -1,0 +1,12 @@
+test-id: tests/test_event_delivery_and_replay.py::test_a_failing_subscription_is_not_called_at_the_poll_rate
+--- a/src/stabilize/events/subscriptions.py
++++ b/src/stabilize/events/subscriptions.py
+@@ -313,7 +313,7 @@
+ 
+     def _retry_delay(self, failures: int) -> float:
+         """The poll interval, doubled for each further failure in a row, at most 60 seconds."""
+-        return float(min(self._poll_interval * 2 ** min(failures - 1, 30), LONGEST_RETRY_DELAY_SECONDS))
++        return self._poll_interval
+ 
+     def _uses_commit_cursor(self) -> bool:
+         """Whether the store can deliver in commit order."""

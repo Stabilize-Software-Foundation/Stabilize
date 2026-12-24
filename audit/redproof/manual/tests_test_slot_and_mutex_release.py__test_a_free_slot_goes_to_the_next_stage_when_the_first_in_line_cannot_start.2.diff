@@ -1,0 +1,13 @@
+test-id: tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[sqlite-runs]
+test-id: tests/test_slot_and_mutex_release.py::test_a_free_slot_goes_to_the_next_stage_when_the_first_in_line_cannot_start[postgres-runs]
+--- a/src/stabilize/persistence/store/decision_defaults.py
++++ b/src/stabilize/persistence/store/decision_defaults.py
+@@ -31,7 +31,7 @@
+ STILL_ACTIVE = _names(
+     (WorkflowStatus.RUNNING, WorkflowStatus.PAUSED, WorkflowStatus.SUSPENDED, WorkflowStatus.BUFFERED)
+ )
+-READINESS_MARKERS = ("_concurrency_waiting_since", "_jump_bypass", "_mi_dynamic", "_pruned_from")
++READINESS_MARKERS = ("_jump_bypass", "_mi_dynamic", "_pruned_from")
+ 
+ 
+ class DecisionDefaults:

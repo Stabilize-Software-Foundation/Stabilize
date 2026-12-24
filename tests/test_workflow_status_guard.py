@@ -46,7 +46,8 @@ def test_handlers_completing_one_workflow_at_once_complete_it_once(stack: Stack,
     workflow.pipeline_config_id = f"cfg-{workflow.id}"
     set_statuses(workflow, WorkflowStatus.RUNNING, WorkflowStatus.SUCCEEDED)
     stack.store.store(workflow)
-    read_together(stack.store, handlers)
+    method = "retrieve_to_complete" if hasattr(stack.store, "retrieve_to_complete") else "retrieve"
+    read_together(stack.store, handlers, method=method)
 
     outcomes = run_together([lambda n=n: _complete(stack, workflow.id, n) for n in range(handlers)])
 

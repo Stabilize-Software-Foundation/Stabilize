@@ -1,0 +1,37 @@
+test-id: tests/test_held_deliveries.py::test_a_message_whose_stage_is_reset_while_it_is_handled_has_no_effect[sqlite-start_task-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_whose_stage_is_reset_while_it_is_handled_has_no_effect[sqlite-start_task-restart]
+test-id: tests/test_held_deliveries.py::test_a_message_whose_stage_is_reset_while_it_is_handled_has_no_effect[postgres-start_task-jump]
+test-id: tests/test_held_deliveries.py::test_a_message_whose_stage_is_reset_while_it_is_handled_has_no_effect[postgres-start_task-restart]
+--- a/src/stabilize/persistence/sqlite/transaction_ops.py
++++ b/src/stabilize/persistence/sqlite/transaction_ops.py
+@@ -33,7 +33,7 @@
+         self._conn.executemany(
+             "INSERT OR IGNORE INTO processed_messages (message_id, processed_at, handler_type, execution_id, "
+             "stabilize_tenant) VALUES (?, ?, 'purged', ?, ?)",
+-            [(delivery_key(self._queue_table, row[0]), now, row[2], self._tenant) for row in purged if row[1]],
++            [(delivery_key(self._queue_table, row[0]), now, row[2], self._tenant) for row in purged if row[1] is None],
+         )
+         return len(purged)
+ 
+--- a/src/stabilize/persistence/postgres/transaction.py
++++ b/src/stabilize/persistence/postgres/transaction.py
+@@ -363,7 +363,7 @@
+             )
+             purged = cur.fetchall()
+             for row in purged:
+-                if row["attempts"]:
++                if row["attempts"] is None:
+                     mark = {"message_id": delivery_key(self._queue_table(), row["id"]), "handler_type": "purged"}
+                     cur.execute(_MARK_SQL, {**mark, "execution_id": row["execution_id"], "tenant": self._tenant})
+             return len(purged)
+--- a/src/stabilize/handlers/start_task.py
++++ b/src/stabilize/handlers/start_task.py
+@@ -79,7 +79,7 @@
+         """Inner handle logic to be retried."""
+ 
+         def on_task(stage: StageExecution, task_model: TaskExecution) -> None:
+-            of_an_earlier_run = message.generation is not None and not same_generation(task_model, message)
++            of_an_earlier_run = False
+             if of_an_earlier_run or task_model.status != WorkflowStatus.NOT_STARTED:
+                 logger.debug(
+                     "Ignoring StartTask for %s (%s) of generation %s - it is %s in generation %d",

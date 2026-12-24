@@ -40,7 +40,7 @@ from stabilize.queue.postgres_wake import PostgresWakeMixin
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-_VALID_TABLE_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+_VALID_TABLE_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*\Z")
 
 logger = logging.getLogger(__name__)
 

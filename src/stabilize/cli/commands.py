@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any
 from stabilize.cli.config import (
     apply_schema_override,
     build_db_url,
+    configured_url,
     connection_params,
+    engine_url,
     load_config,
     parse_db_url,
     validate_schema_name,
@@ -23,7 +25,7 @@ from stabilize.cli.driver import (
 from stabilize.cli.migrate import mg_status, mg_up
 from stabilize.cli.migrations import get_migrations
 from stabilize.cli.prompt_text import PROMPT_TEXT
-from stabilize.persistence.tenancy import MODE_TENANCY, validate_tenant
+from stabilize.persistence.tenancy import MODE_TENANCY, TenancyModeError, check_mode_admits, validate_tenant
 from stabilize.redaction import redact_db_url, redact_text
 
 __all__ = [
@@ -39,6 +41,7 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from stabilize.persistence.store import WorkflowStore
@@ -99,8 +102,11 @@ def schema_mode(db_url: str) -> str:
         return str(postgres_mode(conn))
 
 
+TENANT_TABLES = ("pipeline_executions", "processed_messages", "events")
+
+
 def tenants_in(db_url: str) -> list[str]:
-    """Every tenant with a row in pipeline_executions or processed_messages."""
+    """Every tenant with a row in one of the TENANT_TABLES that the database has."""
     if db_url.startswith("sqlite"):
         import sqlite3
 
@@ -108,30 +114,39 @@ def tenants_in(db_url: str) -> list[str]:
 
         conn = sqlite3.connect(get_connection_manager()._parse_sqlite_path(db_url))
         try:
-            rows = conn.execute(
-                "SELECT DISTINCT stabilize_tenant FROM pipeline_executions "
-                "UNION SELECT DISTINCT stabilize_tenant FROM processed_messages"
-            ).fetchall()
+            return _tenants_of(conn, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
         finally:
             conn.close()
-        return sorted(str(r[0]) for r in rows)
     psycopg = import_psycopg()
     with psycopg.connect(db_url) as conn:
-        rows = conn.execute(
-            "SELECT DISTINCT stabilize_tenant FROM pipeline_executions "
-            "UNION SELECT DISTINCT stabilize_tenant FROM processed_messages"
-        ).fetchall()
-    return sorted(str(r[0]) for r in rows)
+        return _tenants_of(conn, "SELECT to_regclass(%s)")
 
 
-def _schema_mode(store: Any) -> str:
-    from stabilize.persistence.sqlite.tenant_schema import read_mode
-    from stabilize.persistence.tenancy import postgres_mode
+def _tenants_of(conn: Any, table_exists: str) -> list[str]:
+    present = [table for table in TENANT_TABLES if (conn.execute(table_exists, (table,)).fetchone() or (None,))[0]]
+    if not present:
+        return []
+    each = " UNION ".join(f"SELECT DISTINCT stabilize_tenant FROM {table}" for table in present)
+    return sorted(str(row[0]) for row in conn.execute(each).fetchall())
 
-    if hasattr(store, "_pool"):
-        with store._pool.connection() as conn:
-            return str(postgres_mode(conn))
-    return read_mode(store._get_connection())
+
+def one_at_a_time(tenants: list[str]) -> Iterator[str]:
+    """Each of *tenants*, with the SQLite files released after it: a process uses a file for one tenant at a time."""
+    from stabilize.persistence.connection import get_connection_manager
+
+    for tenant in tenants:
+        yield tenant
+        get_connection_manager().release_sqlite_tenants()
+
+
+EVERY_TENANT = "all-tenants"
+
+
+def reading_tenant(mode: str, watched: str | None) -> str:
+    """The tenant the monitor's store and queue are built for; the every-tenant view needs a name in tenancy mode."""
+    if watched is not None:
+        return watched
+    return EVERY_TENANT if mode == MODE_TENANCY else ""
 
 
 def monitor(
@@ -147,33 +162,43 @@ def monitor(
     from stabilize.monitor import run_monitor
 
     schema: str | None = None
-    if db_url is None:
-        config = load_config(config_path)
+    if db_url is not None and not db_url.startswith(("sqlite", "postgres")):
+        print(f"Error: Unsupported database URL: {redact_db_url(db_url)}")
+        print("Use sqlite:///path or postgres://...")
+        sys.exit(1)
+    if db_url is not None and db_url.startswith("sqlite"):
+        mode = schema_mode(db_url)
+    else:
+        config = apply_schema_override(parse_db_url(db_url)) if db_url else load_config(config_path)
         db_url, schema = monitor_target(config)
-    elif not db_url.startswith("sqlite"):
-        db_url, schema = monitor_target(apply_schema_override(parse_db_url(db_url)))
+        mode = schema_mode(configured_url(config))
+    watched = resolve_monitor_tenant(mode, tenant, all_tenants)
+    reader = reading_tenant(mode, watched)
+    try:
+        check_mode_admits(mode, reader)
+    except TenancyModeError as exc:
+        print(f"Error: {exc}")
+        sys.exit(1)
 
-    # Determine store type from URL
     store: WorkflowStore
     queue: Queue | None = None
     if db_url.startswith("sqlite"):
         from stabilize.persistence.sqlite import SqliteWorkflowStore
         from stabilize.queue.sqlite import SqliteQueue
 
-        store = SqliteWorkflowStore(db_url, create_tables=False)
-        # Try to create queue for stats
+        store = SqliteWorkflowStore(db_url, create_tables=False, tenant=reader)
         try:
-            queue = SqliteQueue(db_url, table_name="queue_messages")
+            queue = SqliteQueue(db_url, table_name="queue_messages", tenant=reader)
         except Exception:
             queue = None
-    elif db_url.startswith("postgres"):
+    else:
         try:
             from stabilize.persistence.postgres import PostgresWorkflowStore
             from stabilize.queue import PostgresQueue
 
-            store = PostgresWorkflowStore(db_url, schema=schema)
+            store = PostgresWorkflowStore(db_url, schema=schema, tenant=reader)
             try:
-                queue = PostgresQueue(db_url, schema=schema)
+                queue = PostgresQueue(db_url, schema=schema, tenant=reader)
             except Exception:
                 queue = None
         except ModuleNotFoundError as exc:
@@ -181,13 +206,8 @@ def monitor(
                 raise
             print_install_hint()
             sys.exit(1)
-    else:
-        print(f"Error: Unsupported database URL: {redact_db_url(db_url)}")
-        print("Use sqlite:///path or postgres://...")
-        sys.exit(1)
 
     print(f"Connecting to {redact_db_url(db_url)}")
-    watched = resolve_monitor_tenant(_schema_mode(store), tenant, all_tenants)
     run_monitor(
         store=store,
         queue=queue,
@@ -254,6 +274,7 @@ def prune_signals(
         print("Error: --db-url is required")
         print("Use sqlite:///path or postgres://...")
         sys.exit(1)
+    db_url = engine_url(db_url)
 
     if statuses:
         scope = f"stages in {', '.join(statuses)}"
@@ -267,7 +288,7 @@ def prune_signals(
     if not targets:
         print("No tenant has rows; nothing to do")
         return
-    for one in targets:
+    for one in one_at_a_time(targets):
         _prune_signals_for(db_url, one, include_active, dry_run, statuses, scope)
 
 

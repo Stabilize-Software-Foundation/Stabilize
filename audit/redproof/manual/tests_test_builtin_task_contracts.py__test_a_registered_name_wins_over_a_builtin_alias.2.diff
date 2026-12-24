@@ -1,0 +1,12 @@
+test-id: tests/test_builtin_task_contracts.py::test_a_registered_name_wins_over_a_builtin_alias[mine]
+--- a/src/stabilize/tasks/registry.py
++++ b/src/stabilize/tasks/registry.py
+@@ -122,7 +122,7 @@
+         self._warn_if_stage_type(name)
+ 
+         self._aliases.pop(name, None)
+-        self._tasks[name] = task
++        self._tasks[name.upper()] = task
+ 
+         # Register aliases
+         if aliases:

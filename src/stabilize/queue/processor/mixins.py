@@ -9,6 +9,7 @@ import logging
 from typing import TYPE_CHECKING, Any, cast
 
 from stabilize import metrics
+from stabilize.events.recorder.context import event_context
 from stabilize.events.txn_scope import discard_held
 from stabilize.persistence.committed_marks import (
     DEFECT_LIMIT,
@@ -194,7 +195,7 @@ class QueueProcessorMixin:
 
         begin_delivery(message)
         try:
-            with bind_tenant(getattr(self._store, "tenant", "") or ""):
+            with bind_tenant(getattr(self._store, "tenant", "") or ""), event_context(execution_id or ""):
                 handler.handle(message)
         finally:
             leftover = discard_held()

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.events.base import EventType, create_task_event
 from stabilize.events.recorder.context import get_event_metadata
+from stabilize.models.failure import error_in
 
 if TYPE_CHECKING:
     from stabilize.events.base import Event
@@ -112,7 +113,7 @@ class TaskEventsMixin:
             data={
                 "name": task.name,
                 "attempt": attempt,
-                "last_error": (task.task_exception_details.get("exception") if task.task_exception_details else None),
+                "last_error": error_in(task.task_exception_details),
             },
             metadata=get_event_metadata(source_handler),
         )

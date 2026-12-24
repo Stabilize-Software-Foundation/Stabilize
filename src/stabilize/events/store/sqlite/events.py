@@ -30,6 +30,11 @@ if TYPE_CHECKING:
 _EVENTS = select_list("events", "sqlite")
 
 
+def _utc_text(moment: datetime) -> str:
+    """ISO 8601 text that sorts by instant: in UTC, which is assumed for a time without an offset."""
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
+
+
 class SqliteEventStoreMixin:
     """Mixin providing event append, query, and retrieval methods."""
 
@@ -71,7 +76,7 @@ class SqliteEventStoreMixin:
                     (
                         event.event_id,
                         event.event_type.value,
-                        event.timestamp.isoformat(),
+                        _utc_text(event.timestamp),
                         event.entity_type.value,
                         event.entity_id,
                         event.workflow_id,
@@ -133,11 +138,11 @@ class SqliteEventStoreMixin:
 
         if query.from_timestamp is not None:
             sql_parts.append("AND timestamp >= ?")
-            params.append(query.from_timestamp.isoformat())
+            params.append(_utc_text(query.from_timestamp))
 
         if query.to_timestamp is not None:
             sql_parts.append("AND timestamp <= ?")
-            params.append(query.to_timestamp.isoformat())
+            params.append(_utc_text(query.to_timestamp))
 
         # Ordering
         order_col = "sequence" if query.order_by == "sequence" else "timestamp"

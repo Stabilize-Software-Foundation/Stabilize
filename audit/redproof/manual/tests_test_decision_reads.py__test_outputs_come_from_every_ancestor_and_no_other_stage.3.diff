@@ -1,0 +1,11 @@
+test-id: tests/test_decision_reads.py::test_outputs_come_from_every_ancestor_and_no_other_stage[postgres-none]
+--- a/src/stabilize/persistence/postgres/queries.py
++++ b/src/stabilize/persistence/postgres/queries.py
+@@ -69,7 +69,6 @@
+     "AND s.execution_id = %(execution_id)s AND s.stabilize_tenant = %(tenant)s) "
+     f"SELECT ref_id, requisite_stage_ref_ids, outputs, {context_if_unfinished()} "
+     "FROM stage_executions WHERE execution_id = %(execution_id)s AND stabilize_tenant = %(tenant)s "
+-    "AND ref_id = ANY(ARRAY(SELECT ref_id FROM ancestor))"
+ )
+ 
+ 

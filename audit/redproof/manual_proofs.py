@@ -8,6 +8,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from manual_ids import HEADER, test_ids  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 MANUAL = REPO / "audit" / "redproof" / "manual"
 PYTHON = os.environ.get("MANUAL_PROOFS_PYTHON", sys.executable)
@@ -18,8 +22,14 @@ ABNORMAL_TAIL = 30
 def tail(rc: int, out: str) -> str:
     lines = out.strip().splitlines()
     if rc in (0, 1):
-        return str(lines[-1:])
+        return str([line for line in lines if line.startswith(("FAILED ", "ERROR "))] or lines[-1:])
     return f"last {ABNORMAL_TAIL} lines of output:\n" + "\n".join(lines[-ABNORMAL_TAIL:])
+
+
+def named(diff: Path) -> str:
+    ids = test_ids(diff)
+    more = f" and {len(ids) - 1} more" if len(ids) > 1 else ""
+    return ids[0] + more if ids else diff.name
 
 
 def shard_of(diffs: list[Path], spec: str) -> list[Path]:
@@ -49,6 +59,7 @@ def env_for(tree: Path) -> dict[str, str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(tree / "src")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["COLUMNS"] = "600"
     env.pop("VIRTUAL_ENV", None)
     return env
 
@@ -64,9 +75,9 @@ def imports_tree(tree: Path) -> bool:
     return out.stdout.strip().startswith(str(tree / "src") + "/")
 
 
-def run_test(tree: Path, test_id: str) -> tuple[int, str]:
+def run_tests(tree: Path, ids: list[str]) -> tuple[int, str]:
     proc = subprocess.run(
-        [PYTHON, "-m", "pytest", test_id, "-q", "-p", "no:cacheprovider", "-p", "no:logging", "-rf"],
+        [PYTHON, "-m", "pytest", *ids, "-q", "-p", "no:cacheprovider", "-p", "no:logging", "-rf"],
         cwd=tree,
         env=env_for(tree),
         capture_output=True,
@@ -76,11 +87,21 @@ def run_test(tree: Path, test_id: str) -> tuple[int, str]:
     return proc.returncode, proc.stdout + proc.stderr
 
 
+def survivors(ids: list[str], out: str) -> list[str]:
+    """The tests without a FAILED line of their own; one case is enough for a test named without its parameters."""
+    failed = [f"{line} - " for line in out.splitlines() if line.startswith("FAILED ")]
+    marks = {test_id: (" - ",) if test_id.endswith("]") else (" - ", "[") for test_id in ids}
+    return [
+        test_id
+        for test_id in ids
+        if not any(line.startswith(f"FAILED {test_id}{mark}") for line in failed for mark in marks[test_id])
+    ]
+
+
 def prove(diff: Path) -> tuple[bool, str]:
-    lines = diff.read_text().splitlines()
-    if not lines or not lines[0].startswith("test-id: "):
+    ids = test_ids(diff)
+    if not ids:
         return False, "diff has no test-id header"
-    test_id = lines[0][len("test-id: ") :].strip()
     work = Path(tempfile.mkdtemp(prefix="manual-proof-"))
     try:
         clean = work / "clean"
@@ -90,24 +111,24 @@ def prove(diff: Path) -> tuple[bool, str]:
             export(tree)
             if not imports_tree(tree):
                 return False, f"stabilize is not imported from {tree / 'src'}"
-        rc, out = run_test(clean, test_id)
+        rc, out = run_tests(clean, ids)
         if rc != 0:
             return False, f"not green on the unmutated tree (pytest exit {rc}): {tail(rc, out)}"
         applied = subprocess.run(["git", "apply", "-p1", str(diff)], cwd=mutant, capture_output=True, text=True)
         if applied.returncode != 0:
             return False, f"patch failed: {applied.stdout.strip()} {applied.stderr.strip()}"
-        rc, out = run_test(mutant, test_id)
-        failed = [line for line in out.splitlines() if line.startswith(f"FAILED {test_id}")]
-        if rc != 1 or not failed:
-            return False, f"mutant did not fail in the call phase (pytest exit {rc}): {tail(rc, out)}"
-        return True, failed[0]
+        rc, out = run_tests(mutant, ids)
+        alive = survivors(ids, out)
+        if rc != 1 or alive:
+            return False, f"mutant did not fail {alive} in the call phase (pytest exit {rc}): {tail(rc, out)}"
+        return True, next(line for line in out.splitlines() if line.startswith("FAILED "))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
 def repeat(diff: Path, times: int) -> tuple[bool, str]:
-    """Run the diff's test *times* on the unmutated tree and *times* on its mutant; every run must agree."""
-    test_id = diff.read_text().splitlines()[0].removeprefix("test-id: ").strip()
+    """Run the diff's tests *times* on the unmutated tree and *times* on its mutant; every run must agree."""
+    ids = test_ids(diff)
     work = Path(tempfile.mkdtemp(prefix="manual-proof-repeat-"))
     try:
         clean = work / "clean"
@@ -119,11 +140,11 @@ def repeat(diff: Path, times: int) -> tuple[bool, str]:
         if applied.returncode != 0:
             return False, f"patch failed: {applied.stdout.strip()} {applied.stderr.strip()}"
         for run in range(1, times + 1):
-            rc, out = run_test(clean, test_id)
+            rc, out = run_tests(clean, ids)
             if rc != 0:
                 return False, f"clean run {run} of {times} exited {rc}: {tail(rc, out)}"
-            rc, out = run_test(mutant, test_id)
-            if rc != 1 or f"FAILED {test_id}" not in out:
+            rc, out = run_tests(mutant, ids)
+            if rc != 1 or survivors(ids, out):
                 return False, f"mutant run {run} of {times} exited {rc}: {tail(rc, out)}"
         return True, f"{times} clean runs exited 0 and {times} mutant runs exited 1"
     finally:
@@ -131,15 +152,14 @@ def repeat(diff: Path, times: int) -> tuple[bool, str]:
 
 
 def repeat_only(only: str, times: int) -> int:
-    chosen = [diff for diff in sorted(MANUAL.glob("*.diff")) if only in diff.read_text().splitlines()[0]]
+    chosen = [diff for diff in sorted(MANUAL.glob("*.diff")) if any(only in test_id for test_id in test_ids(diff))]
     if not chosen:
         print(f"[FAIL] no stored diff names a test containing {only!r}; an empty check proves nothing")
         return 1
     bad = 0
     for diff in chosen:
         ok, detail = repeat(diff, times)
-        test_id = diff.read_text().splitlines()[0].removeprefix("test-id: ")
-        print(f"[{'PASS' if ok else 'FAIL'}] {test_id} {detail}", flush=True)
+        print(f"[{'PASS' if ok else 'FAIL'}] {named(diff)} {detail}", flush=True)
         bad += 0 if ok else 1
     return 1 if bad else 0
 
@@ -150,10 +170,20 @@ def self_test() -> int:
     told = tail(proc.returncode, proc.stdout + proc.stderr).splitlines()
     expected = [f"line {n}" for n in range(40 - ABNORMAL_TAIL, 40)]
     one = tail(1, proc.stdout)
+    pair = [f"{HEADER}a.py::t[x]", f"{HEADER}a.py::t[x-y]", "--- a/src/m.py", f"{HEADER}not in the header"]
+    with tempfile.TemporaryDirectory() as folder:
+        stored = Path(folder, "pair.diff")
+        stored.write_text("\n".join(pair))
+        ids = test_ids(stored)
+    alive = survivors(ids, "FAILED a.py::t[x-y] - AssertionError: a - b\nERROR a.py::t[x] - fixture")
+    bare = survivors(["a.py::t", "a.py::u"], "FAILED a.py::t[x] - AssertionError\nFAILED a.py::uv - AssertionError")
     checks = [
         (proc.returncode == -6, f"a run that called os.abort() exited {proc.returncode}"),
         (told[1:] == expected, f"its report keeps {len(told) - 1} lines, from {told[1:2]} to {told[-1:]}"),
         (one == "['line 39']", f"a run that exited 1 is reported by its last line: {one}"),
+        (ids == ["a.py::t[x]", "a.py::t[x-y]"], f"a diff may name two tests: {ids}"),
+        (alive == ["a.py::t[x]"], f"a test without a FAILED line of its own survives: {alive}"),
+        (bare == ["a.py::u"], f"one failed case is enough for a test named without parameters: {bare}"),
     ]
     for ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {detail}", flush=True)
@@ -180,8 +210,7 @@ def main() -> int:
     bad = 0
     for diff in diffs:
         ok, detail = prove(diff)
-        test_id = diff.read_text().splitlines()[0].removeprefix("test-id: ")
-        print(f"[{'PASS' if ok else 'FAIL'}] {test_id} {detail}", flush=True)
+        print(f"[{'PASS' if ok else 'FAIL'}] {named(diff)} {detail}", flush=True)
         if not ok:
             bad += 1
     print(f"manual proofs: {len(diffs) - bad} of {len(diffs)} red on their mutant and green without it")

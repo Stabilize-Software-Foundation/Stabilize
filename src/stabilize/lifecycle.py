@@ -80,6 +80,8 @@ class LifecycleManager:
 
         self._shutdown_requested = threading.Event()
         self._shutdown_in_progress = threading.Event()
+        self._shutdown_complete = threading.Event()
+        self._shutdown_claim = threading.Lock()
         self._handlers_installed = False
         self._lock = threading.Lock()
 
@@ -175,7 +177,7 @@ class LifecycleManager:
             self._original_sigint = signal.signal(signal.SIGINT, self._handle_signal)
 
             # Register atexit handler
-            atexit.register(self._shutdown)
+            atexit.register(self._shutdown_at_exit)
 
             self._handlers_installed = True
             logger.info("Lifecycle handlers installed (SIGTERM, SIGINT, atexit)")
@@ -195,7 +197,7 @@ class LifecycleManager:
 
             # Unregister atexit (best effort, may not work if already called)
             with contextlib.suppress(Exception):
-                atexit.unregister(self._shutdown)
+                atexit.unregister(self._shutdown_at_exit)
 
             self._handlers_installed = False
             logger.debug("Lifecycle handlers uninstalled")
@@ -203,11 +205,22 @@ class LifecycleManager:
     def request_shutdown(self) -> None:
         """Request graceful shutdown.
 
-        This sets the shutdown flag and begins the shutdown sequence.
-        Can be called from any thread.
+        This sets the shutdown flag and begins the shutdown sequence in a thread
+        of its own. Can be called from any thread, and more than once.
         """
-        self._shutdown_requested.set()
         logger.info("Shutdown requested")
+        self._begin_shutdown()
+
+    def _begin_shutdown(self) -> None:
+        if self._shutdown_requested.is_set():
+            return
+        self._shutdown_requested.set()
+        threading.Thread(target=in_context(self._shutdown), daemon=True).start()
+
+    def _shutdown_at_exit(self) -> None:
+        """Shut down, or wait for the shutdown that runs already: its thread ends with the interpreter."""
+        self._shutdown()
+        self._shutdown_complete.wait(self.shutdown_timeout)
 
     @property
     def is_shutdown_requested(self) -> bool:
@@ -217,10 +230,10 @@ class LifecycleManager:
     @property
     def is_shutdown_in_progress(self) -> bool:
         """Check if shutdown is currently in progress."""
-        return self._shutdown_in_progress.is_set()
+        return self._shutdown_in_progress.is_set() and not self._shutdown_complete.is_set()
 
     def wait_for_shutdown(self, timeout: float | None = None) -> bool:
-        """Wait for shutdown to complete.
+        """Wait until a shutdown has stopped the components and run the callbacks.
 
         Args:
             timeout: Maximum seconds to wait (None = wait forever)
@@ -228,31 +241,31 @@ class LifecycleManager:
         Returns:
             True if shutdown completed, False if timeout
         """
-        return self._shutdown_in_progress.wait(timeout=timeout)
+        return self._shutdown_complete.wait(timeout=timeout)
 
     def _handle_signal(self, signum: int, frame: Any) -> None:
         """Handle SIGTERM or SIGINT signal."""
         signal_name = signal.Signals(signum).name
         logger.info("Received %s, initiating graceful shutdown", signal_name)
-
-        # Only initiate shutdown once
-        if not self._shutdown_requested.is_set():
-            self._shutdown_requested.set()
-            # Run shutdown in separate thread to avoid blocking signal handler
-            threading.Thread(target=in_context(self._shutdown), daemon=True).start()
+        self._begin_shutdown()
 
     def _shutdown(self) -> None:
-        """Execute graceful shutdown sequence.
+        """Execute graceful shutdown sequence, once.
 
         1. Stop accepting new work (request_stop on processors)
         2. Wait for active tasks to complete
         3. Shutdown bulkhead managers
         4. Run custom shutdown callbacks
         """
-        # Prevent concurrent shutdown
-        if self._shutdown_in_progress.is_set():
+        if not self._shutdown_claim.acquire(blocking=False):
             return
+        try:
+            self._run_shutdown()
+        finally:
+            self._shutdown_complete.set()
 
+    def _run_shutdown(self) -> None:
+        self._shutdown_requested.set()
         self._shutdown_in_progress.set()
         logger.info("Starting graceful shutdown (timeout=%ss)", self.shutdown_timeout)
 

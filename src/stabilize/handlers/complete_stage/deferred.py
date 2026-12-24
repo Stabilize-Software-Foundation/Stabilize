@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from stabilize.dag.readiness import PRUNED
-from stabilize.handlers.deferred_choice import settle
+from stabilize.handlers.deferred_choice import DEFERRED_CHOICE_FAILED, settle
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import SkipStage
 
@@ -16,11 +16,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("stabilize.handlers.complete_stage.handler")
 
-DEFERRED_CHOICE_FAILED = "_deferred_choice_failed"
-
 
 class CompleteStageDeferredMixin:
-    """Settles the group under its lock and completes the member as winner, pruned loser or the last failure."""
+    """Settles the group under its lock and completes the member as winner, pruned loser, last failure or canceled."""
 
     def _complete_deferred_member(
         self, stage: StageExecution, status: WorkflowStatus, message: CompleteStage, settled: dict[str, Any]
@@ -36,7 +34,7 @@ class CompleteStageDeferredMixin:
                 return
             fresh.execution = execution
             with handler.repository.transaction(handler.queue) as txn:
-                decision = settle(txn, fresh, status, execution)
+                decision = settle(txn, handler.repository, fresh, status, execution)
                 now = handler.current_time_millis()
                 if decision.outcome == "winner":
                     handler.set_stage_status(fresh, status)
@@ -60,9 +58,10 @@ class CompleteStageDeferredMixin:
                     fresh.end_time = now
                     handler._fan_out_in(txn, fresh, WorkflowStatus.SKIPPED, message)
                 else:
-                    handler.set_stage_status(fresh, WorkflowStatus.TERMINAL)
+                    ends = WorkflowStatus.CANCELED if decision.outcome == "canceled" else WorkflowStatus.TERMINAL
+                    handler.set_stage_status(fresh, ends)
                     fresh.end_time = now
-                    handler._halt_in(txn, fresh, WorkflowStatus.TERMINAL, message)
+                    handler._halt_in(txn, fresh, ends, message)
             logger.info(
                 "Deferred choice %s: member %s completed with %s as %s",
                 fresh.deferred_choice_group,

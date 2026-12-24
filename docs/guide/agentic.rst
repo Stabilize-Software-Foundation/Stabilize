@@ -155,10 +155,15 @@ OpenAI-compatible endpoints or Ollama (local or cloud).
 
 :class:`~stabilize.llm.AgentLoopTask` runs a bounded model → tool-calls →
 results → model loop inside one task execution (capped by
-``max_iterations``), so the whole agent turn is one durable, retryable unit of
-work. The ``@tool`` decorator generates an OpenAI-style JSON schema from the
+``max_iterations``). The ``@tool`` decorator generates an OpenAI-style JSON schema from the
 function signature and docstring; :class:`~stabilize.llm.ToolRegistry`
 dispatches the model's tool calls back to your functions.
+
+When the endpoint answers 408, 429 or 5xx, or the connection fails, the client raises
+``LLMUnavailableError`` and the engine runs the task again, after the ``Retry-After`` seconds if the
+answer names them. A refused request, such as a 400 or a 401, raises ``LLMRequestError`` and ends the
+task as ``TERMINAL``. An ``AgentLoopTask`` that has already called a tool also ends as ``TERMINAL``
+when the endpoint becomes unavailable, because another run would call the tools again.
 
 .. note::
 

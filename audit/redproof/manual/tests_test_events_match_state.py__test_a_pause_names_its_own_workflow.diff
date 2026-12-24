@@ -1,0 +1,13 @@
+test-id: tests/test_events_match_state.py::test_a_pause_names_its_own_workflow[sqlite]
+test-id: tests/test_events_match_state.py::test_a_pause_names_its_own_workflow[postgres]
+--- a/src/stabilize/events/recorder/instance.py
++++ b/src/stabilize/events/recorder/instance.py
+@@ -72,7 +72,7 @@
+ def record_workflow_paused_for(tenant: str, workflow_id: str, paused: PausedDetails) -> None:
+     recorder = recorder_for(tenant)
+     if recorder is not None:
+-        with event_context(workflow_id):
++        with event_context(""):
+             recorder.record_workflow_paused(
+                 workflow_id=workflow_id,
+                 paused_by=paused.paused_by,

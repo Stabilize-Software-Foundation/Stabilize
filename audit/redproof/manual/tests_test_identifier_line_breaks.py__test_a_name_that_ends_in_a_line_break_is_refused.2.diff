@@ -1,0 +1,12 @@
+test-id: tests/test_identifier_line_breaks.py::test_a_name_that_ends_in_a_line_break_is_refused[engine-schema]
+--- a/src/stabilize/persistence/pool_options.py
++++ b/src/stabilize/persistence/pool_options.py
+@@ -127,7 +127,7 @@
+ DEFAULT_POOL_OPTIONS = PoolOptions()
+ 
+ 
+-_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
++_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+ 
+ _KV_OPTIONS_RE = re.compile(r"(?i)(?:^|\s)options\s*=")
+ 
