@@ -91,6 +91,8 @@ class SkipStageHandler(StabilizeHandler[SkipStage]):
         settled.clear()
 
         def on_stage(stage: StageExecution) -> None:
+            if self.is_superseded(message, stage, "SkipStage"):
+                return
             live = stage.status in _PRUNABLE_LIVE_STATUSES
             if stage.status != WorkflowStatus.NOT_STARTED and not (message.pruned and live):
                 logger.debug(

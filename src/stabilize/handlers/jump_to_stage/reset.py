@@ -34,6 +34,7 @@ STAGE_RESET_KEYS: tuple[str, ...] = (
     "_concurrency_waiting_since",
     "_deferred_choice_failed",
     "_jump_bypass",
+    "_pending_jump",
     LAST_OUTPUTS,
     PLANNING_FAILED,
 )

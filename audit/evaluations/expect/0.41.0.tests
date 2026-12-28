@@ -4,8 +4,8 @@ tests/test_task_delivered_twice.py::test_a_task_runs_once_the_lease_of_a_killed_
 tests/test_task_delivered_twice.py::test_a_task_runs_once_the_lease_of_a_killed_worker_has_ended[postgres]|the lease ended and the workflow stayed RUNNING with 0 message(s) queued
 tests/test_task_delivered_twice.py::test_a_drain_leaves_a_leased_task_in_the_queue[sqlite]|the drain removed the RunTask of a task that another worker held
 tests/test_task_delivered_twice.py::test_a_drain_leaves_a_leased_task_in_the_queue[postgres]|the drain removed the RunTask of a task that another worker held
-tests/test_task_delivered_twice.py::test_a_task_whose_message_comes_back_while_it_runs_keeps_its_result[sqlite-a_short_run]|the task ended and the workflow stayed RUNNING with 0 message(s) queued
-tests/test_task_delivered_twice.py::test_a_task_whose_message_comes_back_while_it_runs_keeps_its_result[postgres-a_short_run]|the task ended and the workflow stayed RUNNING with 0 message(s) queued
+tests/test_task_delivered_twice.py::test_a_task_whose_message_comes_back_while_it_runs_keeps_its_result[sqlite-a_short_run]|the task ran 1 times for two stages and the workflow stayed RUNNING with 0 message(s) queued
+tests/test_task_delivered_twice.py::test_a_task_whose_message_comes_back_while_it_runs_keeps_its_result[postgres-a_short_run]|the task ran 1 times for two stages and the workflow stayed RUNNING with 0 message(s) queued
 tests/test_task_delivered_twice.py::test_a_task_whose_message_comes_back_while_it_runs_keeps_its_result[sqlite-a_run_of_an_hour]|times for two stages
 tests/test_task_delivered_twice.py::test_a_task_whose_message_comes_back_while_it_runs_keeps_its_result[postgres-a_run_of_an_hour]|times for two stages
 tests/test_task_delivered_twice.py::test_a_heartbeat_takes_the_message_up_again_after_another_delivery_handed_it_back[sqlite]|was delivered again after it was handed back
@@ -16,3 +16,36 @@ tests/test_task_delivered_twice.py::test_a_finished_task_stays_with_its_worker_w
 tests/test_task_delivered_twice.py::test_a_finished_task_stays_with_its_worker_while_the_store_is_away[postgres-failure]|another worker was given ['RunTask'] of a finished task
 tests/test_task_delivered_twice.py::test_a_held_result_is_forgotten_once_no_task_waits_for_it[sqlite]|a result stayed in memory after its workflow was deleted
 tests/test_task_delivered_twice.py::test_a_held_result_is_forgotten_once_no_task_waits_for_it[postgres]|a result stayed in memory after its workflow was deleted
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_jump_back]|JumpToStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_jump_back]|JumpToStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_jump_forward]|JumpToStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_jump_forward]|JumpToStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_pause]|ResumeStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_pause]|ResumeStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_failure_during_a_pause]|without a loss the workflow is {'workflow': 'RUNNING'
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_failure_during_a_pause]|without a loss the workflow is {'workflow': 'RUNNING'
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_failure_beside_a_suspended_stage]|CompleteWorkflow lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_failure_beside_a_suspended_stage]|CompleteWorkflow lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_cancel]|CancelStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_cancel]|CancelStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_cancel_of_a_region]|CancelStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_cancel_of_a_region]|CancelStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_stored_signal_beside_a_wake]|SignalStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_stored_signal_beside_a_wake]|SignalStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_multi_merge]|StartStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_multi_merge]|StartStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[sqlite-a_choice_on_completion]|SkipStage lost
+tests/test_recovery_of_lost_messages.py::test_a_lost_message_does_not_change_the_end[postgres-a_choice_on_completion]|SkipStage lost
+tests/test_recovery_rules.py::test_a_workflow_that_is_paused_again_stays_paused[sqlite]|the second pause was undone
+tests/test_recovery_rules.py::test_a_workflow_that_is_paused_again_stays_paused[postgres]|the second pause was undone
+tests/test_recovery_rules.py::test_recovery_leaves_a_paused_workflow_alone[sqlite]|recovery left a canceled workflow paused
+tests/test_recovery_rules.py::test_recovery_leaves_a_paused_workflow_alone[postgres]|recovery left a canceled workflow paused
+tests/test_recovery_rules.py::test_a_lost_jump_without_a_record_is_logged_and_not_guessed[sqlite]|recovery went on behind the jump
+tests/test_recovery_rules.py::test_a_lost_jump_without_a_record_is_logged_and_not_guessed[postgres]|recovery went on behind the jump
+tests/test_recovery_rules.py::test_a_rebuilt_jump_is_applied_once[sqlite]|the jump was not rebuilt
+tests/test_recovery_rules.py::test_a_rebuilt_jump_is_applied_once[postgres]|the jump was not rebuilt
+tests/test_recovery_rules.py::test_a_rebuilt_cancel_does_not_end_a_restarted_stage[sqlite]|the cancel was not rebuilt
+tests/test_recovery_rules.py::test_a_rebuilt_cancel_does_not_end_a_restarted_stage[postgres]|the cancel was not rebuilt
+tests/test_recovery_rules.py::test_an_ended_workflow_is_swept_only_within_the_window[sqlite]|recovery left a stage open in a workflow that has ended
+tests/test_recovery_rules.py::test_an_ended_workflow_is_swept_only_within_the_window[postgres]|recovery left a stage open in a workflow that has ended
+tests/test_recovery_rules.py::test_two_sweeps_start_a_workflow_once[postgres]|messages were queued by two sweeps

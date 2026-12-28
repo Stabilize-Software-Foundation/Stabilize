@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from stabilize.persistence.columns import select_list
+from stabilize.persistence.control_states import ENDED_NAMES, OPEN_STAGE_NAMES
 from stabilize.persistence.postgres.converters import (
     paused_to_dict,
     row_to_execution,
@@ -62,17 +63,21 @@ class PostgresWorkflowOpsMixin:
         def transaction(self, queue: Any | None = None) -> AbstractContextManager[Any]: ...
 
     def recovery_candidate_ids(self, queue_table: str | None, after_id: str | None, limit: int) -> list[str]:
-        """Ids of this tenant's live workflows on *queue_table*, keyset-paged by id; the default table owns NULL."""
+        """Ids of this tenant's live workflows on *queue_table*, keyset-paged by id; the default table owns NULL.
+
+        A PAUSED workflow is one of them when it has been canceled.
+        """
         own_default = (queue_table or "queue_messages") == "queue_messages"
         with self._borrow() as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT id FROM pipeline_executions WHERE stabilize_tenant = %(tenant)s "
-                "AND status = ANY(%(statuses)s) AND (queue_table = %(queue_table)s "
+                "AND status = ANY(%(statuses)s) AND (status <> 'PAUSED' OR is_canceled) "
+                "AND (queue_table = %(queue_table)s "
                 "OR (%(own_default)s AND queue_table IS NULL)) "
                 "AND (%(after_id)s::text IS NULL OR id > %(after_id)s) ORDER BY id LIMIT %(limit)s",
                 {
                     "tenant": self.tenant,
-                    "statuses": ["RUNNING", "NOT_STARTED", "BUFFERED"],
+                    "statuses": ["RUNNING", "NOT_STARTED", "BUFFERED", "PAUSED"],
                     "queue_table": queue_table or "queue_messages",
                     "own_default": own_default,
                     "after_id": after_id,
@@ -82,8 +87,42 @@ class PostgresWorkflowOpsMixin:
             rows = cur.fetchall()
         return [str(r["id"]) for r in rows]
 
+    def ended_ids_with_open_stages(
+        self, queue_table: str | None, after_id: str | None, limit: int, ended_since_ms: int
+    ) -> list[str]:
+        """Ids of workflows on *queue_table* that ended at or after *ended_since_ms* and have an unfinished stage."""
+        with self._borrow() as conn, conn.cursor() as cur:
+            cur.execute(
+                "WITH open_stages AS MATERIALIZED (SELECT DISTINCT execution_id FROM stage_executions "
+                "WHERE stabilize_tenant = %(tenant)s AND status = ANY(%(open)s)) "
+                "SELECT e.id FROM open_stages o JOIN pipeline_executions e ON e.id = o.execution_id "
+                "WHERE e.stabilize_tenant = %(tenant)s AND e.status = ANY(%(ended)s) "
+                "AND e.end_time >= %(since)s AND (e.queue_table = %(queue_table)s "
+                "OR (%(own_default)s AND e.queue_table IS NULL)) "
+                "AND (%(after_id)s::text IS NULL OR e.id > %(after_id)s) ORDER BY e.id LIMIT %(limit)s",
+                {
+                    "tenant": self.tenant,
+                    "open": list(OPEN_STAGE_NAMES),
+                    "ended": list(ENDED_NAMES),
+                    "since": int(ended_since_ms),
+                    "queue_table": queue_table or "queue_messages",
+                    "own_default": (queue_table or "queue_messages") == "queue_messages",
+                    "after_id": after_id,
+                    "limit": int(limit),
+                },
+            )
+            rows = cur.fetchall()
+        return [str(r["id"]) for r in rows]
+
+    def cancel_requests(self, execution_ids: list[str]) -> set[str]:
+        """Ids of the stages of *execution_ids* with a cancel that was requested and not yet handled."""
+        from stabilize.persistence.postgres.recovery_page import read_cancel_requests
+
+        with self._borrow() as conn, conn.cursor() as cur:
+            return read_cancel_requests(cur, execution_ids, self.tenant)
+
     def recovery_page(self, execution_ids: list[str]) -> RecoveryPage:
-        """The workflows named, whole, with their unconsumed signals and processed claims, in five statements."""
+        """The workflows named, whole, with the store facts recovery asks about, in at most six statements."""
         from stabilize.persistence.postgres.recovery_page import load_recovery_page
 
         return load_recovery_page(self, execution_ids)

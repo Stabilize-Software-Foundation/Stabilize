@@ -114,8 +114,8 @@ Stopping
 
 ``stop()`` waits for running handlers up to ``shutdown_timeout_seconds``. When the database is
 unreachable, a handler or poll waiting for a pooled connection gives up within 5 s of the stop, and a
-borrow made after the stop waits 1 s at most. With default options a ``stop()`` during an outage returns
-in about 6 s. Before 0.35.0 it took 27 to 61 s, because a borrow waits ``acquire_timeout`` (30 s) and the
+borrow made after the stop waits 1 s at most. A result that the database refused is saved again for at
+most 5 s after the stop. With default options a ``stop()`` during an outage returns in about 6 s. Before 0.35.0 it took 27 to 61 s, because a borrow waits ``acquire_timeout`` (30 s) and the
 poll held the processor lock meanwhile.
 
 Borrows on threads that are not a processor's own wait ``acquire_timeout`` as before.

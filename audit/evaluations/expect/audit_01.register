@@ -11,7 +11,7 @@ FC-10|FAIL|FAIL|expected CANCELED per WCP-29
 FC-16|FAIL|FAIL|preserved top-level context: {}
 FC-20|FAIL|FAIL|wf=SUCCEEDED
 FC-17|FAIL|FAIL|STABILIZE_SIGNAL_BUFFER_MAX=2
-FC-12|FAIL|FAIL|unconsumed row(s)
+FC-12|RACE|RACE|unconsumed row(s)
 CR-01|FAIL|PASS|got 2
 CR-02|FAIL|PASS|wf=RUNNING, queue_size=0
 CR-03|FAIL|FAIL|final=RUNNING

@@ -14,19 +14,21 @@ if TYPE_CHECKING:
 
 SLICE_SECONDS = 5.0
 STOPPING_WAIT_SECONDS = 1.0
+SAVES_AFTER_STOP_SECONDS = 5.0
 DEFAULT_POOL_TIMEOUT_SECONDS = 30.0
 
 
 class StopEvent(threading.Event):
-    """A processor's stop event, with the moment its running handlers have to end by once it is set."""
+    """A processor's stop event, with the moment until which its handlers may repeat a refused save once it is set."""
 
     def __init__(self) -> None:
         super().__init__()
         self.deadline: float | None = None
 
     def stop_within(self, seconds: float | None) -> None:
-        """Set the event; handlers have *seconds* left, or no bound when it is None."""
-        self.deadline = None if seconds is None else time.monotonic() + seconds
+        """Set the event. A refused save is repeated for *seconds* more, and for five seconds at most."""
+        left = SAVES_AFTER_STOP_SECONDS if seconds is None else min(seconds, SAVES_AFTER_STOP_SECONDS)
+        self.deadline = time.monotonic() + left
         self.set()
 
     def clear(self) -> None:
