@@ -47,6 +47,7 @@ The public API of stabilize, as of 0.34.0, is:
   ``STABILIZE_ERROR_MAX_DELAY_MS``, ``STABILIZE_ERROR_BACKOFF_FACTOR`` and ``STABILIZE_ERROR_JITTER``,
   which were documented before and had no effect, and ``stabilize.llm.LLMUnavailableError`` and
   ``LLMRequestError``, two kinds of ``LLMError``;
+* from 0.42.0, ``Queue.postpone`` and ``stabilize.errors.DeliveryPostponedError``;
 * tenancy mode, the ``stabilize_tenant`` column, ``Workflow.tenant``,
   ``stabilize.current_tenant()`` and the ``tenant`` argument of every store,
   queue and event store;
@@ -144,8 +145,11 @@ tenant setting is transaction-local and survives, but psycopg's server-side
 prepared statements do not: use PgBouncer 1.21 or newer with
 ``max_prepared_statements`` set, or pass
 ``PoolOptions(connect_kwargs={"prepare_threshold": None})``, and set
-``server_reset_query_always = 1``. The engine refuses a connection whose
-tenant setting carries another tenant's value and names the value.
+``server_reset_query_always = 1``. PgBouncer also has to list ``options`` in
+``ignore_startup_parameters``, and the settings it then drops belong on the
+role; "Behind PgBouncer" in :doc:`persistence` has the statements. The engine
+refuses a connection whose tenant setting carries another tenant's value and
+names the value.
 
 Isolation
 ---------
@@ -169,13 +173,24 @@ they are stated as measured, not as aspirations.
   redelivered message whose record exists is acknowledged without being
   handled again. Records older than ``processed_messages_max_age_hours`` are
   removed by the retention sweep.
-* **A task's side effects can repeat in these situations**, and only these:
-  none of a worker's lock renewals lands for a whole ``lock_duration``
-  (another worker then takes the message; enable the task lease to exclude
-  this); a worker dies after the task's side effect and before its result
-  commits; a task returns ``RUNNING`` and is polled again, by design; a task
-  result held because the store was unavailable is lost when the process
-  exits before the store returns, and the task runs again on redelivery.
+* **A task's side effects can repeat in these situations:**
+
+  * a worker dies after the task's side effect and before its result commits;
+  * none of a worker's lock renewals lands for a whole ``lock_duration``, and
+    another worker takes the message. The task lease narrows this;
+  * the store stays away for longer than the lock on the message holds when a
+    task ends. The process that ran the task still saves its result if it gets
+    the message back. Another process that gets it, or the same one after a
+    restart, executes the task again;
+  * a task raises ``TransientError``, or another error that the engine counts as
+    transient, after its side effect. The engine then runs it again, which is
+    what that exception asks for;
+  * a task returns ``RUNNING`` and is polled again;
+  * a jump, a restart or another firing of a multi-merge runs the stage again.
+* **A message whose task is busy waits.** A ``RunTask`` that is delivered while
+  another worker holds the task's lease, or while the same process executes the
+  task, returns to the queue with its attempt restored. The run that finished
+  saves its result.
 * **A store outage is not a workflow failure.** A handler that cannot reach
   the store re-raises, the message is redelivered with a growing delay, and
   it moves to the dead-letter queue only after ``store_retry_budget`` (30
@@ -199,13 +214,16 @@ they are stated as measured, not as aspirations.
   worker holds as processed, and that worker drops them.
 * **Timers are durable.** ``TimerTask`` and ``WaitTask`` record their due
   time in ``scheduled_time``, and a drain returns when nothing is due.
-* **Recovery** re-issues, for one lost message, exactly the message the normal
-  path would have pushed, rebuilt from committed state; it never re-runs a task
-  whose result was committed. It runs per workflow under a lock, so two sweeps
-  cannot both push. A workflow with no activity for ``recovery_max_age_hours``
-  (24 by default) is reported ``stale`` and left alone. Activity is the latest
-  of its rows' changes, start and end times, timers and signals, not its start
-  time. ``tests/test_recovery_window.py`` and
+* **Recovery** rebuilds a lost message from committed state and pushes it. It
+  does not run a task again when its result is committed. It runs per workflow
+  under a lock, so two sweeps cannot both push. ``tests/test_recovery_of_lost_messages.py``
+  removes each message of ten workflow shapes in turn, and
+  ``probe_random_flows.py lost`` removes messages at random; the workflow has to
+  end as it does without the loss. :doc:`resilience` lists the cases and the
+  requests that recovery cannot rebuild. A workflow with no activity for
+  ``recovery_max_age_hours`` (24 by default) is reported ``stale`` and left
+  alone. Activity is the latest of its rows' changes, start and end times,
+  timers and signals, not its start time. ``tests/test_recovery_window.py`` and
   ``audit/evaluations/probe_recovery_examines_all.py`` probe both directions.
 * **Signals are delivered once.** A signal is consumed in the transaction
   that saves the task's result and buffered in the transaction that

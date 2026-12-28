@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from stabilize.errors import truncate_error
 from stabilize.handlers.suspend_wake import arm_wake, clear_wake
 from stabilize.models.failure import error_in
+from stabilize.models.stage.completion_records import record_jump
 from stabilize.models.status import WorkflowStatus
 from stabilize.queue.messages import CompleteTask, JumpToStage
 from stabilize.tasks.interface import RetryableTask
@@ -138,6 +139,7 @@ def _handle_redirect(
         raise ValueError("REDIRECT result without target_stage_ref_id")
 
     logger.info("Task %s requested jump to stage %s", task_model.name, target)
+    record_jump(stage, task_model, target, result.context or {}, result.outputs or {})
 
     # Atomic: store stage + mark processed + push JumpToStage + CompleteTask
     txn_helper.execute_atomic(

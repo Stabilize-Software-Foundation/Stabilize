@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from stabilize.dag.concurrency import cancel_claim
 from stabilize.handlers.base import StabilizeHandler
 from stabilize.handlers.cancel_hooks import run_cancel_hooks
 from stabilize.handlers.deferred_choice import record_settle_row
@@ -86,6 +87,8 @@ class CancelStageHandler(StabilizeHandler[CancelStage]):
         settled.clear()
 
         def on_stage(stage: StageExecution) -> None:
+            if self.is_superseded(message, stage, "CancelStage"):
+                return
             if stage.status.is_complete:
                 logger.debug(
                     "Ignoring CancelStage for %s (%s) - already %s",
@@ -93,6 +96,10 @@ class CancelStageHandler(StabilizeHandler[CancelStage]):
                     stage.id,
                     stage.status,
                 )
+                if stage.cancel_region:
+                    with self.repository.transaction(self.queue) as txn:
+                        txn.release_claim(message.execution_id, cancel_claim(stage.id), stage.id)
+                        self.mark_in(txn, message, "CancelStage")
                 return
 
             from stabilize.resilience.cancellation import cancel_task
@@ -117,6 +124,8 @@ class CancelStageHandler(StabilizeHandler[CancelStage]):
             with self.repository.transaction(self.queue) as txn:
                 txn.store_stage(stage)
                 record_settle_row(txn, message.execution_id, stage)
+                if stage.cancel_region:
+                    txn.release_claim(message.execution_id, cancel_claim(stage.id), stage.id)
                 for child in live_children:
                     txn.push_message(
                         CancelStage(

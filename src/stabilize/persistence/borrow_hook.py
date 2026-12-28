@@ -6,6 +6,9 @@ import functools
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from stabilize.persistence.connect_errors import CONNECT_ARGUMENT
+from stabilize.persistence.deadline import current_deadline, wait_until
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -40,7 +43,7 @@ def borrow_hook_pool_class() -> type[Any]:
 
 
 def engine_connection_class() -> type[Any]:
-    """Psycopg's Connection with one addition: a pending tenant arm runs before the next statement.
+    """Psycopg's Connection with a tenant arm that runs before the next statement, and a deadline for answers.
 
     ``armed()`` marks the connection pending; the cursor's ``execute`` arms it before the first
     statement, and ``commit``/``rollback`` mark it pending again so the next statement re-arms.
@@ -48,6 +51,8 @@ def engine_connection_class() -> type[Any]:
     on an armed connection, because the last one ended without ``commit()`` or ``rollback()``, is
     treated as the first statement of a new one. Where ``framing.can_frame`` allows, the first
     statement of a transaction is sent together with BEGIN and the arm (``framing``).
+
+    ``deadline.answers_within`` ends the waits of its thread for the server's answers.
     """
     import psycopg
 
@@ -86,6 +91,18 @@ def engine_connection_class() -> type[Any]:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             self.cursor_factory = EngineCursor
+
+        @classmethod
+        def connect(cls, conninfo: str = "", **kwargs: Any) -> Any:
+            errors = kwargs.pop(CONNECT_ARGUMENT, None)
+            if errors is None:
+                return super().connect(conninfo, **kwargs)
+            with errors.watching():
+                return super().connect(conninfo, **kwargs)
+
+        def wait(self, gen: Any, *args: Any, **kwargs: Any) -> Any:
+            deadline = current_deadline()
+            return super().wait(gen, *args, **kwargs) if deadline is None else wait_until(self, gen, deadline)
 
         def commit(self) -> None:
             try:

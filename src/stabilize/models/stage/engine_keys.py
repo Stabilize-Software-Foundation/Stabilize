@@ -86,6 +86,7 @@ CONTROL_FLOW_KEYS = frozenset(
         "_on_failure_child",
         "_on_failure_planned",
         "_parent_workflow_id",
+        "_pending_jump",
         "_pruned",
         "_pruned_from",
         "_recursion_depth",
