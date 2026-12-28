@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.persistence.columns import select_list
 from stabilize.persistence.control_states import ENDED_NAMES, OPEN_STAGE_NAMES
+from stabilize.persistence.health import postgres_is_healthy
 from stabilize.persistence.postgres.converters import (
     paused_to_dict,
     row_to_execution,
@@ -232,22 +233,11 @@ class PostgresWorkflowOpsMixin:
         cancel_execution(self._engine, execution_id, canceled_by, reason)
 
     def is_healthy(self, timeout: float | None = None) -> bool:
-        """Whether the database answers, within a bounded interval.
+        """Whether a primary answers within *timeout* seconds, accepts writes and has room for them.
 
-        The failure path is the only path this method exists for, so it must
-        not inherit the pool's 30s acquisition default: a liveness probe with a
-        5s budget records a timeout rather than a negative answer, and the
-        caller cannot then tell "unhealthy" from "did not reply".
-
-        Worst case is ``timeout`` seconds (default
-        ``DEFAULT_HEALTH_TIMEOUT_SECONDS``) waiting for a connection, plus the
-        round trip of ``SELECT 1`` on a connection already borrowed.
+        The time (``DEFAULT_HEALTH_TIMEOUT_SECONDS`` by default) covers the wait for a connection and
+        the statements. A connection whose server does not answer in that time is closed. The answer
+        is False for a standby, for a server or database in read-only mode, and for a server that
+        cannot write a temporary file of 300 kB in the default tablespace of the database.
         """
-        budget = self._health_timeout if timeout is None else timeout
-        try:
-            with self._pool.connection(timeout=budget) as conn, conn.cursor() as cur:
-                cur.execute("SELECT 1")
-        except Exception:
-            return False
-        else:
-            return True
+        return postgres_is_healthy(self._pool, self._health_timeout if timeout is None else timeout)

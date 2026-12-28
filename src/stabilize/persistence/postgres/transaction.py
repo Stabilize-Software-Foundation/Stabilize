@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from stabilize.errors import ConcurrencyError
 from stabilize.errors.delivery import DuplicateDeliveryError
+from stabilize.persistence.pool_timeouts import ADMISSION_LOCK_TIMEOUT
 from stabilize.persistence.postgres.transaction_signals import PostgresSignalTransactionMixin
 from stabilize.persistence.postgres.transaction_slots import PostgresSlotTransactionMixin
 from stabilize.persistence.store import StoreTransaction
@@ -422,7 +423,7 @@ class PostgresTransaction(PostgresSignalTransactionMixin, PostgresSlotTransactio
 
     def lock_admission(self, key: str) -> None:
         with self._conn.cursor() as cur:
-            cur.execute("SET LOCAL lock_timeout = '30s'")
+            cur.execute(ADMISSION_LOCK_TIMEOUT)
             if self._tenant:
                 cur.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(%(key)s, 0))",

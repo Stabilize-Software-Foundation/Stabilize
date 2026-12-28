@@ -92,6 +92,23 @@ def test_recovery_leaves_a_paused_workflow_alone(repository: Any, queue: Any) ->
     assert (ended.canceled_by, ended.cancellation_reason) == ("operator", "no longer needed")
 
 
+def test_a_stored_signal_is_delivered_while_a_wake_is_queued(repository: Any, queue: Any) -> None:
+    flow = Flow(
+        stages=lambda: [stage("s", "work")],
+        acts={"s": [lambda: TaskResult.suspend(wake_after=timedelta(hours=1)), TaskResult.success]},
+        ends="SUCCEEDED",
+    )
+    run = Run(Bench(repository, queue), flow)
+    assert by_ref(_drain(run), "s").status.name == "SUSPENDED"
+    assert not run.sweep(), "recovery pushed a message for a stage that waits for its wake"
+    with repository.transaction(queue) as txn:
+        txn.buffer_signal(run.workflow.id, "s", "go", {"n": 1})
+    assert run.sweep(), "recovery left a stored signal undelivered while a wake was queued"
+    assert not run.sweep(), "recovery pushed the same signal twice"
+    ended = _drain(run)
+    assert (ended.status.name, run.runs["s"]) == ("SUCCEEDED", 2), show(ended)
+
+
 def test_a_lost_jump_without_a_record_is_logged_and_not_guessed(
     repository: Any, queue: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -100,6 +117,8 @@ def test_a_lost_jump_without_a_record_is_logged_and_not_guessed(
     jumping = repository.retrieve_stage(lost.stage_id)
     jumping.context.pop("_pending_jump", None)
     repository.store_stage(jumping)
+    _drain(run)
+    assert queue.size() == 0
     with caplog.at_level(logging.ERROR, logger="stabilize.recovery"):
         run.sweep()
     assert queue.size() == 0, "recovery went on behind the jump"

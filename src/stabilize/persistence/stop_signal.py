@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from stabilize.persistence.connect_errors import explained
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from contextlib import AbstractContextManager
@@ -57,31 +59,31 @@ def bound_to(event: threading.Event, target: Callable[..., Any]) -> Callable[...
 
 
 def acquire(pool: Any) -> AbstractContextManager[Any]:
-    """A pooled connection. On a processor's own threads the wait is cut short once that processor is stopping."""
-    stop = _stop.get()
-    if stop is None:
-        connection: AbstractContextManager[Any] = pool.connection()
-        return connection
-    return _watched(pool, stop)
+    """A pooled connection. On a processor's own threads the wait is cut short once that processor is stopping.
+
+    A wait that times out names the reason of the last failed attempt to connect.
+    """
+    return _watched(pool, _stop.get())
 
 
 @contextmanager
-def _watched(pool: Any, stop: threading.Event) -> Iterator[Any]:
+def _watched(pool: Any, stop: threading.Event | None) -> Iterator[Any]:
     from psycopg_pool import PoolTimeout
 
     total = float(getattr(pool, "timeout", DEFAULT_POOL_TIMEOUT_SECONDS) or DEFAULT_POOL_TIMEOUT_SECONDS)
     deadline = time.monotonic() + total
     while True:
-        stopping = stop.is_set()
+        stopping = stop is not None and stop.is_set()
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise PoolTimeout(f"couldn't get a connection after {total:.2f} sec")
-        borrowed = pool.connection(timeout=min(STOPPING_WAIT_SECONDS if stopping else SLICE_SECONDS, remaining))
+            raise PoolTimeout(explained(pool, f"couldn't get a connection after {total:.2f} sec"))
+        slice_seconds = STOPPING_WAIT_SECONDS if stopping else SLICE_SECONDS
+        borrowed = pool.connection(timeout=remaining if stop is None else min(slice_seconds, remaining))
         try:
             conn = borrowed.__enter__()
-        except PoolTimeout:
+        except PoolTimeout as timed_out:
             if stopping:
-                raise
+                raise PoolTimeout(explained(pool, str(timed_out))) from timed_out
             continue
         break
     try:

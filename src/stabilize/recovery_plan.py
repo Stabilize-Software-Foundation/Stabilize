@@ -129,7 +129,7 @@ def _plan_running_stage(workflow: Workflow, stage: StageExecution, pending: Pend
         return [_start_stage(workflow, stage)]
     before = stage.before_stages()
     if core_ended_in_failure(stage):
-        if pending.has_pending_message_for_stage(stage.id) or any(s.status in ACTIVE for s in stage.after_stages()):
+        if pending.has_pending_message_for_stage(stage.id) or _go_on(stage.after_stages(), pending):
             return []
         return [_complete_stage(workflow, stage)]
     running = [t for t in stage.tasks if t.status == WorkflowStatus.RUNNING]
@@ -159,15 +159,25 @@ def _plan_running_stage(workflow: Workflow, stage: StageExecution, pending: Pend
             )
         ]
     if stage.tasks and all(t.status.is_complete for t in stage.tasks):
-        if pending.has_pending_message_for_stage(stage.id) or any(s.status in ACTIVE for s in stage.after_stages()):
+        if pending.has_pending_message_for_stage(stage.id) or _go_on(stage.after_stages(), pending):
             return []
         return [_complete_stage(workflow, stage)]
     if pending.has_pending_message_for_stage(stage.id):
         return []
     children = stage.synthetic_stages()
+    if _go_on(children, pending):
+        return []
     if children and all(child.status.is_complete for child in children):
         return [_complete_stage(workflow, stage)]
     return [_start_stage(workflow, stage)]
+
+
+def _go_on(children: list[StageExecution], pending: PendingView) -> bool:
+    """Whether one of *children* is active or has a message queued. Its end moves the parent on."""
+    return any(
+        child.status in ACTIVE or (not child.status.is_complete and pending.has_pending_message_for_stage(child.id))
+        for child in children
+    )
 
 
 def _task_message(workflow: Workflow, stage: StageExecution, task: TaskExecution) -> Message:

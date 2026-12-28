@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 from stabilize import Orchestrator, StageExecution, TaskExecution, TaskResult, Workflow
-from stabilize.queue.messages import CancelRegion, CancelWorkflow, SignalStage
+from stabilize.queue.messages import CancelRegion, CancelWorkflow, CompleteWorkflow, SignalStage
 from stabilize.recovery import recover_on_startup
 from stabilize.stages.builder import StageDefinitionBuilder, register_builder
 from stabilize.tasks.interface import RetryableTask
@@ -19,6 +19,7 @@ from tests.flow_engine import Engine
 Act = Callable[[], TaskResult]
 PUSHED = ("recovered", "partial", "dead_letter_stale")
 SOON = 1.0
+WAITS = 3
 
 
 class Does(RetryableTask):
@@ -112,8 +113,9 @@ class Run:
         self.bench, self.store, self.queue = bench, bench.store, bench.queue
         self.flow, self.lose = flow, lose
         self.application = bench.begin(flow)
-        self.seen = self.pushes = 0
-        self.lost = ""
+        self.seen = self.pushes = self.waits = 0
+        self.lost = self.handled = ""
+        self.pushed_after: list[str] = []
         self.errors: list[str] = []
         self.workflow = Workflow.create(application=self.application, name="lost", stages=flow.stages())
         self.store.store(self.workflow)
@@ -131,6 +133,8 @@ class Run:
         if message is None:
             return None
         self.seen += 1
+        self.handled = type(message).__name__
+        self.waits = self.waits + 1 if isinstance(message, CompleteWorkflow) else 0
         if self.seen != self.lose or is_request(message):
             return message
         self.lost = type(message).__name__
@@ -142,6 +146,8 @@ class Run:
         results = recover_on_startup(self.store, self.queue, application=self.application)
         pushed = any(result.status in PUSHED for result in results)
         self.pushes += pushed
+        if pushed:
+            self.pushed_after.append(self.handled)
         return pushed
 
     def handle_one(self) -> bool:
@@ -151,26 +157,34 @@ class Run:
             self.errors.append(f"{type(error).__name__}: {error}")
             return True
 
-    def drive(self, at_once: bool = False, seconds: float = 20.0) -> Run:
-        """Handle all messages. Sweep after the loss when *at_once*, and whenever nothing is left to handle."""
+    def drive(self, at_once: bool = False, always: bool = False, seconds: float = 20.0) -> Run:
+        """Handle all messages, and sweep whenever nothing but the wait for the end of the workflow is left to handle.
+
+        Sweep also after the loss when *at_once*, and before every message when *always*.
+        """
         original = self.queue.poll_one
         self.queue.poll_one = lambda: self._poll(original)
         try:
-            self._drive(at_once, time.monotonic() + seconds)
+            self._drive(at_once, always, time.monotonic() + seconds)
         finally:
             del self.queue.poll_one
         return self
 
-    def _drive(self, at_once: bool, deadline: float) -> None:
+    def _drive(self, at_once: bool, always: bool, deadline: float) -> None:
         steps = list(self.flow.steps)
         while time.monotonic() < deadline and self.pushes <= 3:
             if steps and steps[0][0](self, self.now()):
                 steps.pop(0)[1](self, self.now())
+            if always:
+                self.sweep()
             worked = self.handle_one()
             if self.lost and at_once:
                 at_once = False
                 self.sweep()
                 continue
+            if self.waits > WAITS:
+                self.waits = 0
+                self.sweep()
             if worked:
                 continue
             due = self.queue.next_ready_in()

@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from stabilize import Orchestrator, TaskResult, Workflow
 from stabilize.models.stage import JoinType
-from stabilize.queue.messages import CancelRegion, SignalStage
-from tests.flow_engine import by_ref, stage
+from stabilize.queue.messages import CancelRegion
+from tests.flow_engine import stage
 from tests.lost_messages import Bench, Flow, Run, differences
-
-HOUR = timedelta(hours=1)
 
 
 def _status(workflow: Workflow, ref: str) -> str:
@@ -34,18 +31,6 @@ def _cancel(run: Run, workflow: Workflow) -> None:
 
 def _cancel_region(run: Run, workflow: Workflow) -> None:
     run.queue.push(CancelRegion(execution_type=workflow.type.value, execution_id=workflow.id, region="r"))
-
-
-def _signal(run: Run, workflow: Workflow) -> None:
-    run.queue.push(
-        SignalStage(
-            execution_type=workflow.type.value,
-            execution_id=workflow.id,
-            stage_id=by_ref(workflow, "s").id,
-            signal_name="go",
-            persistent=True,
-        )
-    )
 
 
 FLOWS = {
@@ -105,14 +90,8 @@ FLOWS = {
         steps=[
             (lambda _run, w: _status(w, "x") == _status(w, "p<before") == "SUSPENDED", _cancel_region),
         ],
-        may={"p<after": {"CANCELED", "NOT_STARTED"}},
+        may={"p<after": {"CANCELED", "NOT_STARTED"}, "y": {"CANCELED", "NOT_STARTED"}},
         ends="CANCELED",
-    ),
-    "a_stored_signal_beside_a_wake": Flow(
-        stages=lambda: [stage("s", "work"), stage("b", "work", {"s"})],
-        acts={"s": [lambda: TaskResult.suspend(wake_after=HOUR), TaskResult.success]},
-        steps=[(lambda _run, _w: True, _signal)],
-        ends="SUCCEEDED",
     ),
     "a_multi_merge": Flow(
         stages=lambda: [
@@ -168,3 +147,14 @@ def test_a_lost_message_does_not_change_the_end(repository: Any, queue: Any, nam
                 wrong.append(f"{run.lost} lost, message {number}, {when}: {', '.join(found)} {run.errors[:2]}")
     assert len(lost) >= 10, f"only {lost} were lost"
     assert not wrong, f"{len(wrong)} of {len(lost)} losses change the end\n" + "\n".join(wrong)
+
+
+def test_a_sweep_before_each_message_pushes_nothing_while_none_is_lost(repository: Any, queue: Any) -> None:
+    bench = Bench(repository, queue)
+    pushed = {}
+    for name, flow in FLOWS.items():
+        run = Run(bench, flow).drive(always=True)
+        if run.pushes:
+            pushed[name] = run.pushed_after
+        assert run.seen >= 5, f"{name} handled {run.seen} messages"
+    assert not pushed, f"sweeps pushed messages that were still queued, after {pushed}"

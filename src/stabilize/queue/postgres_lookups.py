@@ -98,7 +98,7 @@ class PostgresQueueLookupsMixin:
         targets = PendingTargets()
         if not execution_ids:
             return targets
-        with self._borrow() as conn, conn.cursor() as cur:
+        with self._reading() as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT payload ->> 'execution_id' AS execution_id, payload ->> 'stage_id' AS stage_id, "
                 "payload ->> 'task_id' AS task_id, message_type, payload ->> 'signal_row_id' AS signal_row_id, "

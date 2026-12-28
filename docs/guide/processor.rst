@@ -24,6 +24,15 @@ One poll claims a message for each free worker. On PostgreSQL that is one statem
 The processor holds no lock while it polls. A poll that returns after ``request_stop()`` or ``stop()``
 hands its messages back with their attempt restored.
 
+When polling fails
+------------------
+
+While the database is away each poll fails. From 0.42.0 the processor then waits longer after each failed
+poll, twice as long as before, from ``poll_frequency_ms`` up to 5 s. After an outage the first poll
+therefore comes within 5 s, and from the first poll that works the processor polls at
+``poll_frequency_ms`` again. The first failure is logged with its traceback. The next ones log one line
+each, until the error has another type or another SQLSTATE.
+
 A chain runs on one worker
 --------------------------
 
@@ -137,6 +146,9 @@ They are sent as libpq ``options`` when a connection opens. A value for the same
 ``connect_kwargs["options"]`` or in the connection string's ``options`` is kept, and ``None`` leaves the
 server default. If a new connection does not hold the value the engine asked for, the first borrow logs
 a warning that names the setting and the value found.
+
+A start or an end of a workflow with a concurrency limit takes a lock on its pipeline. That wait follows
+``lock_timeout`` too, and lasts 30 s at most. Up to 0.41.0 it was 30 s whatever ``lock_timeout`` said.
 
 ``statement_timeout`` is unset by default because a host may run long reads through the engine's pool,
 such as an event replay.
