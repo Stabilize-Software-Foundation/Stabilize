@@ -46,3 +46,33 @@ jobs:
           done
           test "$(grep -c '^0.42.0 FAILED .*without_the_tenant_runs' /tmp/out0.42.0)" = 2
           test "$(grep -c '^0.41.0 PASSED .*without_the_tenant_runs' /tmp/out0.41.0)" = 2
+
+  quorum:
+    name: "An N-of-M join that no branch reaches: this checkout and published 0.42.0 (#180)"
+    needs: [lint]
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services: [postgres]
+    timeout_minutes: 30
+    steps:
+      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+        run: |
+          set -eu
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
+          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
+          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
+      - name: Install this checkout and published 0.42.0
+        run: |
+          uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+          uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh "stabilize[postgres,cli,observability]==0.42.0" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
+      - name: The new tests and the tests of joins, gates and recovery on this checkout
+        run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_quorum_without_branches.py tests/test_stopped_branches.py tests/test_joins_choices_milestones.py tests/test_recovery_of_lost_messages.py tests/test_joins_in_a_loop.py tests/test_late_upstreams.py tests/test_gates_that_wait.py tests/test_fired_join_late_upstream.py tests/test_events_match_state.py tests/test_workflow_control_flow_patterns_joins.py tests/test_workflow_control_flow_patterns_readiness.py tests/test_workflow_control_flow_patterns_combined.py
+      - name: The new tests on published 0.42.0
+        run: |
+          mkdir -p /tmp/t && cp -r tests /tmp/t/ && cp pyproject.toml /tmp/t/ && here="$PWD" && cd /tmp/t
+          "$here/.old/bin/python" -c "import stabilize; print('PACKAGE', stabilize.__version__, stabilize.__file__)"
+          STABILIZE_TEST_DSN="$DATABASE_URL" "$here/.old/bin/python" -m pytest -q -p no:cacheprovider -rA tests/test_quorum_without_branches.py 2>&1 | grep -E "^(PASSED|FAILED|ERROR)|passed|failed" | cut -c1-300 | tee /tmp/old.txt
+          grep -q "^FAILED .*however_many_branches_stopped" /tmp/old.txt && grep -q "^FAILED .*behind_different_stopped_stages" /tmp/old.txt && grep -q "^FAILED .*sweep_ends_the_join" /tmp/old.txt
+      - name: Random workflows on seeds that no earlier run used
+        run: PYTHON=.venv/bin/python JOBS=4 FLOWS=400 FIRST=43000001 MODES="order stop grow pause restart crash lost swept" .venv/bin/python audit/evaluations/probe_random_flows.py
