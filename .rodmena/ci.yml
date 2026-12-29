@@ -1,83 +1,158 @@
 version: 1
-
 concurrency:
   group: ci-${{ ref }}
   cancel_in_progress: true
-
 jobs:
   lint:
-    name: "Lint and types"
+    name: Lint and types
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    resources: { memory_mb: 1536 }
+    resources:
+      memory_mb: 1536
     timeout_minutes: 20
     steps:
-      - name: Install
-        run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-      - name: Ruff and mypy
-        run: r=0; .venv/bin/ruff check src/ tests/ golden_standard_tests/ || r=1; .venv/bin/mypy src/ || r=1; exit $r
-
+    - name: Install
+      run: uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
+    - name: Ruff and mypy
+      run: r=0; .venv/bin/ruff check src/ tests/ golden_standard_tests/ || r=1; .venv/bin/mypy src/ || r=1; exit $r
   factory:
-    name: "A project's own circuit factory: this checkout, published 0.42.0 and published 0.41.0 (#178)"
-    needs: [lint]
+    name: 'A project''s own circuit factory: this checkout, published 0.42.0 and published 0.41.0 (#178)'
+    needs:
+    - lint
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
+    services:
+    - postgres
     timeout_minutes: 20
     steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install this checkout and the two published releases
-        run: |
-          uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-          for v in 0.42.0 0.41.0; do uv venv ".old$v" && uv pip install -p ".old$v/bin/python" --no-cache --refresh "stabilize[postgres,cli,observability]==$v" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml; done
-      - name: The new tests and the tests beside them on this checkout
-        run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_circuit_factory_of_a_project.py tests/test_breaker_isolation.py tests/test_circuit_window.py tests/test_circuit_storage_honesty.py tests/test_resilience_integration.py tests/test_bulkhead_wait.py
-      - name: The same new tests on the published releases
-        run: |
-          mkdir -p /tmp/t && cp -r tests /tmp/t/ && cp pyproject.toml /tmp/t/ && here="$PWD" && cd /tmp/t
-          for v in 0.42.0 0.41.0; do
-            "$here/.old$v/bin/python" -c "import stabilize; print('PACKAGE', stabilize.__version__, stabilize.__file__)"
-            STABILIZE_TEST_DSN="$DATABASE_URL" "$here/.old$v/bin/python" -m pytest -q -p no:cacheprovider -rA tests/test_circuit_factory_of_a_project.py 2>&1 | grep -E "^(PASSED|FAILED|ERROR)|passed|failed|unexpected keyword" | cut -c1-400 | sed "s/^/$v /" | tee "/tmp/out$v"
-          done
-          test "$(grep -c '^0.42.0 FAILED .*without_the_tenant_runs' /tmp/out0.42.0)" = 2
-          test "$(grep -c '^0.41.0 PASSED .*without_the_tenant_runs' /tmp/out0.41.0)" = 2
+    - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+      run: 'set -eu
 
-  quorum:
-    name: "Joins that no branch reaches, tenants of one process, findings of the demo: this checkout and 0.42.0"
-    needs: [lint]
+        psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = ''stabilize-gate-ci''"
+
+        data_dir="$(psql "$DATABASE_URL" -Atc ''SHOW data_directory'')"
+
+        major="$(psql "$DATABASE_URL" -Atc ''SHOW server_version_num'' | cut -c1-2)"
+
+        su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+
+        test "$(psql "$DATABASE_URL" -Atc ''SHOW cluster_name'')" = stabilize-gate-ci
+
+        '
+    - name: Install this checkout and the two published releases
+      run: 'uv venv .venv && uv pip install -p .venv/bin/python -e ''.[dev,observability,cli]''
+
+        for v in 0.42.0 0.41.0; do uv venv ".old$v" && uv pip install -p ".old$v/bin/python" --no-cache --refresh "stabilize[postgres,cli,observability]==$v" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml; done
+
+        '
+    - name: The new tests and the tests beside them on this checkout
+      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_circuit_factory_of_a_project.py tests/test_breaker_isolation.py tests/test_circuit_window.py tests/test_circuit_storage_honesty.py tests/test_resilience_integration.py tests/test_bulkhead_wait.py
+    - name: The same new tests on the published releases
+      run: "mkdir -p /tmp/t && cp -r tests /tmp/t/ && cp pyproject.toml /tmp/t/ && here=\"$PWD\" && cd /tmp/t\nfor v in 0.42.0 0.41.0; do\n  \"$here/.old$v/bin/python\" -c \"import stabilize; print('PACKAGE', stabilize.__version__, stabilize.__file__)\"\n  STABILIZE_TEST_DSN=\"$DATABASE_URL\" \"$here/.old$v/bin/python\" -m pytest -q -p no:cacheprovider -rA tests/test_circuit_factory_of_a_project.py 2>&1 | grep -E \"^(PASSED|FAILED|ERROR)|passed|failed|unexpected keyword\" | cut -c1-400 | sed \"s/^/$v /\" | tee \"/tmp/out$v\"\ndone\ntest \"$(grep -c '^0.42.0 FAILED .*without_the_tenant_runs' /tmp/out0.42.0)\" = 2\ntest \"$(grep -c '^0.41.0 PASSED .*without_the_tenant_runs' /tmp/out0.41.0)\" = 2\n"
+  fresh:
+    needs:
+    - lint
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
-    services: [postgres]
-    timeout_minutes: 60
+    services:
+    - postgres
+    name: 'New tests for 0.43.0: green on this checkout, red on published 0.42.0 (#179, #180)'
+    timeout_minutes: 30
     steps:
-      - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
-        run: |
-          set -eu
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = 'stabilize-gate-ci'"
-          data_dir="$(psql "$DATABASE_URL" -Atc 'SHOW data_directory')"
-          major="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-          su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
-          test "$(psql "$DATABASE_URL" -Atc 'SHOW cluster_name')" = stabilize-gate-ci
-      - name: Install this checkout and published 0.42.0
-        run: |
-          uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev,observability,cli]'
-          uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh "stabilize[postgres,cli,observability]==0.42.0" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
-      - name: The new tests and the tests of joins, gates and recovery on this checkout
-        run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py tests/test_stopped_branches.py tests/test_joins_choices_milestones.py tests/test_recovery_of_lost_messages.py tests/test_joins_in_a_loop.py tests/test_late_upstreams.py tests/test_gates_that_wait.py tests/test_fired_join_late_upstream.py tests/test_events_match_state.py tests/test_workflow_control_flow_patterns_joins.py tests/test_workflow_control_flow_patterns_readiness.py tests/test_workflow_control_flow_patterns_combined.py
-      - name: Tests of events, tenants, leases, mg-up and workflow control on this checkout
-        run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/events tests/test_tenant_events_scope.py tests/test_tenant_scope_in_process.py tests/test_tenant_isolation.py tests/test_multitenant_rls.py tests/test_emitted_events.py tests/test_agentic_features.py tests/test_stream_follow.py tests/test_task_lease.py tests/test_task_lease_renewal.py tests/test_task_lease_at_write_time.py tests/test_mg_up_engine_tables.py tests/test_mg_up_handoff.py tests/test_cli_schema.py tests/test_workflow_control.py tests/test_audit_control_matrix.py tests/test_recovery_rules.py
-      - name: The examples of the guides
-        run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_guide_examples.py
-      - name: The new tests on published 0.42.0
-        run: |
-          mkdir -p /tmp/t && cp -r tests migrations /tmp/t/ && cp pyproject.toml /tmp/t/ && here="$PWD" && cd /tmp/t
-          "$here/.old/bin/python" -c "import stabilize; print('PACKAGE', stabilize.__version__, stabilize.__file__)"
-          STABILIZE_TEST_DSN="$DATABASE_URL" "$here/.old/bin/python" -m pytest -q -p no:cacheprovider -rA tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py 2>&1 | grep -E "^(PASSED|FAILED|ERROR)|passed|failed" | cut -c1-300 | tee /tmp/old.txt
-          for name in however_many_branches_stopped behind_different_stopped_stages sweep_ends_the_join in_its_own_store recorded_for_the_tenant subscriptions_stay reported_once can_do_nothing_is_refused mg_up_prints owner_of_a_lease unknown_reducer; do grep -q "^FAILED .*$name" /tmp/old.txt || { echo "NOT RED on 0.42.0: $name"; missing=1; }; done
-          test -z "$missing"
-      - name: Random workflows on seeds that no earlier run used
-        run: PYTHON=.venv/bin/python JOBS=4 FLOWS=400 FIRST=43000001 MODES="order stop grow pause restart crash lost swept" .venv/bin/python audit/evaluations/probe_random_flows.py
+    - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+      run: 'set -eu
+
+        psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = ''stabilize-gate-ci''"
+
+        data_dir="$(psql "$DATABASE_URL" -Atc ''SHOW data_directory'')"
+
+        major="$(psql "$DATABASE_URL" -Atc ''SHOW server_version_num'' | cut -c1-2)"
+
+        su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+
+        test "$(psql "$DATABASE_URL" -Atc ''SHOW cluster_name'')" = stabilize-gate-ci
+
+        '
+    - name: Install this checkout and published 0.42.0
+      run: 'uv venv .venv && uv pip install -p .venv/bin/python -e ''.[dev,observability,cli]''
+
+        uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh "stabilize[postgres,cli,observability]==0.42.0" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
+
+        '
+    - name: The new tests on this checkout
+      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py
+    - name: The new tests on published 0.42.0
+      run: 'mkdir -p /tmp/t && cp -r tests migrations /tmp/t/ && cp pyproject.toml /tmp/t/ && here="$PWD" && cd /tmp/t
+
+        "$here/.old/bin/python" -c "import stabilize; print(''PACKAGE'', stabilize.__version__, stabilize.__file__)"
+
+        STABILIZE_TEST_DSN="$DATABASE_URL" "$here/.old/bin/python" -m pytest -q -p no:cacheprovider -rA tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py 2>&1 | grep -E "^(PASSED|FAILED|ERROR)|passed|failed" | cut -c1-300 | tee /tmp/old.txt
+
+        for name in however_many_branches_stopped behind_different_stopped_stages sweep_ends_the_join in_its_own_store recorded_for_the_tenant subscriptions_stay reported_once can_do_nothing_is_refused mg_up_prints owner_of_a_lease unknown_reducer; do grep -q "^FAILED .*$name" /tmp/old.txt || { echo "NOT RED on 0.42.0: $name"; missing=1; }; done
+
+        test -z "$missing"
+
+        '
+  joins:
+    needs:
+    - lint
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services:
+    - postgres
+    name: Tests of joins and recovery, and random workflows on seeds that no earlier run used
+    timeout_minutes: 45
+    steps:
+    - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+      run: 'set -eu
+
+        psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = ''stabilize-gate-ci''"
+
+        data_dir="$(psql "$DATABASE_URL" -Atc ''SHOW data_directory'')"
+
+        major="$(psql "$DATABASE_URL" -Atc ''SHOW server_version_num'' | cut -c1-2)"
+
+        su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+
+        test "$(psql "$DATABASE_URL" -Atc ''SHOW cluster_name'')" = stabilize-gate-ci
+
+        '
+    - name: Install this checkout and published 0.42.0
+      run: 'uv venv .venv && uv pip install -p .venv/bin/python -e ''.[dev,observability,cli]''
+
+        uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh "stabilize[postgres,cli,observability]==0.42.0" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
+
+        '
+    - name: Tests of joins, gates and recovery on this checkout
+      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_stopped_branches.py tests/test_joins_choices_milestones.py tests/test_recovery_of_lost_messages.py tests/test_joins_in_a_loop.py tests/test_late_upstreams.py tests/test_gates_that_wait.py tests/test_fired_join_late_upstream.py tests/test_events_match_state.py tests/test_workflow_control_flow_patterns_joins.py tests/test_workflow_control_flow_patterns_readiness.py tests/test_workflow_control_flow_patterns_combined.py
+    - name: Random workflows on seeds that no earlier run used
+      run: PYTHON=.venv/bin/python JOBS=4 FLOWS=400 FIRST=43000001 MODES="order stop grow pause restart crash lost swept" .venv/bin/python audit/evaluations/probe_random_flows.py
+  tenants:
+    needs:
+    - lint
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services:
+    - postgres
+    name: Tests of events, tenants, leases, mg-up and workflow control, and the examples of the guides
+    timeout_minutes: 45
+    steps:
+    - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+      run: 'set -eu
+
+        psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = ''stabilize-gate-ci''"
+
+        data_dir="$(psql "$DATABASE_URL" -Atc ''SHOW data_directory'')"
+
+        major="$(psql "$DATABASE_URL" -Atc ''SHOW server_version_num'' | cut -c1-2)"
+
+        su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+
+        test "$(psql "$DATABASE_URL" -Atc ''SHOW cluster_name'')" = stabilize-gate-ci
+
+        '
+    - name: Install this checkout and published 0.42.0
+      run: 'uv venv .venv && uv pip install -p .venv/bin/python -e ''.[dev,observability,cli]''
+
+        uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh "stabilize[postgres,cli,observability]==0.42.0" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
+
+        '
+    - name: Tests of events, tenants, leases, mg-up and workflow control on this checkout
+      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/events tests/test_tenant_events_scope.py tests/test_tenant_scope_in_process.py tests/test_tenant_isolation.py tests/test_multitenant_rls.py tests/test_emitted_events.py tests/test_agentic_features.py tests/test_stream_follow.py tests/test_task_lease.py tests/test_task_lease_renewal.py tests/test_task_lease_at_write_time.py tests/test_mg_up_engine_tables.py tests/test_mg_up_handoff.py tests/test_cli_schema.py tests/test_workflow_control.py tests/test_audit_control_matrix.py tests/test_recovery_rules.py
+    - name: The examples of the guides
+      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_guide_examples.py
