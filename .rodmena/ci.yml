@@ -53,7 +53,7 @@ jobs:
     image: containers.rodmena.co.uk/rodmena/ci-python:3.14
     services:
     - postgres
-    name: 'New tests for 0.43.0: green on this checkout, red on published 0.42.0 (#179, #180)'
+    name: 'New tests for 0.43.0: green on this checkout, red on published 0.42.0 (#179, #180, #183)'
     timeout_minutes: 30
     steps:
     - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
@@ -77,15 +77,15 @@ jobs:
 
         '
     - name: The new tests on this checkout
-      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py tests/test_http_private_hosts.py
+      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py tests/test_http_private_hosts.py tests/test_discriminators_without_branches.py tests/test_forward_jump_past_a_join.py tests/test_region_beside_the_rest.py tests/test_hooks_that_push.py tests/test_added_instance_numbers.py tests/test_late_jumps_and_cancels.py
     - name: The new tests on published 0.42.0
       run: 'mkdir -p /tmp/t && cp -r tests migrations /tmp/t/ && cp pyproject.toml /tmp/t/ && here="$PWD" && cd /tmp/t
 
         "$here/.old/bin/python" -c "import stabilize; print(''PACKAGE'', stabilize.__version__, stabilize.__file__)"
 
-        STABILIZE_TEST_DSN="$DATABASE_URL" "$here/.old/bin/python" -m pytest -q -p no:cacheprovider -rA tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py tests/test_http_private_hosts.py 2>&1 | grep -E "^(PASSED|FAILED|ERROR)|passed|failed" | cut -c1-300 | tee /tmp/old.txt
+        STABILIZE_TEST_DSN="$DATABASE_URL" "$here/.old/bin/python" -m pytest -q -p no:cacheprovider -rA tests/test_quorum_without_branches.py tests/test_tenants_of_one_process.py tests/test_findings_of_the_demo.py tests/test_http_private_hosts.py tests/test_discriminators_without_branches.py tests/test_forward_jump_past_a_join.py tests/test_region_beside_the_rest.py tests/test_hooks_that_push.py tests/test_added_instance_numbers.py tests/test_late_jumps_and_cancels.py 2>&1 | grep -E "^(PASSED|FAILED|ERROR)|passed|failed" | cut -c1-300 | tee /tmp/old.txt
 
-        for name in however_many_branches_stopped behind_different_stopped_stages sweep_ends_the_join in_its_own_store recorded_for_the_tenant subscriptions_stay reported_once can_do_nothing_is_refused mg_up_prints owner_of_a_lease unknown_reducer named_address_is_reached name_is_trusted; do grep -q "^FAILED .*$name" /tmp/old.txt || { echo "NOT RED on 0.42.0: $name"; missing=1; }; done
+        for name in however_many_branches_stopped behind_different_stopped_stages sweep_ends_the_join in_its_own_store recorded_for_the_tenant subscriptions_stay reported_once can_do_nothing_is_refused mg_up_prints owner_of_a_lease unknown_reducer named_address_is_reached name_is_trusted discriminator_fails_when_each discriminator_behind_different sweep_ends_the_discriminator only_the_target_waits_for_is_skipped each_join_on_the_way merge_that_has_run merge_that_runs_during only_the_target_waits_for_runs_after_it nothing_waited_for_leaves enough_other_branches_reach two_stages_in_a_row stopped_branch_beside_the_region run_again_through_its_jump canceled_sub_workflow_leaves hook_that_sends_a_message only_the_push_of_a_handler go_on_after_the_initial_ones; do grep -q "^FAILED .*$name" /tmp/old.txt || { echo "NOT RED on 0.42.0: $name"; missing=1; }; done
 
         test -z "$missing"
 
@@ -122,7 +122,7 @@ jobs:
     - name: Tests of joins, gates and recovery on this checkout
       run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_stopped_branches.py tests/test_joins_choices_milestones.py tests/test_recovery_of_lost_messages.py tests/test_joins_in_a_loop.py tests/test_late_upstreams.py tests/test_gates_that_wait.py tests/test_fired_join_late_upstream.py tests/test_events_match_state.py tests/test_workflow_control_flow_patterns_joins.py tests/test_workflow_control_flow_patterns_readiness.py tests/test_workflow_control_flow_patterns_combined.py
     - name: Random workflows on seeds that no earlier run used
-      run: PYTHON=.venv/bin/python JOBS=4 FLOWS=400 FIRST=43000001 MODES="order stop grow pause restart crash lost swept" .venv/bin/python audit/evaluations/probe_random_flows.py
+      run: PYTHON=.venv/bin/python JOBS=4 FLOWS=400 FIRST=43000001 MODES="order loop cancel stop grow pause restart crash lost swept" .venv/bin/python audit/evaluations/probe_random_flows.py
   tenants:
     needs:
     - lint
@@ -156,3 +156,36 @@ jobs:
       run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/events tests/test_tenant_events_scope.py tests/test_tenant_scope_in_process.py tests/test_tenant_isolation.py tests/test_multitenant_rls.py tests/test_emitted_events.py tests/test_agentic_features.py tests/test_stream_follow.py tests/test_task_lease.py tests/test_task_lease_renewal.py tests/test_task_lease_at_write_time.py tests/test_mg_up_engine_tables.py tests/test_mg_up_handoff.py tests/test_cli_schema.py tests/test_workflow_control.py tests/test_audit_control_matrix.py tests/test_recovery_rules.py tests/http_task tests/test_ssrf_rebinding.py tests/test_ssrf_and_redaction.py tests/test_worker_permissions.py tests/test_worker_files_and_keys.py tests/test_declared_context_on_replan.py tests/test_store_health.py
     - name: The examples of the guides
       run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/probe_guide_examples.py
+  jumps:
+    needs:
+    - lint
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services:
+    - postgres
+    name: Tests of jumps, regions, instances, choices, hooks, timeouts and deliveries (#183)
+    timeout_minutes: 45
+    steps:
+    - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+      run: 'set -eu
+
+        psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = ''stabilize-gate-ci''"
+
+        data_dir="$(psql "$DATABASE_URL" -Atc ''SHOW data_directory'')"
+
+        major="$(psql "$DATABASE_URL" -Atc ''SHOW server_version_num'' | cut -c1-2)"
+
+        su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+
+        test "$(psql "$DATABASE_URL" -Atc ''SHOW cluster_name'')" = stabilize-gate-ci
+
+        '
+    - name: Install this checkout and published 0.42.0
+      run: 'uv venv .venv && uv pip install -p .venv/bin/python -e ''.[dev,observability,cli]''
+
+        uv venv .old && uv pip install -p .old/bin/python --no-cache --refresh "stabilize[postgres,cli,observability]==0.42.0" pytest pytest-xdist pytest-timeout pytest-asyncio testcontainers psutil pyyaml
+
+        '
+    - name: 'Tests of what the fixes of #183 touch, on this checkout'
+      run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_jump_atomicity.py tests/test_jump_correctness.py tests/test_jump_edge_cases.py tests/test_jump_edge_cases_reset.py tests/test_jump_fanin.py tests/test_jump_fanin_traversal.py tests/test_jumps_through_joins.py tests/test_diamond_pattern_jumps.py tests/test_audit_jump_lost_update.py tests/test_late_jumps_and_cancels.py tests/test_nested_loops.py tests/test_structured_loops.py tests/test_loop_dynamic_instances.py tests/test_multi_merge.py tests/test_multi_merge_firings.py tests/test_dynamic_multi_instance.py tests/test_dynamic_multi_instance_edges.py tests/test_dynamic_multi_instance_sync.py tests/test_instances_of_waiting_parents.py tests/test_audit_multi_instance_crash.py tests/test_cancel_settles_stages.py tests/test_cancellation.py tests/test_deferred_choice.py tests/test_failed_choices.py tests/test_lost_choices.py tests/test_mutex_deferred_choice_race.py tests/test_restarted_winners.py tests/test_restart_before_the_next_firing.py tests/test_audit_task_hooks.py tests/test_finalizers.py tests/test_timeout_enforcement.py tests/test_retryable_call_timeout.py tests/test_sub_workflow.py tests/test_delivery_marks.py tests/test_delivery_state_threads.py tests/test_requeue_marks_source.py tests/test_complete_stage_redelivery.py tests/test_duplicate_delivery_claim.py tests/test_redelivery_budget.py
+    - name: The probes whose expected instance names changed
+      run: for p in probe_dynamic_multi_instance probe_dynamic_instances_join probe_loop_dynamic_instances; do .venv/bin/python audit/evaluations/$p.py || bad="$bad $p"; done; test -z "$bad" || { echo "FAILED:$bad"; exit 1; }
