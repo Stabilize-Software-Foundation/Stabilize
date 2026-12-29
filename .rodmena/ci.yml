@@ -189,3 +189,38 @@ jobs:
       run: STABILIZE_TEST_DSN="$DATABASE_URL" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_jump_atomicity.py tests/test_jump_correctness.py tests/test_jump_edge_cases.py tests/test_jump_edge_cases_reset.py tests/test_jump_fanin.py tests/test_jump_fanin_traversal.py tests/test_jumps_through_joins.py tests/test_diamond_pattern_jumps.py tests/test_audit_jump_lost_update.py tests/test_late_jumps_and_cancels.py tests/test_nested_loops.py tests/test_structured_loops.py tests/test_loop_dynamic_instances.py tests/test_multi_merge.py tests/test_multi_merge_firings.py tests/test_dynamic_multi_instance.py tests/test_dynamic_multi_instance_edges.py tests/test_dynamic_multi_instance_sync.py tests/test_instances_of_waiting_parents.py tests/test_audit_multi_instance_crash.py tests/test_cancel_settles_stages.py tests/test_cancellation.py tests/test_deferred_choice.py tests/test_failed_choices.py tests/test_lost_choices.py tests/test_mutex_deferred_choice_race.py tests/test_restarted_winners.py tests/test_restart_before_the_next_firing.py tests/test_audit_task_hooks.py tests/test_finalizers.py tests/test_timeout_enforcement.py tests/test_retryable_call_timeout.py tests/test_sub_workflow.py tests/test_delivery_marks.py tests/test_delivery_state_threads.py tests/test_requeue_marks_source.py tests/test_complete_stage_redelivery.py tests/test_duplicate_delivery_claim.py tests/test_redelivery_budget.py
     - name: The probes whose expected instance names changed
       run: for p in probe_dynamic_multi_instance probe_dynamic_instances_join probe_loop_dynamic_instances; do .venv/bin/python audit/evaluations/$p.py || bad="$bad $p"; done; test -z "$bad" || { echo "FAILED:$bad"; exit 1; }
+  drain:
+    needs:
+    - lint
+    image: containers.rodmena.co.uk/rodmena/ci-python:3.14
+    services:
+    - postgres
+    name: 'Workflows per second under a tenant with 8 workers: published 0.41.0, 0.42.0 and this checkout (#181)'
+    timeout_minutes: 45
+    steps:
+    - name: Name the postgres service cluster stabilize-gate-ci, which the test fixtures' guard requires
+      run: 'set -eu
+
+        psql "$DATABASE_URL" -c "ALTER SYSTEM SET cluster_name = ''stabilize-gate-ci''"
+
+        data_dir="$(psql "$DATABASE_URL" -Atc ''SHOW data_directory'')"
+
+        major="$(psql "$DATABASE_URL" -Atc ''SHOW server_version_num'' | cut -c1-2)"
+
+        su postgres -c "/usr/lib/postgresql/$major/bin/pg_ctl -D $data_dir -l /tmp/pg-restart.log -w restart"
+
+        test "$(psql "$DATABASE_URL" -Atc ''SHOW cluster_name'')" = stabilize-gate-ci
+
+        '
+    - name: Install the two published releases and this checkout with psycopg's binary implementation
+      run: 'set -eu
+
+        for v in 0.41.0 0.42.0; do uv venv ".v$v"; uv pip install -p ".v$v/bin/python" --no-cache --refresh "stabilize[postgres,cli,observability]==$v" ''psycopg[binary]'' pytest psutil pyyaml; done
+
+        uv venv .venv && uv pip install -p .venv/bin/python -e ''.[dev,observability,cli]'' ''psycopg[binary]''
+
+        for p in .v0.41.0 .v0.42.0 .venv; do $p/bin/python -c ''import stabilize, psycopg; print(stabilize.__version__, stabilize.__file__, psycopg.__version__, psycopg.pq.__impl__)''; done
+
+        '
+    - name: The rates in turn, and the waits by statement
+      run: STABILIZE_PROBE_DSN="$DATABASE_URL" .venv/bin/python audit/evaluations/bench_drain_releases.py 6 300 8 0.41.0=$PWD/.v0.41.0/bin/python 0.42.0=$PWD/.v0.42.0/bin/python 0.41.0-again=$PWD/.v0.41.0/bin/python next=$PWD/.venv/bin/python
